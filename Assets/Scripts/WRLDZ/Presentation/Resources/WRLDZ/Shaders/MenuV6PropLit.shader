@@ -13,7 +13,7 @@ Shader "WRLDZ/MenuPropLit"
     {
         _MainTex ("Albedo", 2D) = "white" {}
         _Color ("Tint", Color) = (1, 1, 1, 1)
-        _Lining ("Lining (sRGB)", Vector) = (0.075, 0.045, 0.03, 1)
+        _Lining ("Lining (sRGB)", Vector) = (0.17, 0.105, 0.07, 1)
         _Hover ("Hover", Range(0, 1)) = 0
         _Fade ("Fade to black", Range(0, 1)) = 0
         _Shade ("Shadow tone", Range(0, 1)) = 0.58

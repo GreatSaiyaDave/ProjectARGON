@@ -45,7 +45,7 @@ namespace WRLDZ.UI.MenuV6
 
         /// <summary>Q2: the BAG control's backpack icon (the owner's Meshy pack, rendered), its box as a multiple of the
         /// recess radius.</summary>
-        public const float BagIconK = 3.1f;
+        public const float BagIconK = 3.8f;
 
         /// <summary>The Stone's own layers that the universe replaces (static stills, by layout id).</summary>
         public static readonly string[] HiddenStatic =

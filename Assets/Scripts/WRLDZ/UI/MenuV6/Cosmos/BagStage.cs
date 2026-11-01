@@ -29,7 +29,7 @@ namespace WRLDZ.UI.MenuV6
     public sealed class BagStage : MonoBehaviour, IPointerClickHandler, IPointerMoveHandler, IPointerExitHandler
     {
         public const int Layer = 25;
-        public const string PackPath = MenuV6Art.Root + "Bag/pack";
+        public const string PackPath = MenuV6Art.Root + "Bag/pack_v2";   // the flap re-cut (q2b)
         public const string AlbedoPath = MenuV6Art.Root + "Bag/pack_albedo";
         public const string IconPath = MenuV6Art.Root + "Bag/bag_icon";
         public const int SortOrder = 85;
@@ -39,8 +39,8 @@ namespace WRLDZ.UI.MenuV6
         public const float CloseOut = .3f, CloseFlap = .9f, CloseSink = 1.4f, CloseEnd = 1.7f;
 
         // the pack's mouth (Unity frame of the bake: the cut plane's middle and its normal, up and toward the front)
-        static readonly Vector3 MouthLocal = new(0f, .40f, -.20f);
-        static readonly Vector3 MouthNormal = new Vector3(0f, .835f, -.551f).normalized;
+        static readonly Vector3 MouthLocal = new(0f, .56f, -.16f);
+        static readonly Vector3 MouthNormal = new Vector3(0f, .977f, -.212f).normalized;
 
         sealed class Thing
         {
@@ -51,6 +51,7 @@ namespace WRLDZ.UI.MenuV6
             public Text Label;
             public Vector3 LabelAt;
             public float Hover;
+            public Vector3 Base;
         }
 
         /// <summary>Tests / captures: the timeline's time (s since open; after a close: <see cref="CloseClock"/>).</summary>
@@ -296,9 +297,13 @@ namespace WRLDZ.UI.MenuV6
             // the case: leather floor, lined walls, a recessed cell per square, stitched dividers
             var b = new BagModels.Builder();
             b.Box(new Vector3(0f, -.06f, 0f), new Vector3(W + .7f, .12f, H + .7f), BagModels.Leather);
-            b.Box(new Vector3(0f, .35f, H * .5f + .3f), new Vector3(W + .7f, .9f, .1f), BagModels.LeatherDark);
+            // the bag's own walls rise round the case (the back one tallest), so the view is inside the pack
+            b.Box(new Vector3(0f, 1.25f, H * .5f + .3f), new Vector3(W + 6.5f, 2.7f, .1f), BagModels.LeatherDark);
             b.Box(new Vector3(-W * .5f - .3f, .35f, 0f), new Vector3(.1f, .9f, H + .7f), BagModels.LeatherDark);
             b.Box(new Vector3(W * .5f + .3f, .35f, 0f), new Vector3(.1f, .9f, H + .7f), BagModels.LeatherDark);
+            b.Box(new Vector3(-W * .5f - 3.2f, .9f, 0f), new Vector3(.1f, 2.0f, H + .7f), BagModels.LeatherDark);
+            b.Box(new Vector3(W * .5f + 3.2f, .9f, 0f), new Vector3(.1f, 2.0f, H + .7f), BagModels.LeatherDark);
+            b.Box(new Vector3(0f, -.08f, 0f), new Vector3(W + 6.5f, .1f, H + 1.2f), BagModels.LeatherDark);
             b.Box(new Vector3(0f, .12f, -H * .5f - .3f), new Vector3(W + .7f, .36f, .1f), BagModels.LeatherDark);
             for (var x = 0; x < W; x++)
             for (var y = 0; y < H; y++)
@@ -415,7 +420,8 @@ namespace WRLDZ.UI.MenuV6
 
         Thing AddThing(Renderer r, string title, string line, string kind, Vector3 labelAt)
         {
-            var t = new Thing { R = r, B = new MaterialPropertyBlock(), Title = title, Line = line, Kind = kind, LabelAt = labelAt };
+            var t = new Thing { R = r, B = new MaterialPropertyBlock(), Title = title, Line = line, Kind = kind, LabelAt = labelAt,
+                Base = r != null ? r.transform.localPosition : Vector3.zero };
             _things.Add(t);
             return t;
         }
@@ -463,7 +469,8 @@ namespace WRLDZ.UI.MenuV6
 
             foreach (var t in _things)
             {
-                var l = GoTheme.Label(_ui.transform, "Label_" + t.Kind, t.Title, 15, WrldzAnimePalette.Gyp);
+                // on the 3D view itself (it covers the screen), placed from the camera each frame
+                var l = GoTheme.Label(_view.transform, "Label_" + t.Kind, t.Title, 17, WrldzAnimePalette.Gyp);
                 l.rectTransform.anchorMin = l.rectTransform.anchorMax = new Vector2(.5f, .5f);
                 l.rectTransform.sizeDelta = new Vector2(260f, 26f);
                 l.raycastTarget = false;
@@ -559,8 +566,9 @@ namespace WRLDZ.UI.MenuV6
             }
             else dimA *= S(t / .35f);
 
-            _dim.color = new Color(0f, 0f, 0f, dimA);
             var inside = open >= Inside;
+            dimA = Mathf.Lerp(dimA, .94f, S((open - (Inside - .35f)) / .35f));   // diving in, the world goes away (and comes back on the way out)
+            _dim.color = new Color(0f, 0f, 0f, dimA);
             _pack.gameObject.SetActive(!inside);
             _interior.gameObject.SetActive(inside);
 
@@ -574,7 +582,7 @@ namespace WRLDZ.UI.MenuV6
                 if (_lidPivot != null) _lidPivot.localRotation = Quaternion.Euler(125f * Mathf.Clamp(flap, 0f, 1.1f), 0f, 0f);
 
                 var look0 = new Vector3(0f, .1f, 0f);
-                var cam0 = new Vector3(0f, .45f, -4.6f);
+                var cam0 = new Vector3(0f, .5f, -6.6f);
                 var mouth = _pack.localPosition + _pack.localRotation * Vector3.Scale(MouthLocal, _pack.localScale);
                 var nrm = _pack.localRotation * MouthNormal;
                 var cam1 = mouth + nrm * 3.4f;
@@ -615,6 +623,7 @@ namespace WRLDZ.UI.MenuV6
                     th.R.GetPropertyBlock(th.B);
                     th.B.SetFloat(HoverId, th.Hover);
                     th.R.SetPropertyBlock(th.B);
+                    th.R.transform.localPosition = th.Base + Vector3.up * (.22f * th.Hover);   // a picked thing lifts
                 }
 
                 if (th.Label == null) continue;
@@ -622,9 +631,10 @@ namespace WRLDZ.UI.MenuV6
                 if (!inside) continue;
                 var wp = _interior.parent.TransformPoint(_interior.localPosition + th.LabelAt);
                 var vp = _cam.WorldToViewportPoint(wp);
-                var rect = _canvas.rect;
+                var rect = _view.rectTransform.rect;
                 th.Label.rectTransform.anchoredPosition = new Vector2((vp.x - .5f) * rect.width, (vp.y - .5f) * rect.height);
-                th.Label.color = th == _selected ? WrldzAnimePalette.GoldLit : WrldzAnimePalette.Gyp;
+                var lc = th == _selected ? WrldzAnimePalette.GoldLit : WrldzAnimePalette.Gyp;
+                th.Label.color = new Color(lc.r, lc.g, lc.b, showUi);
             }
         }
 
@@ -687,6 +697,37 @@ namespace WRLDZ.UI.MenuV6
             _detail.text = t.Title;
             _detailLine.text = t.Line;
             _detailGo.gameObject.SetActive(t.Kind == "deck" && _openDecks != null);
+        }
+
+        /// <summary>Captures: the first labels' state (where they are, whether they draw).</summary>
+        public string LabelReport() => LabelProbe.Report(this);
+
+        /// <summary>Q2b: the labels' probe for the capture notes.</summary>
+        public static class LabelProbe
+        {
+            public static string Report(BagStage s) => s == null ? "no bag" : s.Labels();
+        }
+
+        string Labels()
+        {
+            var sb = new System.Text.StringBuilder();
+            var n = 0;
+            foreach (var t in _things)
+            {
+                if (n++ >= 3) break;
+                var l = t.Label;
+                if (l == null)
+                {
+                    sb.Append(t.Kind + ": no label; ");
+                    continue;
+                }
+
+                sb.Append(t.Kind + ": '" + l.text + "' active " + l.gameObject.activeInHierarchy + " at " + l.rectTransform.anchoredPosition +
+                          " size " + l.rectTransform.rect.size + " a " + l.color.a.ToString("0.00") + " font " + (l.font != null) +
+                          " cr " + l.canvasRenderer.GetAlpha().ToString("0.00") + "; ");
+            }
+
+            return sb.ToString();
         }
 
         /// <summary>Tests / captures: select the first thing of a kind ("box", "deck", "artifact", "binder", "soul"); any other

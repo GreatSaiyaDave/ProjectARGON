@@ -1551,6 +1551,8 @@ namespace WRLDZ.EditorTools
                             Shot("q2_" + lay + "_open_t" + k.ToString("0.0", I), 1);
                 }
 
+                _notes.Add("q2 " + lay + " labels: " + bag.LabelReport());
+
                 foreach (var kind in new[] { "box", "deck", "artifact" })
                 {
                     if (!bag.SelectKind(kind))
