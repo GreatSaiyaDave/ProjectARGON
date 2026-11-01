@@ -28,6 +28,10 @@ namespace WRLDZ.EditorTools
     /// match is left alone. <see cref="Revert"/> deletes exactly these atlas assets (by their fixed paths, only when the asset
     /// there is a sprite atlas): the sprites go back to their own textures. <see cref="Check"/> is read-only (MenuSmokeTest).
     /// Each writes a report when given a path (the landing reads it; no dialog, no Exit).
+    /// P9e (2026-11-01): six rows. The deck's two groups are retired (<see cref="MenuV6Perf.RetiredAtlases"/>; the landing slot
+    /// deletes their assets): the dry run and Apply fail while a retired asset exists or a row names or packs a retired
+    /// group's folder (nothing is written then), so they are never recreated; <see cref="Check"/> fails while one exists or
+    /// while any sprite atlas of the project packs a sprite of their folders.
     /// </summary>
     public static class MenuV6Atlases
     {
@@ -248,6 +252,33 @@ namespace WRLDZ.EditorTools
                 ok = false;
             }
 
+            // P9e: a retired group (the deck's two) is gone before anything is planned, and no row brings it back
+            foreach (var r in MenuV6Perf.RetiredAtlases)
+            {
+                var why = RetiredPresent(r);
+                if (why != null)
+                {
+                    sb.AppendLine("  FAIL retired " + r.Name + " is still there (" + why + "): the P9e landing deletes it; it must not come back");
+                    ok = false;
+                }
+
+                foreach (var a in MenuV6Perf.Atlases)
+                {
+                    if (a.Name == r.Name)
+                    {
+                        sb.AppendLine("  FAIL " + a.Name + " is a row and retired (MenuV6Perf.RetiredAtlases)");
+                        ok = false;
+                    }
+
+                    foreach (var f in a.Folders)
+                        if (Array.IndexOf(r.Folders, f) >= 0)
+                        {
+                            sb.AppendLine("  FAIL " + a.Name + " packs " + f + ", a folder of the retired " + r.Name);
+                            ok = false;
+                        }
+                }
+            }
+
             // every sprite of the project that another atlas already packs (a sprite may sit in one atlas only)
             var taken = new Dictionary<string, string>();
             foreach (var g in AssetDatabase.FindAssets("t:SpriteAtlas"))
@@ -445,7 +476,54 @@ namespace WRLDZ.EditorTools
                               ", spriteCount " + atlas.spriteCount + ", in build " + imp.includeInBuild);
             }
 
+            // P9e: the retired groups are gone, and no sprite atlas of the project packs a sprite of their folders (the deck's
+            // images stay off every shared sheet)
+            var retiredOk = true;
+            var dirs = new List<(string dir, string name)>();
+            foreach (var r in MenuV6Perf.RetiredAtlases)
+            {
+                var why = RetiredPresent(r);
+                if (why != null)
+                {
+                    sb.AppendLine("    FAIL retired " + r.Name + " is still there: " + why);
+                    retiredOk = false;
+                }
+
+                foreach (var f in r.Folders) dirs.Add((AssetsRes + MenuV6Art.Root + f, r.Name));
+            }
+
+            var repacked = 0;
+            foreach (var g in AssetDatabase.FindAssets("t:SpriteAtlas"))
+            {
+                var ap = AssetDatabase.GUIDToAssetPath(g);
+                var pk = Packables(ap);
+                if (pk == null) continue;
+                foreach (var p in pk)
+                    foreach (var (dir, name) in dirs)
+                        // a sprite inside a retired folder, or a packed folder that holds one
+                        if ((p + "/").StartsWith(dir + "/", StringComparison.Ordinal) || (dir + "/").StartsWith(p + "/", StringComparison.Ordinal))
+                        {
+                            if (repacked++ < 5) sb.AppendLine("    FAIL " + ap + " packs " + p + " (a folder of the retired " + name + ")");
+                            retiredOk = false;
+                        }
+            }
+
+            if (!retiredOk) ok = false;
+            sb.AppendLine("    " + (retiredOk ? "ok  " : "..  ") + " retired " + MenuV6Perf.RetiredAtlases.Length + ": gone; " + repacked +
+                          " packed sprites or folders of theirs in the project's sprite atlases");
             return sb.ToString();
+        }
+
+        /// <summary>P9e: why the retired group <paramref name="r"/> is still there (null = gone: no asset and no file at its path,
+        /// no .meta, and Resources finds no sprite atlas by its name).</summary>
+        static string RetiredPresent(MenuV6Perf.RetiredAtlas r)
+        {
+            var d = new List<string>();
+            if (AssetDatabase.LoadMainAssetAtPath(r.AssetPath) != null) d.Add("an asset at " + r.AssetPath);
+            else if (File.Exists(r.AssetPath)) d.Add("the file " + r.AssetPath);
+            if (File.Exists(r.AssetPath + ".meta")) d.Add("its .meta");
+            if (Resources.Load<SpriteAtlas>(r.ResourcesPath) != null) d.Add("Resources.Load<SpriteAtlas>(\"" + r.ResourcesPath + "\")");
+            return d.Count == 0 ? null : string.Join(", ", d);
         }
 
         /// <summary>

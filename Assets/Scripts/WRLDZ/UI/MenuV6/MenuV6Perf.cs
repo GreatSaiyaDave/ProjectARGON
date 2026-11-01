@@ -15,7 +15,8 @@ namespace WRLDZ.UI.MenuV6
     /// (<see cref="WRLDZ.UI.MenuV6.DeckArtAtlas"/>: the same texels, copied).</item>
     /// <item>The Sprite Atlas V2 groups (step 2, <see cref="Atlases"/>): Editor assets made in the landing slot
     /// (MenuV6Atlases.Apply). <see cref="AtlasBypass"/> is the capture's "before": the packed sprites are drawn from their
-    /// own textures again, as unpacked sprites (MenuV6Art).</item>
+    /// own textures again, as unpacked sprites (MenuV6Art). P9e: the deck's two groups are retired
+    /// (<see cref="RetiredAtlases"/>): the deck's chrome draws from its own textures again, as in P7.</item>
     /// <item><see cref="ShapesOnAtlas"/> (step 3): a rig's vector layer (RigShapes) samples the 8×8 white block of the atlas
     /// page its neighbouring quads use instead of UGUI's white texture: white × vertex colour either way, so the shape and
     /// quad layers of one rig share a texture and stop breaking the batch.</item>
@@ -105,7 +106,8 @@ namespace WRLDZ.UI.MenuV6
         /// PERF_PLAN §4 step 2's table. Out of every group: sprites ≥ 1024 px, textures read as Texture2D (the flipbook sheets:
         /// Rigs/&lt;plan&gt;/keystone/glint and niche/sliver, loaded by IRigGfx.Sheet), tiling, run-time and local-only art,
         /// fonts. Rigs/Common is shared by both plans and a sprite can sit in one atlas only: it goes with the landscape rigs
-        /// (the portrait keeps drawing it from its own texture, as today).
+        /// (the portrait keeps drawing it from its own texture, as today). P9e: six rows — the deck's two are retired
+        /// (<see cref="RetiredAtlases"/>); no row may name or pack a retired one's folders.
         /// </summary>
         public static readonly AtlasDef[] Atlases =
         {
@@ -125,18 +127,6 @@ namespace WRLDZ.UI.MenuV6
             },
             new()
             {
-                Name = "MenuV6_Deck_Land",
-                Folders = new[] { "Deck/Land/chrome", "Deck/Land/scale", "Deck/Land/icons", "Deck/Land/box", "Deck/Land/pz" },
-                Exclude = new string[0], White = W("MenuV6_Deck_Land")
-            },
-            new()
-            {
-                Name = "MenuV6_Deck_Port",
-                Folders = new[] { "Deck/Port/chrome", "Deck/Port/scale", "Deck/Port/icons", "Deck/Port/box", "Deck/Port/pz" },
-                Exclude = new string[0], White = W("MenuV6_Deck_Port")
-            },
-            new()
-            {
                 Name = "MenuV6_Title_Land", Folders = new[] { "Title/Land/galaxy", "Title/Land/ring", "Title/Land/puzzle", "Title/Land/items" },
                 Exclude = new string[0], White = W("MenuV6_Title_Land")
             },
@@ -145,6 +135,38 @@ namespace WRLDZ.UI.MenuV6
                 Name = "MenuV6_Title_Port", Folders = new[] { "Title/Port/galaxy", "Title/Port/ring", "Title/Port/puzzle", "Title/Port/items" },
                 Exclude = new string[0], White = W("MenuV6_Title_Port")
             },
+        };
+
+        /// <summary>
+        /// P9e: a Sprite Atlas V2 group the table no longer has. Its asset (and .meta) is deleted in the landing slot and must
+        /// never come back: MenuV6Atlases' dry run / Apply fail while it exists and never write it, and its Check fails while it
+        /// exists or while any atlas packs a sprite of its folders. Its 8×8 white block stays in the folder, unused (art is
+        /// add-only).
+        /// </summary>
+        public sealed class RetiredAtlas
+        {
+            public string Name;
+
+            /// <summary>The folders it packed (Resources paths under WRLDZ/MenuV6/): no atlas may pack them again.</summary>
+            public string[] Folders;
+
+            public string AssetPath => "Assets/Resources/" + AtlasRoot + Name + ".spriteatlasv2";
+
+            public string ResourcesPath => AtlasRoot + Name;
+        }
+
+        /// <summary>
+        /// P9e (2026-11-01): the deck's two groups. P8 packed the deck's chrome, scale, icons, box and puzzle pieces into BC7
+        /// pages, which re-encoded the sprites Unity had imported uncompressed (a width or height that is not a multiple of 4):
+        /// the inspect sheet's plate (insp, its middle alpha 255) came back at alpha 254, so ~2% of the cards beneath showed
+        /// through it, and the chrome's faint outlines moved by a few levels. Off the shared sheet every deck sprite draws from
+        /// its own texture again, exactly as in P7; the deck keeps P8's run-time card-art pages (<see cref="WRLDZ.UI.MenuV6.DeckArtAtlas"/>, the
+        /// same texels) and the six other groups.
+        /// </summary>
+        public static readonly RetiredAtlas[] RetiredAtlases =
+        {
+            new() { Name = "MenuV6_Deck_Land", Folders = new[] { "Deck/Land/chrome", "Deck/Land/scale", "Deck/Land/icons", "Deck/Land/box", "Deck/Land/pz" } },
+            new() { Name = "MenuV6_Deck_Port", Folders = new[] { "Deck/Port/chrome", "Deck/Port/scale", "Deck/Port/icons", "Deck/Port/box", "Deck/Port/pz" } },
         };
 
         // ------------------------------------------------------------------ step 3: the white blocks

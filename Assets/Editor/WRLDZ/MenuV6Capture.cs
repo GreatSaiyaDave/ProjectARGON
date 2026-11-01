@@ -55,7 +55,7 @@ namespace WRLDZ.EditorTools
         /// Profiler window to the P3 + P4 shots; ueval.py capture waits 900 s).</summary>
         static double Watchdog(string phase) =>
             string.IsNullOrEmpty(phase) ? WatchdogSeconds :
-            phase.StartsWith("p8") ? 1500.0 :   // P8: + the A/B frames and the Frame Debugger steps (budget_p8.json)
+            phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 : WatchdogSeconds;
         const string RunnerName = "MenuV6CaptureRunner";
 
@@ -463,7 +463,8 @@ namespace WRLDZ.EditorTools
                 yield return P3Shots();
             // P4 (BUILD_PLAN §6 P4 verify): the offering hall, both plans (P5: again, through the DECK route: the P4 landing's
             // capture found no overlay shell). P6: again (the deck select, the inspect art, the +1 flight, the tabs, the search)
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("p4") || _phase.StartsWith("p5") || _phase.StartsWith("p6") || _phase.StartsWith("p7") || _phase.StartsWith("p8")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("p4") || _phase.StartsWith("p5") || _phase.StartsWith("p6") || _phase.StartsWith("p7") || _phase.StartsWith("p8") ||
+                                                  _phase.StartsWith("p9")))
                 yield return P4Shots();
             // P5 (BUILD_PLAN §6 P5 verify): the dread ladder, the live smoke, the title's fog, the safe area, Battery Saver,
             // the pop-scan sequences and the Profiler's batch count, both plans. P6: again (the portrait sky-lid, the title fog)
@@ -474,12 +475,14 @@ namespace WRLDZ.EditorTools
                 yield return P6Budget();
             // P7: the touch-ups (P4Shots above shoot the deck select's rows): the story beat's sky-lid and the title's fog with
             // its variant states and a pure-cyan pixel count, both plans
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("p7") || _phase.StartsWith("p8")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("p7") || _phase.StartsWith("p8") || _phase.StartsWith("p9")))
                 yield return P7Shots();
             // P8 (PERF_PLAN steps 0-3): the same frozen frames with the draw-call work off / step by step / on, each with the
             // Profiler's counters, the Game view's statistics and (off / on) the Frame Debugger's per-draw list: budget_p8.json
-            // + p8_<layout>_<frame>_<mode>.png for the A/B diff (unity_build/tools/p8_ab.py)
-            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("p8"))
+            // + p8_<layout>_<frame>_<mode>.png for the A/B diff (unity_build/tools/p8_ab.py). P9: again, and the deck's inspect
+            // sheet and +1 flight join the A/B (p9_*.png, budget_p9.json; p9/tools/p9_ab.py). P9e: the same deck frames in three
+            // modes (p9e_*.png, budget_p9e.json; p9e/tools/p9e_ab.py)
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("p8") || _phase.StartsWith("p9")))
                 yield return P8Session();
 
             // 4. WORLD MAP last: it leaves the scene
@@ -1562,22 +1565,33 @@ namespace WRLDZ.EditorTools
         /// still p8_&lt;layout&gt;_&lt;frame&gt;_&lt;mode&gt;.png, the Profiler's counters over 12 frames, the Game view's statistics,
         /// MenuV6Budget's counts and the draw-order audit; off and on also the Frame Debugger's list of every draw with its
         /// texture, shader and batch-break cause (<see cref="MenuV6FrameDebug"/>; ≤ 50 s a frame, ≤ 720 s a session). The
-        /// switches go back on whatever happens. budget_p8.json.
+        /// switches go back on whatever happens. budget_p8.json. P9 / P9e (phase p9*): the same session as &lt;phase&gt;_*.png /
+        /// budget_&lt;phase&gt;.json, the deck hall's inspect sheet (8.8) and +1 flight (u .2 / .4 / .6 / .9) and, at fixed hall
+        /// times, the search, the deck select, the sealed box and the lid lifting again (<see cref="P9HallFrames"/>; their P4
+        /// stills vary from session to session), every frame in three modes: off, atlas and on (P9e: the deck's two Sprite Atlas
+        /// groups are retired, so on the deck "atlas" is the six remaining groups' share and on vs atlas is the card-art pages'
+        /// share). Each deck frame also records what its Images draw from (the packed sprites by atlas page: none may sit on a
+        /// retired page), and the budget records whether the retired groups are gone.
         /// </summary>
         IEnumerator P8Session()
         {
             var I = CultureInfo.InvariantCulture;
+            // P9 / P9e: the same session under its own names (p9e_*.png, budget_p9e.json) plus the deck's inspect sheet, +1 flight
+            // and hall frames
+            var pre = string.IsNullOrEmpty(_phase) ? "p8" : _phase.StartsWith("p9e") ? "p9e" : _phase.StartsWith("p9") ? "p9" : "p8";
+            var inspect = pre != "p8";
             var fdOk = MenuV6FrameDebug.Available(out var fdWhy);
             var fdLeft = 720.0;   // the Frame Debugger's share of the 1500 s watchdog (20 frames, 50 s each at most)
             var sb = new StringBuilder("{\n  \"phase\": ").Append(Q(_phase)).Append(", \"unity\": ").Append(Q(Application.unityVersion));
             sb.Append(",\n  \"frameDebugger\": ").Append(Q(fdOk ? "available" : "unavailable: " + fdWhy));
             sb.Append(",\n  \"atlases\": ").Append(Q(MenuV6Perf.AtlasLine()));
             sb.Append(",\n  \"deckArtSupported\": ").Append(DeckArtAtlas.Supported ? "true" : "false");
-            var modes = new[]
-            {
-                ("off", false, false, true, true), ("atlas", false, false, false, false), ("deckart", true, false, true, false),
-                ("on", true, true, false, true)
-            };
+            sb.Append(",\n  \"retired\": ").Append(Q(RetiredLine()));
+            // (mode, deckArt, shapes, bypass, fd): P8 off / atlas / deckart / on; P9 / P9e off / atlas / on (the deck art share is
+            // on vs atlas)
+            var modes = new List<(string, bool, bool, bool, bool)> { ("off", false, false, true, true), ("atlas", false, false, false, false) };
+            if (!inspect) modes.Add(("deckart", true, false, true, false));
+            modes.Add(("on", true, true, false, true));
             foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
             {
                 yield return SetSize(w, h);
@@ -1600,7 +1614,7 @@ namespace WRLDZ.EditorTools
                             var menu = Rebuild();
                             yield return Wait(.8f);
                             var stone = menu != null ? menu.Stone : null;
-                            if (stone == null) _notes.Add("p8 " + lay + " " + mode + ": the legacy menu built");
+                            if (stone == null) _notes.Add(pre + " " + lay + " " + mode + ": the legacy menu built");
                             else
                                 foreach (var (frame, t, story) in new[] { ("menu_rest", 2.8, false), ("menu_omen", 19.268, false), ("menu_skylid", 13.6, true) })
                                 {
@@ -1608,7 +1622,7 @@ namespace WRLDZ.EditorTools
                                     if (story) stone.Dread.PlayStory(0);
                                     MenuV6Clock.Freeze((float)t);
                                     var job = new P8Job();
-                                    yield return P8Frame("p8_" + lay + "_" + frame + "_" + mode, frame, stone.Root, stone, useFd && fdLeft > 0, sb, job);
+                                    yield return P8Frame(pre + "_" + lay + "_" + frame + "_" + mode, frame, stone.Root, stone, useFd && fdLeft > 0, sb, job);
                                     fdLeft -= job.FdSeconds;
                                     if (story) stone.Dread.StopStory();
                                     MenuV6Clock.Unfreeze();
@@ -1625,7 +1639,7 @@ namespace WRLDZ.EditorTools
                             }
                             catch (Exception ex)
                             {
-                                _notes.Add("p8 " + lay + " " + mode + " title: " + ex.Message);
+                                _notes.Add(pre + " " + lay + " " + mode + " title: " + ex.Message);
                             }
 
                             if (ts != null)
@@ -1633,7 +1647,7 @@ namespace WRLDZ.EditorTools
                                 ts.Freeze(25.0);
                                 yield return null;
                                 var job = new P8Job();
-                                yield return P8Frame("p8_" + lay + "_title_idle_" + mode, "title_idle", ts.Root, null, useFd && fdLeft > 0, sb, job);
+                                yield return P8Frame(pre + "_" + lay + "_title_idle_" + mode, "title_idle", ts.Root, null, useFd && fdLeft > 0, sb, job);
                                 fdLeft -= job.FdSeconds;
                             }
 
@@ -1658,14 +1672,47 @@ namespace WRLDZ.EditorTools
                             yield return Wait(.6f);
                             var shell = menu.HubShell;
                             var hall = shell != null && shell.ModalHost != null ? shell.ModalHost.GetComponentInChildren<DeckHall>(true) : null;
-                            if (hall == null) _notes.Add("p8 " + lay + " " + mode + ": no deck hall (" + DeckHall.WhyNot() + ")");
+                            if (hall == null) _notes.Add(pre + " " + lay + " " + mode + ": no deck hall (" + DeckHall.WhyNot() + ")");
                             else
                             {
                                 yield return Wait(1.6f);
                                 hall.FreezeAt(6.8);
                                 var job = new P8Job();
-                                yield return P8Frame("p8_" + lay + "_deck_rest_" + mode, "deck_rest", hall.transform, null, useFd && fdLeft > 0, sb, job);
+                                yield return P8Frame(pre + "_" + lay + "_deck_rest_" + mode, "deck_rest", hall.transform, null, useFd && fdLeft > 0, sb, job);
                                 fdLeft -= job.FdSeconds;
+                                // P9: the inspect sheet on the first collection card and the +1 flight from it (P8's see-through
+                                // plate showed only there: its A/B never opened them), at fixed hall times — the clock stays
+                                // frozen: the sheet snaps open at 6.8 and is shot at 8.8, the flight starts at 8.8 (u .2-.9)
+                                if (inspect)
+                                {
+                                    hall.TryGetComponent(out DeckCollectionScreen.HallProbe probe);
+                                    if (probe == null || !probe.ShowFirstCard()) _notes.Add(pre + " " + lay + " " + mode + ": no collection card to inspect");
+                                    else
+                                    {
+                                        hall.FreezeAt(8.8);
+                                        yield return P8Frame(pre + "_" + lay + "_deck_inspect_" + mode, "deck_inspect", hall.transform, null, false, sb, new P8Job());
+                                        if (probe.FlyPreview())
+                                            foreach (var du in new[] { .2, .4, .6, .9 })
+                                            {
+                                                var key = "deck_plus1_u" + du.ToString("0.00", I);
+                                                hall.FreezeAt(8.8 + du);
+                                                yield return P8Frame(pre + "_" + lay + "_" + key + "_" + mode, key, hall.transform, null, false, sb, new P8Job());
+                                            }
+                                        else _notes.Add(pre + " " + lay + " " + mode + ": no +1 flight (no MAIN slot)");
+                                        // P9 (attempt 4): the flight lands and the sheet folds on the frozen clock too, so every
+                                        // frame after them is at the same hall time in every mode (the flight is done at u 1.45,
+                                        // the sheet is gone 1.45 s after its close)
+                                        hall.FreezeAt(11.0);
+                                        yield return Wait(.3f);
+                                        probe.HideCard();
+                                        hall.FreezeAt(13.0);
+                                        yield return Wait(.3f);
+                                    }
+
+                                    // P9 (attempt 4): the search / deck select / sealed / lid frames, at fixed hall times
+                                    if (probe != null) yield return P9HallFrames(pre, lay, mode, hall, probe, sb);
+                                }
+
                                 MenuV6Clock.Unfreeze();
                             }
 
@@ -1686,10 +1733,85 @@ namespace WRLDZ.EditorTools
             }
 
             sb.Append(",\n  \"frameDebuggerSecondsLeft\": ").Append(fdLeft.ToString("0", I)).Append("\n}\n");
-            try { File.WriteAllText(Path.Combine(_out, "budget_p8.json"), sb.ToString()); }
-            catch (Exception ex) { _notes.Add("budget_p8.json: " + ex.Message); }
+            try { File.WriteAllText(Path.Combine(_out, "budget_" + pre + ".json"), sb.ToString()); }
+            catch (Exception ex) { _notes.Add("budget_" + pre + ".json: " + ex.Message); }
             Rebuild();
             yield return Wait(.4f);
+        }
+
+        /// <summary>
+        /// P9 (attempt 4): the deck frames whose P4 stills (P4Shots) are shot at hall times that depend on the session's pace —
+        /// the search, the deck select, the box shut (sealed) and the lid lifting again all start at hall.Now after real-time
+        /// waits, so the crack band, the motes and the Scale's glow (pure functions of the hall time) differ from session to
+        /// session (attempts 2 and 3, same code and atlas files: 366-1,605 px &gt; 2 on these stills, 0 on every other one) —
+        /// here at FIXED hall times on a frozen clock, in every mode of the A/B session, so each one is judged against this
+        /// session's own off twin: &lt;phase&gt;_&lt;layout&gt;_deck_{search_0.2, search_1.2, select, sealed_0.20 / 0.32 / 1.77,
+        /// lid_0.10 / 0.25 / 0.50}_&lt;mode&gt;.png. The same steps and offsets as P4Shots, in memory (nothing is saved; the box is
+        /// shut visually only; no deck is picked); the real-time waits run with the clock frozen (the card art loads 4 a frame,
+        /// the deck list's rows rise on unscaled time). DRAW 5 (random) is not shot.
+        /// </summary>
+        IEnumerator P9HallFrames(string pre, string lay, string mode, DeckHall hall, DeckCollectionScreen.HallProbe probe, StringBuilder sb)
+        {
+            var I = CultureInfo.InvariantCulture;
+            // the search with chips (the EXCLUDE word through the field, the MONSTER chip) at 13.0: the chip pop at .2, at rest 1.2
+            const double tq = 13.0;
+            hall.FreezeAt(tq);
+            if (probe.SearchPreview() != null)
+            {
+                // the refilled grids' card art loads on the frozen clock (DeferredCardArt: 4 a frame for the whole screen, ~130
+                // chips): 90 frames, so every mode shoots it complete
+                for (var f = 0; f < 90; f++) yield return null;
+                foreach (var du in new[] { .2, 1.2 })
+                {
+                    var key = "deck_search_" + du.ToString("0.0", I);
+                    hall.FreezeAt(tq + du);
+                    yield return P8Frame(pre + "_" + lay + "_" + key + "_" + mode, key, hall.transform, null, false, sb, new P8Job());
+                }
+
+                probe.ClearSearch();
+                for (var f = 0; f < 90; f++) yield return null;
+            }
+            else _notes.Add(pre + " " + lay + " " + mode + ": nothing to search (empty collection)");
+
+            // the deck select at 15.0: the Caret's own tap opens the on-hand deck list (no deck is picked), shot .5 s later
+            const double tc = 15.0;
+            hall.FreezeAt(tc);
+            var caret = Find(hall.transform, "Caret");
+            if (caret != null)
+            {
+                var ped = new PointerEventData(EventSystem.current);
+                ExecuteEvents.Execute(caret.gameObject, ped, ExecuteEvents.pointerDownHandler);
+                ExecuteEvents.Execute(caret.gameObject, ped, ExecuteEvents.pointerUpHandler);
+                yield return Wait(.6f);   // the rows rise on unscaled time (0.22 s each, 0.045 s apart)
+                hall.FreezeAt(tc + .5);
+                yield return P8Frame(pre + "_" + lay + "_deck_select_" + mode, "deck_select", hall.transform, null, false, sb, new P8Job());
+                if (Find(hall.transform, "DeckDropdown") == null) _notes.Add(pre + " " + lay + " " + mode + ": the Caret opened no DeckDropdown");
+                ped = new PointerEventData(EventSystem.current);
+                ExecuteEvents.Execute(caret.gameObject, ped, ExecuteEvents.pointerDownHandler);
+                ExecuteEvents.Execute(caret.gameObject, ped, ExecuteEvents.pointerUpHandler);
+                yield return Wait(.4f);
+            }
+            else _notes.Add(pre + " " + lay + " " + mode + ": no Caret");
+
+            // the box shut as SAVE shuts it at 18.0 (.2 / .32 / 1.77), then the lid lifting again at 20.0 (.1 / .25 / .5)
+            const double ts = 18.0, tl = 20.0;
+            hall.FreezeAt(ts);
+            probe.Seal();
+            foreach (var dt in new[] { .2, .32, 1.77 })
+            {
+                var key = "deck_sealed_" + dt.ToString("0.00", I);
+                hall.FreezeAt(ts + dt);
+                yield return P8Frame(pre + "_" + lay + "_" + key + "_" + mode, key, hall.transform, null, false, sb, new P8Job());
+            }
+
+            hall.FreezeAt(tl);
+            probe.Unseal();
+            foreach (var dv in new[] { .1, .25, .5 })
+            {
+                var key = "deck_lid_" + dv.ToString("0.00", I);
+                hall.FreezeAt(tl + dv);
+                yield return P8Frame(pre + "_" + lay + "_" + key + "_" + mode, key, hall.transform, null, false, sb, new P8Job());
+            }
         }
 
         sealed class P8Job
@@ -1735,7 +1857,8 @@ namespace WRLDZ.EditorTools
 
             var arts = 0;
             var atlased = 0;
-            if (root != null && key == "deck_rest")
+            var deck = key.StartsWith("deck_", StringComparison.Ordinal);
+            if (root != null && deck)
                 foreach (var img in root.GetComponentsInChildren<Image>(false))
                 {
                     if (img == null || img.name != "A" || img.sprite == null) continue;
@@ -1746,6 +1869,8 @@ namespace WRLDZ.EditorTools
             sb.Append(", \"p8\": {\"rigShapes\": ").Append(shapes).Append(", \"rigShapesOnPage\": ").Append(onPage)
                 .Append(", \"chipArt\": ").Append(arts).Append(", \"chipArtOnPages\": ").Append(atlased)
                 .Append(", \"deckAtlas\": ").Append(Q(DeckArtAtlas.Line())).Append('}');
+            // P9e: what the deck's Images draw from in this frame (p9e_ab.py: none on a retired group's page)
+            if (root != null && deck) sb.Append(", \"sheet\": ").Append(SheetPages(root));
             if (fd)
             {
                 var t0 = EditorApplication.timeSinceStartup;
@@ -1766,6 +1891,55 @@ namespace WRLDZ.EditorTools
             }
 
             sb.Append('}');
+        }
+
+        /// <summary>P9e: the active Images under <paramref name="root"/> and the packed sprites they draw, by atlas page, with the
+        /// count on a page of a retired group (<see cref="MenuV6Perf.RetiredAtlases"/>: the deck's two), as JSON.</summary>
+        static string SheetPages(Transform root)
+        {
+            var pages = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            int images = 0, packed = 0, retired = 0;
+            foreach (var img in root.GetComponentsInChildren<Image>(false))
+            {
+                if (img == null || !img.isActiveAndEnabled) continue;
+                images++;
+                var sp = img.overrideSprite;   // what it draws: its sprite, unless overridden
+                if (sp == null || !sp.packed) continue;
+                packed++;
+                var tn = sp.texture != null ? sp.texture.name : "(no page)";
+                pages[tn] = (pages.TryGetValue(tn, out var k) ? k : 0) + 1;
+                foreach (var r in MenuV6Perf.RetiredAtlases)
+                    if (tn.IndexOf(r.Name, StringComparison.Ordinal) >= 0)
+                    {
+                        retired++;
+                        break;
+                    }
+            }
+
+            var sb = new StringBuilder("{\"images\": ").Append(images).Append(", \"packed\": ").Append(packed).Append(", \"onRetiredPages\": ")
+                .Append(retired).Append(", \"pages\": {");
+            var first = true;
+            foreach (var kv in pages)
+            {
+                sb.Append(first ? "" : ", ").Append(Q(kv.Key)).Append(": ").Append(kv.Value);
+                first = false;
+            }
+
+            return sb.Append("}}").ToString();
+        }
+
+        /// <summary>P9e: each retired Sprite Atlas group (<see cref="MenuV6Perf.RetiredAtlases"/>): "gone", or PRESENT when its
+        /// asset, file or .meta is still there.</summary>
+        static string RetiredLine()
+        {
+            var sb = new StringBuilder();
+            foreach (var r in MenuV6Perf.RetiredAtlases)
+            {
+                var left = AssetDatabase.LoadMainAssetAtPath(r.AssetPath) != null || File.Exists(r.AssetPath) || File.Exists(r.AssetPath + ".meta");
+                sb.Append(r.Name).Append(": ").Append(left ? "PRESENT" : "gone").Append("; ");
+            }
+
+            return sb.ToString();
         }
 
         /// <summary>P7: a still (as <see cref="Shot"/>) and its count of pure-cyan pixels (the async-compile placeholder).</summary>
