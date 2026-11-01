@@ -472,7 +472,9 @@ namespace WRLDZ.UI.MenuV6
                 // on the 3D view itself (it covers the screen), placed from the camera each frame
                 var l = GoTheme.Label(_view.transform, "Label_" + t.Kind, t.Title, 17, WrldzAnimePalette.Gyp);
                 l.rectTransform.anchorMin = l.rectTransform.anchorMax = new Vector2(.5f, .5f);
-                l.rectTransform.sizeDelta = new Vector2(260f, 26f);
+                l.rectTransform.sizeDelta = LabelFit.Size;
+                // Q2c: a line taller than its box is dropped by Truncate (the q2b capture: active, placed, alpha 1, not drawn)
+                l.verticalOverflow = VerticalWrapMode.Overflow;
                 l.raycastTarget = false;
                 var sh = l.gameObject.AddComponent<Shadow>();
                 sh.effectColor = new Color(0f, 0f, 0f, .85f);
@@ -697,6 +699,12 @@ namespace WRLDZ.UI.MenuV6
             _detail.text = t.Title;
             _detailLine.text = t.Line;
             _detailGo.gameObject.SetActive(t.Kind == "deck" && _openDecks != null);
+        }
+
+        /// <summary>Q2c: a bag label's box: tall enough for the font's whole line (Truncate drops a line that does not fit).</summary>
+        public static class LabelFit
+        {
+            public static readonly Vector2 Size = new(320f, 52f);
         }
 
         /// <summary>Captures: the first labels' state (where they are, whether they draw).</summary>
