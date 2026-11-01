@@ -108,6 +108,16 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>P5: the safe-area bands (Screen.safeArea).</summary>
         public SafeArea Safe { get; private set; }
 
+        /// <summary>Q1: the universe behind the menu (null with the kill switch / when it could not build: the Stone).</summary>
+        public CosmosSky Cosmos { get; internal set; }
+
+        /// <summary>Q1: the puzzle pieces on the main-menu buttons and the navigation's assemble-and-flash (null = the
+        /// Stone as before).</summary>
+        public PuzzleRig Puzzle { get; private set; }
+
+        /// <summary>Q1: the Stone's layers the universe replaced (kept off while it shows).</summary>
+        public readonly List<GameObject> CosmosHidden = new();
+
         /// <summary>P7 (tests): the portrait name's column (stage px; Rect.zero in landscape) and its label.</summary>
         public Rect NameColumn { get; private set; }
 
@@ -363,6 +373,18 @@ namespace WRLDZ.UI.MenuV6
             }
 
             if (Dread != null) Dread.Apply(MenuV6Clock.Now);
+            // Q1: the main menu in the universe, the owner's puzzle pieces as its buttons (PuzzleMenu; kill switch
+            // WRLDZ_MenuCosmosOff = 1 keeps the Stone). A failure leaves the Stone as built.
+            try
+            {
+                Puzzle = PuzzleMenu.Apply(this, Parts);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ MenuV6] the universe skipped (the Stone stays): " + ex);
+                Puzzle = null;
+            }
+
             MenuV6Budget.CullTransparent(Root);   // P6: the rigs' alpha-0 layers are not submitted (pixels unchanged)
         }
 

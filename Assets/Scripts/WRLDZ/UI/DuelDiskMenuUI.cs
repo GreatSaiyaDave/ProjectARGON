@@ -158,6 +158,8 @@ namespace WRLDZ.UI
             var stage = MenuV6Stage.Build(canvas, handlers, kind, Entry);
             _v6 = stage;
             if (stage.Dread != null) stage.Dread.Suppressed = SomethingOver;
+            // Q1: the pieces come back when it clears (Zone Mode's own canvas counts too)
+            if (stage.Puzzle != null) stage.Puzzle.Covered = () => SomethingOver() || ZoneModeSession.IsActive;
             _root = stage.Root;
             _status = stage.Status;
             if (stage.Missing.Count > 0)
@@ -676,7 +678,29 @@ namespace WRLDZ.UI
             }
 
             _sheet = sheet;
+            ThroughPuzzle(host, sheet);
             return sheet;
+        }
+
+        /// <summary>Q1 (owner: "Transitions should have the puzzle form as a whole piece and screen flashes once before the
+        /// puzzle disassembles revealing the new menu"): the sheet is built now (its callers keep their null checks) but
+        /// shown, and takes taps, only at the flash. Without the puzzle (edit mode, Battery Saver, the kill switch) it
+        /// shows at once, as before.</summary>
+        void ThroughPuzzle(GameObject host, StoneSheet sheet)
+        {
+            var rig = _v6 != null ? _v6.Puzzle : null;
+            if (rig == null || !rig.CanTransition || host == null || MenuV6Clock.Frozen) return;
+            var cg = MenuMotion.EnsureGroup(host);
+            cg.alpha = 0f;
+            cg.blocksRaycasts = false;
+            if (sheet != null) sheet.HoldAtStart();   // its open (and anything it draws on the Stone) waits for the flash
+            rig.Transition(() =>
+            {
+                if (cg == null || _sheet != sheet) return;   // closed (Back) before the flash: it stays hidden
+                cg.alpha = 1f;
+                cg.blocksRaycasts = true;
+                if (sheet != null) sheet.StartNow();
+            }, PuzzleRig.Mode.Away);
         }
 
         void ClosePopover()
@@ -689,6 +713,10 @@ namespace WRLDZ.UI
                 _popoverHost = null;
                 _closingSheet = s;
                 s.Close();
+                // Q1: closed before the puzzle's flash: the running transition goes back to the menu (one flash only)
+                var rig = _v6 != null ? _v6.Puzzle : null;
+                if (rig != null && rig.Busy && rig.Current == PuzzleRig.Mode.Main)
+                    rig.Transition(null, PuzzleRig.Mode.Main);
                 return;
             }
 
@@ -761,6 +789,17 @@ namespace WRLDZ.UI
             ScreenRouter.Ensure().Presentation = UiPresentation.NonArPortrait;
             var shell = EnsureHubShell();
             ScreenRouter.Ensure(shell);
+            // Q1: through the puzzle (the screen opens at the flash); at once without it
+            var rig = _v6 != null ? _v6.Puzzle : null;
+            if (rig != null && rig.CanTransition && !MenuV6Clock.Frozen)
+            {
+                rig.Transition(() =>
+                {
+                    if (shell != null) shell.ShowOverlay(id);
+                }, PuzzleRig.Mode.Away);
+                return;
+            }
+
             shell.ShowOverlay(id);
         }
 

@@ -260,6 +260,23 @@ namespace WRLDZ.UI.MenuV6
             }
         }
 
+        /// <summary>Q1: held shut at u 0 (nothing of it drawn, on the Stone either) while the puzzle forms over it.</summary>
+        public void HoldAtStart()
+        {
+            if (_done) return;
+            _frozenU = 0;
+            Step();
+        }
+
+        /// <summary>Q1: its open starts now (the puzzle's flash).</summary>
+        public void StartNow()
+        {
+            if (_done) return;
+            _frozenU = double.NaN;
+            if (!Closing) _t0 = MenuV6Clock.Now;
+            Step();
+        }
+
         /// <summary>Tests / captures: hold the sheet at u (the menu clock may be frozen too) and draw it.</summary>
         public void ShowAt(double u)
         {

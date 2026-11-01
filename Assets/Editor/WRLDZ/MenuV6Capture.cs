@@ -56,7 +56,8 @@ namespace WRLDZ.EditorTools
         static double Watchdog(string phase) =>
             string.IsNullOrEmpty(phase) ? WatchdogSeconds :
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
-            phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 : WatchdogSeconds;
+            phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
+            phase.StartsWith("q1") ? 900.0 : WatchdogSeconds;   // Q1: + the universe stills and the transition frames
         const string RunnerName = "MenuV6CaptureRunner";
 
         static MenuV6Capture()
@@ -330,6 +331,8 @@ namespace WRLDZ.EditorTools
 
         IEnumerator Run()
         {
+            // Q1: the existing shots and routes judge the Stone with instant navigation; only Q1Shots turns the universe on
+            PuzzleMenu.ForceOff = true;
             var ok = true;
             string fail = null;
             var routesV6 = new SortedDictionary<string, string>();
@@ -484,6 +487,12 @@ namespace WRLDZ.EditorTools
             // modes (p9e_*.png, budget_p9e.json; p9e/tools/p9e_ab.py)
             if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("p8") || _phase.StartsWith("p9")))
                 yield return P8Session();
+
+            // Q1 (2026-11-01, the universe + the puzzle menu): the idle across the constellation loop, a hovered piece, the
+            // assemble-and-flash frame-stepped out and back (q1_trans_land/*.jpg, 30 fps), the DUEL choice opened through the
+            // puzzle and the way back, both plans
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q1"))
+                yield return Q1Shots();
 
             // 4. WORLD MAP last: it leaves the scene
             yield return SetSize(1920, 1080);
@@ -1472,6 +1481,138 @@ namespace WRLDZ.EditorTools
         /// pixels (the Editor's async-compile placeholder, 0,255,255) and notes the fog's quad (held / drawn) and MenuCelSmoke's
         /// two variants (compiled or not). The menu is rebuilt at rest afterwards.
         /// </summary>
+        IEnumerator Q1Shots()
+        {
+            PuzzleMenu.ForceOff = false;
+            try
+            {
+                var e = Q1ShotsBody();
+                while (e.MoveNext()) yield return e.Current;
+            }
+            finally
+            {
+                PuzzleMenu.ForceOff = true;
+                MenuV6Clock.Unfreeze();
+            }
+        }
+
+        IEnumerator Q1ShotsBody()
+        {
+            var I = CultureInfo.InvariantCulture;
+            foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+            {
+                yield return SetSize(w, h);
+                var menu = Rebuild();
+                yield return Wait(1.2f);
+                var stone = menu != null ? menu.Stone : null;
+                var rig = stone != null ? stone.Puzzle : null;
+                if (rig == null)
+                {
+                    _notes.Add("q1 " + lay + ": no puzzle rig (kill switch, or the universe failed: see the Console)");
+                    continue;
+                }
+
+                var t0 = Time.realtimeSinceStartup;
+                while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                yield return Wait(.5f);
+                _notes.Add("q1 " + lay + ": pieces " + rig.PieceCount + (rig.OwnerModel ? " (the owner's model)" : " (fallback)") +
+                           ", slots " + rig.Slots.Count + ", texture " +
+                           (rig.Texture != null ? rig.Texture.width + "x" + rig.Texture.height : "none") + ", sky " +
+                           (stone.Cosmos != null) + ", figures " + (stone.Cosmos != null && stone.Cosmos.Figures != null) +
+                           ", stars " + (stone.Cosmos != null && stone.Cosmos.Stars != null ? stone.Cosmos.Stars.Count : 0) +
+                           ", hidden " + stone.CosmosHidden.Count);
+                foreach (var t in new[] { 2.8, 4.0, 6.0, 9.0, 20.0, 38.0, 54.0, 70.0, 86.0 })
+                {
+                    MenuV6Clock.Freeze((float)t);
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Shot("q1_" + lay + "_idle_t" + t.ToString("0.0", I), 1);
+                }
+
+                var deck = rig.Slots.Find(x => x.Id == "deck");
+                if (deck != null)
+                {
+                    deck.HoverTarget = 1f;
+                    deck.Hover = 1f;
+                    MenuV6Clock.Freeze(6f);
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Shot("q1_" + lay + "_hover_deck", 1);
+                    deck.HoverTarget = 0f;
+                    deck.Hover = 0f;
+                }
+
+                // out (Main -> Away, nothing opens at the flash) and back (the rig sees nothing over it and returns)
+                const float T0 = 30f;
+                MenuV6Clock.Freeze(T0);
+                yield return null;
+                rig.Transition(null, PuzzleRig.Mode.Away);
+                var dir = Path.Combine(_out, "q1_trans_" + lay);
+                var seq = lay == "land";
+                if (seq) Directory.CreateDirectory(dir);
+                var keys = new[] { .4f, .8f, .94f, 1.2f, 1.6f };
+                var n = 0;
+                for (var i = 0; i <= 60; i++)
+                {
+                    var u = i / 30f;
+                    MenuV6Clock.Freeze(T0 + u);
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                    foreach (var k in keys)
+                        if (Mathf.Abs(u - k) < .017f)
+                            Shot("q1_" + lay + "_out_u" + k.ToString("0.00", I), 1);
+                }
+
+                _notes.Add("q1 " + lay + ": after the out transition the rig is " + rig.Current + (rig.Busy ? " (busy)" : ""));
+                var T1 = T0 + 2.0f;
+                MenuV6Clock.Freeze(T1);
+                yield return null;
+                MenuV6Clock.Freeze(T1 + .2f);   // the rig sees nothing over it for > 0.12 s: back to the menu
+                yield return null;
+                var back0 = T1 + .2f;
+                for (var i = 0; i <= 60; i++)
+                {
+                    var u = i / 30f;
+                    MenuV6Clock.Freeze(back0 + u);
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                    foreach (var k in keys)
+                        if (Mathf.Abs(u - k) < .017f)
+                            Shot("q1_" + lay + "_back_u" + k.ToString("0.00", I), 1);
+                }
+
+                _notes.Add("q1 " + lay + ": after the way back the rig is " + rig.Current + (rig.Busy ? " (busy)" : ""));
+
+                // DUEL through the puzzle: the choice opens at the flash; STAY closes it and the pieces come back
+                MenuV6Clock.Unfreeze();
+                var hero = Find(menu.MenuCanvas, "Hero");
+                if (hero != null)
+                {
+                    Click(hero.gameObject);
+                    yield return Wait(.5f);
+                    Shot("q1_" + lay + "_duel_assembling", 1);
+                    yield return Wait(2.6f);
+                    Shot("q1_" + lay + "_duelchoice", 1);
+                    var stay = Find(menu.MenuCanvas, "Stay");
+                    _notes.Add("q1 " + lay + ": DUEL -> " + (Find(menu.MenuCanvas, "Popover_DuelChoice") != null ? "Popover_DuelChoice" : "no popover") +
+                               ", rig " + rig.Current);
+                    if (stay != null)
+                    {
+                        Click(stay.gameObject);
+                        yield return Wait(3.2f);
+                        Shot("q1_" + lay + "_duel_back", 1);
+                        _notes.Add("q1 " + lay + ": STAY -> rig " + rig.Current + (rig.Busy ? " (busy)" : ""));
+                    }
+                }
+
+                MenuV6Clock.Unfreeze();
+            }
+        }
+
         IEnumerator P7Shots()
         {
             var I = CultureInfo.InvariantCulture;
@@ -2038,6 +2179,7 @@ namespace WRLDZ.EditorTools
         void Finish(bool ok, string fail)
         {
             MenuV6Clock.Unfreeze();
+            PuzzleMenu.ForceOff = false;   // Q1: the shipped state
             MenuV6Perf.SetAll(true);   // P8: the shipped state
             WrldzTheme.BatterySaverOverride = null;   // P5: never left on (the player's own setting was never touched)
             SafeArea.Override = null;

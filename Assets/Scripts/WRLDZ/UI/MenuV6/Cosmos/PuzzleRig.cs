@@ -1,0 +1,632 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
+
+namespace WRLDZ.UI.MenuV6
+{
+    /// <summary>
+    /// Q1 (owner, 2026-11-01): "interactive menus using the different pieces of the millennium puzzle and menu buttons with
+    /// unique text, active pieces being used as button in the forefront focused on the left, right, or center of the
+    /// screen. The inactive puzzle pieces darkened and floating in a random loop in front of the background. Transitions
+    /// should have the puzzle form as a whole piece and screen flashes once before the puzzle disassembles revealing the
+    /// new menu."
+    /// <para>
+    /// The pieces are the owner's 3D-print puzzle (<see cref="PuzzlePieces"/>), drawn by WRLDZ/MenuPuzzleGold from the rig's
+    /// own camera (layer <see cref="Layer"/>, far from the scene) into a RenderTexture shown by this RawImage on the stage,
+    /// between the sky and the slates. <see cref="Mode.Main"/>: each <see cref="Slot"/> (a menu button) holds one piece at
+    /// its place, turned to face the player, swaying; the rest float darkened in slow loops behind them.
+    /// <see cref="Mode.Away"/> (a sheet or a hub screen is over the menu): every piece floats. <see cref="Transition"/>:
+    /// every piece flies to its place in the whole puzzle, the puzzle charges, the screen flashes once (the next menu opens
+    /// at the flash), and the pieces fly out to the next layout. Closing a sheet comes back the same way (the rig sees
+    /// <see cref="Covered"/> go false). The button hit areas stay the menu's own controls (names, handlers, tests).
+    /// </para>
+    /// Every pose is a function of <see cref="MenuV6Clock.Now"/> (frozen in captures) except the pointer's hover easing.
+    /// Edit mode (MenuSmokeTest) builds no camera, no texture and no meshes.
+    /// </summary>
+    [RequireComponent(typeof(RawImage))]
+    public sealed class PuzzleRig : MonoBehaviour
+    {
+        public const int Layer = 26;
+        public const string GoldShader = "WRLDZ/MenuPuzzleGold";
+        public const string ViewShader = "WRLDZ/UI/PuzzleView";
+
+        // a transition's beats (s from its start)
+        public const float AssembleEnd = 0.80f, FlashAt = 0.94f, RevealStart = 1.00f, End = 1.90f;
+        public const float FlashUp = 0.08f, FlashDown = 0.46f, FlashPeak = 0.9f;
+        public const float SoftBlend = 0.8f;
+
+        public enum Mode
+        {
+            Main,
+            Away
+        }
+
+        /// <summary>A menu button with a piece: its stage-px centre and box (the piece's longest side), its control.</summary>
+        public sealed class Slot
+        {
+            public string Id, Piece;
+            public Vector2 Centre;
+            public float Box;
+            public Selectable Button;
+            public float HoverTarget, Hover, Press;
+        }
+
+        sealed class Item
+        {
+            public PuzzlePiece P;
+            public Transform T;
+            public MeshRenderer R;
+            public MaterialPropertyBlock B;
+            public int Slot = -1;
+            public float Seed, Delay, FloatPx, Spin;
+            public Vector3 C, A, W, Ph, Axis;
+            public Quaternion Rot0;
+        }
+
+        struct Pose
+        {
+            public Vector3 P;
+            public Quaternion R;
+            public float S, Dim, Hover;
+        }
+
+        public readonly List<Slot> Slots = new();
+
+        /// <summary>True while a sheet / popover / hub screen is over the menu (DuelDiskMenuUI.SomethingOver).</summary>
+        public Func<bool> Covered;
+
+        public Mode Current { get; private set; } = Mode.Main;
+        public bool Busy => !float.IsNaN(_tStart);
+        public bool OwnerModel { get; private set; }
+        public int PieceCount => _items.Count;
+        public RenderTexture Texture => _rt;
+        public Camera Cam => _cam;
+        public float FlashAlphaNow { get; private set; }
+
+        /// <summary>Navigation can run the assemble-and-flash (play mode, the rig built, not Battery Saver).</summary>
+        public bool CanTransition => Application.isPlaying && _cam != null && isActiveAndEnabled && !WrldzTheme.BatterySaver;
+
+        Rect _stage;
+        MenuLayoutKind _kind;
+        RawImage _view;
+        Camera _cam;
+        RenderTexture _rt;
+        Transform _root;
+        Material _gold, _viewMat;
+        bool _goldReady, _viewReady;
+        readonly List<Item> _items = new();
+        GameObject _flashGo;
+        Image _flash, _blocker;
+        float _tStart = float.NaN, _softStart = float.NaN, _awaySince = float.NaN;
+        Mode _from, _to, _softFrom;
+        Action _atFlash;
+        bool _flashed;
+        int _rtCheck;
+        static readonly Vector3[] Corners = new Vector3[4];
+        static readonly int DimId = Shader.PropertyToID("_Dim"), HoverId = Shader.PropertyToID("_Hover"),
+            GlowId = Shader.PropertyToID("_Glow");
+
+        // the camera: 22 deg vertical at 9 units; the stage's height is _h0 world units on the z = 0 plane
+        const float Dist = 9f, Fov = 22f;
+        float _h0;
+
+        float AsmPx => _kind == MenuLayoutKind.Portrait ? 560f : 430f;
+        float AsmY => _kind == MenuLayoutKind.Portrait ? .45f : .47f;
+        const float AsmZ = -0.5f;
+
+        // ------------------------------------------------------------------ build
+
+        /// <summary>The view on <paramref name="stage"/> at <paramref name="sibling"/> (a stage-sized node); the 3D side is
+        /// built by <see cref="Begin"/> once the slots are set.</summary>
+        public static PuzzleRig Create(RectTransform stage, Rect stageRect, MenuLayoutKind kind, int sibling)
+        {
+            var go = new GameObject("PuzzleView", typeof(RectTransform), typeof(RawImage));
+            go.transform.SetParent(stage, false);
+            if (sibling >= 0) go.transform.SetSiblingIndex(sibling);
+            var rt = go.GetComponent<RectTransform>();
+            UiTheme.Stretch(rt);
+            var raw = go.GetComponent<RawImage>();
+            raw.raycastTarget = false;
+            raw.enabled = false;
+            var rig = go.AddComponent<PuzzleRig>();
+            rig._view = raw;
+            rig._stage = stageRect;
+            rig._kind = kind;
+            rig._h0 = 2f * Dist * Mathf.Tan(Fov * .5f * Mathf.Deg2Rad);
+            return rig;
+        }
+
+        public Slot AddSlot(string id, string piece, Vector2 centre, float box, Selectable button)
+        {
+            var s = new Slot { Id = id, Piece = piece, Centre = centre, Box = box, Button = button };
+            Slots.Add(s);
+            if (button != null) button.gameObject.AddComponent<PuzzleHover>().Bind(s);
+            return s;
+        }
+
+        /// <summary>Play mode: the camera, the texture, the pieces, the flash. <paramref name="intro"/>: the pieces gather
+        /// into the whole puzzle, flash and fly out into the menu (an entrance), else they are at rest in the menu.</summary>
+        public void Begin(bool intro)
+        {
+            if (!Application.isPlaying) return;
+            var goldShader = CosmosShaders.Get(GoldShader);
+            var viewShader = CosmosShaders.Get(ViewShader);
+            if (goldShader == null || viewShader == null)
+            {
+                Debug.LogWarning("[WRLDZ MenuV6] puzzle shaders missing: the menu keeps its labels without the pieces");
+                return;
+            }
+
+            _gold = CosmosShaders.Make(goldShader, "PuzzleGold");
+            _viewMat = CosmosShaders.Make(viewShader, "PuzzleView");
+            _view.material = _viewMat;
+
+            var pieces = PuzzlePieces.Load(out var owner);
+            OwnerModel = owner;
+            _root = new GameObject("WRLDZ_PuzzleRig3D").transform;
+            _root.gameObject.hideFlags = HideFlags.DontSave;
+            _root.position = new Vector3(-600f, 400f, 0f);
+            _root.gameObject.layer = Layer;
+
+            var camGo = new GameObject("PuzzleCam", typeof(Camera));
+            camGo.layer = Layer;
+            camGo.transform.SetParent(_root, false);
+            camGo.transform.localPosition = new Vector3(0f, 0f, -Dist);
+            _cam = camGo.GetComponent<Camera>();
+            _cam.clearFlags = CameraClearFlags.SolidColor;
+            _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            _cam.orthographic = false;
+            _cam.fieldOfView = Fov;
+            _cam.nearClipPlane = 0.1f;
+            _cam.farClipPlane = 40f;
+            _cam.cullingMask = 1 << Layer;
+            _cam.depth = -45;
+            _cam.allowHDR = false;
+            _cam.allowMSAA = true;
+            _cam.useOcclusionCulling = false;
+            _cam.aspect = _stage.width / Mathf.Max(1f, _stage.height);
+
+            var rng = new System.Random(2026);
+            float R() => (float)rng.NextDouble();
+            var cols = _kind == MenuLayoutKind.Portrait ? 3 : 5;
+            var rows = _kind == MenuLayoutKind.Portrait ? 6 : 3;
+            for (var i = 0; i < pieces.Count; i++)
+            {
+                var p = pieces[i];
+                var go = new GameObject("Piece_" + p.Name, typeof(MeshFilter), typeof(MeshRenderer));
+                go.layer = Layer;
+                go.transform.SetParent(_root, false);
+                go.GetComponent<MeshFilter>().sharedMesh = p.Mesh;
+                var mr = go.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = _gold;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.lightProbeUsage = LightProbeUsage.Off;
+                mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                mr.allowOcclusionWhenDynamic = false;
+                mr.enabled = false;   // until the gold's passes are compiled (Editor)
+                // the floating loop: a jittered grid over the stage, behind the buttons' plane
+                var cell = i % (cols * rows);
+                var cx = (cell % cols + .2f + .6f * R()) / cols;
+                var cy = (cell / cols + .2f + .6f * R()) / rows;
+                var it = new Item
+                {
+                    P = p, T = go.transform, R = mr, B = new MaterialPropertyBlock(), Seed = R(), Delay = .18f * R(),
+                    C = new Vector3(cx * _stage.width, cy * _stage.height, 1.0f + 4.5f * R()),
+                    A = new Vector3(40f + 80f * R(), 30f + 60f * R(), .3f + .5f * R()),
+                    W = new Vector3(Mathf.PI * 2f / (40f + 50f * R()), Mathf.PI * 2f / (40f + 50f * R()),
+                        Mathf.PI * 2f / (30f + 40f * R())),
+                    Ph = new Vector3(R() * 6.2832f, R() * 6.2832f, R() * 6.2832f),
+                    Axis = new Vector3(R() - .5f, R() - .5f, R() - .5f).normalized,
+                    Spin = (5f + 7f * R()) * (R() < .5f ? -1f : 1f),
+                    Rot0 = Quaternion.Euler(R() * 360f, R() * 360f, R() * 360f),
+                    FloatPx = 90f + 80f * R()
+                };
+                if (it.Axis.sqrMagnitude < 1e-4f) it.Axis = Vector3.up;
+                _items.Add(it);
+            }
+
+            // the buttons take their pieces by name; a slot whose piece is missing takes the next free one
+            for (var s = 0; s < Slots.Count; s++)
+                foreach (var it in _items)
+                    if (it.Slot < 0 && it.P.Name == Slots[s].Piece)
+                    {
+                        it.Slot = s;
+                        break;
+                    }
+
+            for (var s = 0; s < Slots.Count; s++)
+            {
+                var taken = false;
+                foreach (var it in _items)
+                    if (it.Slot == s)
+                        taken = true;
+                if (taken) continue;
+                foreach (var it in _items)
+                    if (it.Slot < 0 && !IsReserved(it.P.Name))
+                    {
+                        it.Slot = s;
+                        break;
+                    }
+            }
+
+            BuildFlash();
+            EnsureTexture(true);
+            if (intro)
+            {
+                Current = Mode.Away;
+                _tStart = .3f;
+                _from = Mode.Away;
+                _to = Mode.Main;
+                _flashed = false;
+            }
+
+            Apply(MenuV6Clock.Now);
+        }
+
+        bool IsReserved(string piece)
+        {
+            foreach (var s in Slots)
+                if (s.Piece == piece)
+                    return true;
+            return false;
+        }
+
+        void BuildFlash()
+        {
+            _flashGo = new GameObject("PuzzleFlash", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+            _flashGo.hideFlags = HideFlags.DontSave;
+            var cv = _flashGo.GetComponent<Canvas>();
+            cv.renderMode = RenderMode.ScreenSpaceOverlay;
+            cv.sortingOrder = 96;   // over the hub screens (MenuShellOverlay 80): the flash covers the screen that opens
+            _flash = NewImage(_flashGo.transform, "Flash", new Color(1f, .96f, .86f, 0f), false);
+            _blocker = NewImage(_flashGo.transform, "Blocker", new Color(0f, 0f, 0f, 0f), false);
+        }
+
+        static Image NewImage(Transform parent, string name, Color c, bool ray)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            UiTheme.Stretch(go.GetComponent<RectTransform>());
+            var img = go.GetComponent<Image>();
+            img.sprite = UiFoundation.WhiteSprite();
+            img.color = c;
+            img.raycastTarget = ray;
+            return img;
+        }
+
+        void EnsureTexture(bool force)
+        {
+            if (_cam == null || _view == null) return;
+            _view.rectTransform.GetWorldCorners(Corners);
+            var hpx = (Corners[1] - Corners[0]).magnitude;   // overlay canvas: world = screen px
+            if (hpx < 2f) hpx = Screen.height;
+            var h = Mathf.Clamp(Mathf.RoundToInt(hpx), 256, 2160);
+            var w = Mathf.Max(64, Mathf.RoundToInt(h * _stage.width / Mathf.Max(1f, _stage.height)));
+            if (!force && _rt != null && Mathf.Abs(_rt.height - h) <= 4) return;
+            var old = _rt;
+            _rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32)
+            {
+                name = "PuzzleRT",
+                antiAliasing = Application.isMobilePlatform ? 2 : 4,
+                hideFlags = HideFlags.DontSave
+            };
+            _rt.Create();
+            _cam.targetTexture = _rt;
+            _view.texture = _rt;
+            if (old != null)
+            {
+                old.Release();
+                Destroy(old);
+            }
+        }
+
+        // ------------------------------------------------------------------ navigation
+
+        /// <summary>The puzzle forms whole, the screen flashes once, <paramref name="atFlash"/> runs at the flash (open the
+        /// next menu there), and the pieces fly out into <paramref name="target"/>. Already running: before its flash the
+        /// action joins it; after the flash it runs now. Without the rig (edit mode, saver): it runs now.</summary>
+        public void Transition(Action atFlash, Mode target)
+        {
+            if (!CanTransition)
+            {
+                Current = target;
+                atFlash?.Invoke();
+                return;
+            }
+
+            var now = MenuV6Clock.Now;
+            if (Busy)
+            {
+                if (!_flashed)
+                {
+                    _atFlash += atFlash;
+                    _to = target;
+                    return;
+                }
+
+                // after the flash: the next layout is this one, the action runs now
+                _to = target;
+                Current = target;
+                atFlash?.Invoke();
+                return;
+            }
+
+            _from = SettledMode();
+            _to = target;
+            _atFlash = atFlash;
+            _flashed = false;
+            _softStart = float.NaN;
+            _tStart = now;
+        }
+
+        Mode SettledMode() => Current;
+
+        void Update()
+        {
+            if (!Application.isPlaying || _cam == null) return;
+            var now = MenuV6Clock.Now;
+            var dt = Mathf.Min(Time.unscaledDeltaTime, .1f);
+            foreach (var s in Slots)
+            {
+                s.Hover += (s.HoverTarget - s.Hover) * (1f - Mathf.Exp(-dt * 12f));
+                if (s.Press > 0f && s.HoverTarget <= 0f) s.Press = 0f;
+            }
+
+            if (Busy)
+            {
+                var u = now - _tStart;
+                if (!_flashed && u >= FlashAt)
+                {
+                    _flashed = true;
+                    Current = _to;
+                    var cb = _atFlash;
+                    _atFlash = null;
+                    try
+                    {
+                        cb?.Invoke();
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning("[WRLDZ MenuV6] the menu behind the flash failed to open: " + ex);
+                    }
+                }
+
+                if (u >= End) _tStart = float.NaN;
+            }
+            else
+            {
+                var cov = false;
+                try
+                {
+                    cov = Covered != null && Covered();
+                }
+                catch
+                {
+                    cov = false;
+                }
+
+                if (Current == Mode.Main && cov)
+                {
+                    // something opened without the gate: the pieces drift away under it (no flash)
+                    _softFrom = Mode.Main;
+                    _softStart = now;
+                    Current = Mode.Away;
+                    _awaySince = float.NaN;
+                }
+                else if (Current == Mode.Away && !cov)
+                {
+                    if (float.IsNaN(_awaySince)) _awaySince = now;
+                    else if (now - _awaySince > .12f)
+                    {
+                        _awaySince = float.NaN;
+                        Transition(null, Mode.Main);
+                    }
+                }
+                else _awaySince = float.NaN;
+            }
+
+            if (++_rtCheck % 30 == 0) EnsureTexture(false);
+            Apply(now);
+        }
+
+        // ------------------------------------------------------------------ poses
+
+        Vector3 World(float sx, float sy, float z)
+        {
+            var k = (Dist + z) / Dist;
+            return new Vector3((sx - _stage.width * .5f) / _stage.height * _h0 * k,
+                (_stage.height * .5f - sy) / _stage.height * _h0 * k, z);
+        }
+
+        float PerPx(float z) => _h0 / _stage.height * (Dist + z) / Dist;
+
+        /// <summary>The rotation that turns a piece's outward face to the camera (a face that looks straight up or down
+        /// is shown three-quarters, so the top-ring piece and the tip read as what they are).</summary>
+        public static Quaternion Present(Vector3 face)
+        {
+            var f = face.sqrMagnitude > 1e-6f ? face.normalized : Vector3.back;
+            if (Mathf.Abs(f.y) > .8f) f = (new Vector3(f.x, f.y * .6f, 0f) + Vector3.back * .8f).normalized;
+            var up = Mathf.Abs(Vector3.Dot(f, Vector3.up)) > .95f ? Vector3.forward : Vector3.up;
+            return Quaternion.Inverse(Quaternion.LookRotation(-f, up));
+        }
+
+        Pose MainPose(Item it, float t)
+        {
+            if (it.Slot < 0 || it.Slot >= Slots.Count) return FloatPose(it, t);
+            var s = Slots[it.Slot];
+            var hov = s.Hover;
+            var bob = Mathf.Sin(t * 1.1f + it.Seed * 6f) * 4f;
+            var sway = Quaternion.Euler(Mathf.Sin(t * .53f + it.Seed * 9f) * 8f * (1f - hov),
+                Mathf.Sin(t * .41f + it.Seed * 5f) * 14f * (1f - hov), Mathf.Sin(t * .67f + it.Seed * 3f) * 3f);
+            return new Pose
+            {
+                P = World(s.Centre.x, s.Centre.y + bob - hov * 6f, -.25f * hov),
+                R = sway * Present(it.P.Face),
+                S = s.Box * PerPx(0f) / it.P.Extent * (1f + .12f * hov - .06f * s.Press),
+                Dim = 0f,
+                Hover = hov
+            };
+        }
+
+        Pose FloatPose(Item it, float t)
+        {
+            var x = it.C.x + it.A.x * Mathf.Sin(t * it.W.x + it.Ph.x);
+            var y = it.C.y + it.A.y * Mathf.Sin(t * it.W.y + it.Ph.y);
+            var z = it.C.z + it.A.z * Mathf.Sin(t * it.W.z + it.Ph.z);
+            return new Pose
+            {
+                P = World(x, y, z),
+                R = Quaternion.AngleAxis(t * it.Spin + it.Seed * 360f, it.Axis) * it.Rot0,
+                S = it.FloatPx * PerPx(z) / it.P.Extent,
+                Dim = 1f
+            };
+        }
+
+        Pose AsmPose(Item it, float u)
+        {
+            var s = AsmPx * PerPx(AsmZ);
+            var rot = Quaternion.Euler(20f, Mathf.Sin(u * 2.2f) * 6f, 0f);
+            return new Pose { P = World(_stage.width * .5f, _stage.height * AsmY, AsmZ) + rot * (it.P.Home * s), R = rot, S = s };
+        }
+
+        Pose LayoutPose(Mode m, Item it, float t) => m == Mode.Main ? MainPose(it, t) : FloatPose(it, t);
+
+        static float Ease(float x)
+        {
+            x = Mathf.Clamp01(x);
+            return x < .5f ? 4f * x * x * x : 1f - Mathf.Pow(-2f * x + 2f, 3f) * .5f;
+        }
+
+        static Pose Blend(Pose a, Pose b, float e, float seed, float arc)
+        {
+            var d = b.P - a.P;
+            var perp = new Vector3(-d.y, d.x, 0f);
+            if (perp.sqrMagnitude > 1e-8f) perp = perp.normalized * (d.magnitude * arc * Mathf.Sin(Mathf.PI * e) * (seed > .5f ? 1f : -1f));
+            return new Pose
+            {
+                P = Vector3.Lerp(a.P, b.P, e) + perp,
+                R = Quaternion.Slerp(a.R, b.R, e),
+                S = Mathf.Lerp(a.S, b.S, e),
+                Dim = Mathf.Lerp(a.Dim, b.Dim, e),
+                Hover = Mathf.Lerp(a.Hover, b.Hover, e)
+            };
+        }
+
+        float GlowAt(float u)
+        {
+            if (u < AssembleEnd - .15f) return 0f;
+            if (u < FlashAt) return Mathf.SmoothStep(0f, 1f, (u - (AssembleEnd - .15f)) / (FlashAt - AssembleEnd + .15f));
+            return 1f - Mathf.SmoothStep(0f, 1f, (u - FlashAt) / .45f);
+        }
+
+        public static float FlashAlpha(float u)
+        {
+            if (u < FlashAt - FlashUp || u > FlashAt + FlashDown) return 0f;
+            if (u <= FlashAt) return FlashPeak * Mathf.SmoothStep(0f, 1f, (u - (FlashAt - FlashUp)) / FlashUp);
+            return FlashPeak * (1f - Mathf.SmoothStep(0f, 1f, (u - FlashAt) / FlashDown));
+        }
+
+        void Apply(float now)
+        {
+            if (_gold == null) return;
+            if (!_goldReady) _goldReady = CosmosShaders.PassesReady(_gold, 2);
+            if (!_viewReady) _viewReady = CosmosShaders.PassesReady(_viewMat, 1);
+            if (_view != null) _view.enabled = _viewReady && _rt != null;
+
+            var busy = Busy;
+            var u = busy ? now - _tStart : 0f;
+            var glow = busy ? GlowAt(u) : 0f;
+            FlashAlphaNow = busy ? FlashAlpha(u) : 0f;
+            if (_flash != null)
+            {
+                var c = _flash.color;
+                if (Mathf.Abs(c.a - FlashAlphaNow) > .001f) _flash.color = new Color(c.r, c.g, c.b, FlashAlphaNow);
+            }
+
+            if (_blocker != null && _blocker.raycastTarget != busy) _blocker.raycastTarget = busy;
+            var soft = !busy && !float.IsNaN(_softStart);
+            var se = soft ? Ease((now - _softStart) / SoftBlend) : 1f;
+            if (soft && se >= 1f) _softStart = float.NaN;
+
+            foreach (var it in _items)
+            {
+                Pose p;
+                if (busy)
+                {
+                    var asm = AsmPose(it, u);
+                    if (u < RevealStart)
+                        p = Blend(LayoutPose(_from, it, now), asm, Ease((u - it.Delay) / (AssembleEnd - .18f)), it.Seed, .22f);
+                    else
+                        p = Blend(asm, LayoutPose(_to, it, now),
+                            Ease((u - RevealStart - it.Delay * .8f) / (End - RevealStart - .18f)), it.Seed, .18f);
+                }
+                else if (soft)
+                    p = Blend(LayoutPose(_softFrom, it, now), LayoutPose(Current, it, now), se, it.Seed, .1f);
+                else p = LayoutPose(Current, it, now);
+
+                it.T.localPosition = p.P;
+                it.T.localRotation = p.R;
+                it.T.localScale = Vector3.one * p.S;
+                it.B.SetFloat(DimId, p.Dim);
+                it.B.SetFloat(HoverId, p.Hover);
+                it.B.SetFloat(GlowId, glow);
+                it.R.SetPropertyBlock(it.B);
+                it.R.enabled = _goldReady;
+            }
+        }
+
+        void OnDestroy()
+        {
+            if (_root != null) Destroy(_root.gameObject);
+            foreach (var it in _items)
+                if (it.P != null && it.P.Mesh != null)
+                    Destroy(it.P.Mesh);
+            _items.Clear();
+            if (_rt != null)
+            {
+                _rt.Release();
+                Destroy(_rt);
+            }
+
+            if (_gold != null) Destroy(_gold);
+            if (_viewMat != null) Destroy(_viewMat);
+            if (_flashGo != null) Destroy(_flashGo);
+        }
+    }
+
+    /// <summary>A menu control's pointer and selection, read by its puzzle slot (hover lifts and lights the piece, a
+    /// press sinks it). The control's own handlers are untouched.</summary>
+    public sealed class PuzzleHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler,
+        IPointerUpHandler
+    {
+        PuzzleRig.Slot _slot;
+
+        public void Bind(PuzzleRig.Slot slot) => _slot = slot;
+
+        public void OnPointerEnter(PointerEventData e)
+        {
+            if (_slot != null) _slot.HoverTarget = 1f;
+        }
+
+        public void OnPointerExit(PointerEventData e)
+        {
+            if (_slot == null) return;
+            _slot.HoverTarget = 0f;
+            _slot.Press = 0f;
+        }
+
+        public void OnPointerDown(PointerEventData e)
+        {
+            if (_slot != null) _slot.Press = 1f;
+        }
+
+        public void OnPointerUp(PointerEventData e)
+        {
+            if (_slot != null) _slot.Press = 0f;
+        }
+    }
+}

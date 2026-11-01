@@ -96,6 +96,15 @@ namespace WRLDZ.UI.MenuV6
 
         static float Foot(SafeArea a) => Mathf.Clamp(a.B - 22f, 0f, 148f);
 
+        /// <summary>Q1: a portrait node added after <see cref="ForMenu"/> that moves with the top band (<paramref name="top"/>)
+        /// or with the deck row's band (Safe_mid's shift). Applied at once.</summary>
+        internal void Follow(RectTransform node, bool top)
+        {
+            if (top) Add(node, Side.Top, a => Mathf.Min(a.T, 100f));
+            else Add(node, Side.Bottom, a => Mathf.Clamp(Foot(a) - 49f, 0f, 99f));
+            Apply(true);
+        }
+
         // ------------------------------------------------------------------ the deck hall
 
         public static SafeArea ForHall(DeckHall hall)
