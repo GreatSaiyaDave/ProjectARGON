@@ -23,6 +23,13 @@ namespace WRLDZ.UI.MenuV6
     /// at the flash), and the pieces fly out to the next layout. Closing a sheet comes back the same way (the rig sees
     /// <see cref="Covered"/> go false). The button hit areas stay the menu's own controls (names, handlers, tests).
     /// </para>
+    /// <para>
+    /// Q3 (owner, 2026-11-01): the pieces turn slowly about their own leaning axes (the eye piece sways, so the eye stays
+    /// with the player); a highlighted piece (pointer or selection) turns to face the player, a gold aura opens behind it
+    /// (<see cref="PuzzleAuras"/>) and a shine sweeps across it; <see cref="Slot.Shown"/> / <see cref="BagShown"/> tell the
+    /// labels and the bag when the pieces are at their places (they fade in as the transition settles); the flash bursts
+    /// from the assembled puzzle's eye (WRLDZ/UI/PuzzleFlash, centred on the eye's place on screen).
+    /// </para>
     /// Every pose is a function of <see cref="MenuV6Clock.Now"/> (frozen in captures) except the pointer's hover easing.
     /// Edit mode (MenuSmokeTest) builds no camera, no texture and no meshes.
     /// </summary>
@@ -32,6 +39,14 @@ namespace WRLDZ.UI.MenuV6
         public const int Layer = 26;
         public const string GoldShader = "WRLDZ/MenuPuzzleGold";
         public const string ViewShader = "WRLDZ/UI/PuzzleView";
+        public const string AuraShader = "WRLDZ/UI/PuzzleAura";
+        public const string FlashShader = "WRLDZ/UI/PuzzleFlash";
+
+        /// <summary>Q3: the piece whose relief is the eye, and the eye's centre on it (the owner's model, measured from
+        /// puzzle_pieces.bytes: the pupil's rings, in the piece's own frame, pivot = its centroid).</summary>
+        public const string EyePiece = "key-front-1";
+
+        static readonly Vector3 OwnerEyeLocal = new(0f, -0.0337f, -0.1062f);
 
         // a transition's beats (s from its start)
         public const float AssembleEnd = 0.80f, FlashAt = 0.94f, RevealStart = 1.00f, End = 1.90f;
@@ -52,6 +67,25 @@ namespace WRLDZ.UI.MenuV6
             public float Box;
             public Selectable Button;
             public float HoverTarget, Hover, Press;
+
+            /// <summary>Q3: the hero (DUEL): it sways instead of turning round.</summary>
+            public bool Hero;
+
+            /// <summary>Q3: the piece's own lean (deg about x and z) and its slow turn (deg / s about the leaning axis).</summary>
+            public Vector2 Tilt;
+
+            public float Spin;
+
+            /// <summary>Q3: keyboard / gamepad selection (it lights the piece like the pointer).</summary>
+            public bool Selected;
+
+            /// <summary>Q3 (read): 1 when the piece rests at its place, 0 while it is away or in flight (the label's alpha).</summary>
+            public float Shown = 1f;
+
+            /// <summary>Q3 (read): the piece's float this frame (stage px, y down): the label floats with it.</summary>
+            public float Bob;
+
+            public float BobSeed;
         }
 
         sealed class Item
@@ -83,8 +117,20 @@ namespace WRLDZ.UI.MenuV6
         public bool OwnerModel { get; private set; }
         public int PieceCount => _items.Count;
         public RenderTexture Texture => _rt;
+
+        /// <summary>Q3: the highlighted pieces' aura (null without its shader).</summary>
+        public PuzzleAuras Auras => _auras;
         public Camera Cam => _cam;
         public float FlashAlphaNow { get; private set; }
+
+        /// <summary>Q3: 1 when the menu has settled at rest (the bag fades in as a transition into the menu ends).</summary>
+        public float BagShown { get; private set; } = 1f;
+
+        /// <summary>Q3: the flash's centre (screen px) at the last flash frame: the eye's place.</summary>
+        public Vector2 FlashCentre { get; private set; }
+
+        /// <summary>Q3: the flash bursts from the eye (false: the plain full-screen flash, its shader missing / compiling).</summary>
+        public bool EyeFlash => _burstReady && _burst != null;
 
         /// <summary>Navigation can run the assemble-and-flash (play mode, the rig built, not Battery Saver).</summary>
         public bool CanTransition => Application.isPlaying && _cam != null && isActiveAndEnabled && !WrldzTheme.BatterySaver;
@@ -100,6 +146,11 @@ namespace WRLDZ.UI.MenuV6
         readonly List<Item> _items = new();
         GameObject _flashGo;
         Image _flash, _blocker;
+        PuzzleFlashGraphic _burst;
+        Material _burstMat;
+        bool _burstReady;
+        PuzzleAuras _auras;
+        Item _eye;
         float _tStart = float.NaN, _softStart = float.NaN, _awaySince = float.NaN;
         Mode _from, _to, _softFrom;
         Action _atFlash;
@@ -107,7 +158,9 @@ namespace WRLDZ.UI.MenuV6
         int _rtCheck;
         static readonly Vector3[] Corners = new Vector3[4];
         static readonly int DimId = Shader.PropertyToID("_Dim"), HoverId = Shader.PropertyToID("_Hover"),
-            GlowId = Shader.PropertyToID("_Glow");
+            GlowId = Shader.PropertyToID("_Glow"), ShineId = Shader.PropertyToID("_Shine"),
+            ExtentId = Shader.PropertyToID("_Extent"), CentreId = Shader.PropertyToID("_Centre"),
+            FlashId = Shader.PropertyToID("_Flash"), BurstId = Shader.PropertyToID("_Burst"), ChargeId = Shader.PropertyToID("_Charge");
 
         // the camera: 22 deg vertical at 9 units; the stage's height is _h0 world units on the z = 0 plane
         const float Dist = 9f, Fov = 22f;
@@ -132,6 +185,13 @@ namespace WRLDZ.UI.MenuV6
             raw.raycastTarget = false;
             raw.enabled = false;
             var rig = go.AddComponent<PuzzleRig>();
+            // Q3: the highlighted pieces' aura, right behind the pieces (its own canvas: it is rebuilt while a piece is lit)
+            var auraShader = Application.isPlaying ? CosmosShaders.Get(AuraShader) : null;
+            if (auraShader != null)
+            {
+                rig._auras = PuzzleAuras.Create(stage, auraShader, stageRect, rig);
+                rig._auras.transform.SetSiblingIndex(go.transform.GetSiblingIndex());
+            }
             rig._view = raw;
             rig._stage = stageRect;
             rig._kind = kind;
@@ -141,7 +201,7 @@ namespace WRLDZ.UI.MenuV6
 
         public Slot AddSlot(string id, string piece, Vector2 centre, float box, Selectable button)
         {
-            var s = new Slot { Id = id, Piece = piece, Centre = centre, Box = box, Button = button };
+            var s = new Slot { Id = id, Piece = piece, Centre = centre, Box = box, Button = button, Hero = id == "duel" };
             Slots.Add(s);
             if (button != null) button.gameObject.AddComponent<PuzzleHover>().Bind(s);
             return s;
@@ -253,6 +313,12 @@ namespace WRLDZ.UI.MenuV6
                     }
             }
 
+            foreach (var it in _items)
+            {
+                if (it.Slot >= 0 && it.Slot < Slots.Count) Slots[it.Slot].BobSeed = it.Seed;
+                if (it.P.Name == EyePiece) _eye = it;
+            }
+
             BuildFlash();
             EnsureTexture(true);
             if (intro)
@@ -284,6 +350,20 @@ namespace WRLDZ.UI.MenuV6
             cv.sortingOrder = 96;   // over the hub screens (MenuShellOverlay 80): the flash covers the screen that opens
             _flash = NewImage(_flashGo.transform, "Flash", new Color(1f, .96f, .86f, 0f), false);
             _blocker = NewImage(_flashGo.transform, "Blocker", new Color(0f, 0f, 0f, 0f), false);
+            // Q3: the burst from the eye (the plain flash stays as the fallback while its shader compiles or is missing)
+            var fs = CosmosShaders.Get(FlashShader);
+            if (fs != null)
+            {
+                _burstMat = CosmosShaders.Make(fs, "PuzzleFlash");
+                var go = new GameObject("FlashBurst", typeof(RectTransform), typeof(CanvasRenderer), typeof(PuzzleFlashGraphic));
+                go.transform.SetParent(_flashGo.transform, false);
+                go.transform.SetSiblingIndex(_flash.transform.GetSiblingIndex() + 1);
+                UiTheme.Stretch(go.GetComponent<RectTransform>());
+                _burst = go.GetComponent<PuzzleFlashGraphic>();
+                _burst.raycastTarget = false;
+                _burst.material = _burstMat;
+                _burst.enabled = false;
+            }
         }
 
         static Image NewImage(Transform parent, string name, Color c, bool ray)
@@ -372,7 +452,8 @@ namespace WRLDZ.UI.MenuV6
             var dt = Mathf.Min(Time.unscaledDeltaTime, .1f);
             foreach (var s in Slots)
             {
-                s.Hover += (s.HoverTarget - s.Hover) * (1f - Mathf.Exp(-dt * 12f));
+                var target = Mathf.Max(s.HoverTarget, s.Selected ? 1f : 0f) * (s.Shown > .5f ? 1f : 0f);
+                s.Hover += (target - s.Hover) * (1f - Mathf.Exp(-dt * 12f));
                 if (s.Press > 0f && s.HoverTarget <= 0f) s.Press = 0f;
             }
 
@@ -454,18 +535,28 @@ namespace WRLDZ.UI.MenuV6
             return Quaternion.Inverse(Quaternion.LookRotation(-f, up));
         }
 
+        /// <summary>Q3: a slot's float this frame (stage px, y down), shared by its piece and its label.</summary>
+        public static float BobOf(Slot s, float t) => Mathf.Sin(t * 1.1f + s.BobSeed * 6f) * 5f - s.Hover * 6f;
+
         Pose MainPose(Item it, float t)
         {
             if (it.Slot < 0 || it.Slot >= Slots.Count) return FloatPose(it, t);
             var s = Slots[it.Slot];
             var hov = s.Hover;
-            var bob = Mathf.Sin(t * 1.1f + it.Seed * 6f) * 4f;
-            var sway = Quaternion.Euler(Mathf.Sin(t * .53f + it.Seed * 9f) * 8f * (1f - hov),
-                Mathf.Sin(t * .41f + it.Seed * 5f) * 14f * (1f - hov), Mathf.Sin(t * .67f + it.Seed * 3f) * 3f);
+            // Q3: the pieces turn slowly about their own leaning axes (the eye piece only sways, so the eye stays with the
+            // player); a highlighted piece eases round to face the player, swaying a little
+            Quaternion turn;
+            if (s.Hero)
+                turn = Quaternion.Euler(Mathf.Sin(t * .31f + it.Seed * 4f) * 6f + s.Tilt.x,
+                    Mathf.Sin(t * .23f + it.Seed * 7f) * 26f, Mathf.Sin(t * .37f + it.Seed * 3f) * 3f + s.Tilt.y);
+            else
+                turn = Quaternion.Euler(s.Tilt.x, 0f, s.Tilt.y) * Quaternion.AngleAxis(t * s.Spin + it.Seed * 360f, Vector3.up);
+            var held = Quaternion.Euler(Mathf.Sin(t * .53f + it.Seed * 9f) * 4f, Mathf.Sin(t * .41f + it.Seed * 5f) * 7f, 0f);
+            var bob = BobOf(s, t);
             return new Pose
             {
-                P = World(s.Centre.x, s.Centre.y + bob - hov * 6f, -.25f * hov),
-                R = sway * Present(it.P.Face),
+                P = World(s.Centre.x, s.Centre.y + bob, -.25f * hov),
+                R = Quaternion.Slerp(turn, held, Mathf.SmoothStep(0f, 1f, hov)) * Present(it.P.Face),
                 S = s.Box * PerPx(0f) / it.P.Extent * (1f + .12f * hov - .06f * s.Press),
                 Dim = 0f,
                 Hover = hov
@@ -530,21 +621,37 @@ namespace WRLDZ.UI.MenuV6
             return FlashPeak * (1f - Mathf.SmoothStep(0f, 1f, (u - FlashAt) / FlashDown));
         }
 
+        static float MainOf(Mode m) => m == Mode.Main ? 1f : 0f;
+
+        /// <summary>Q3: the charge of the eye's star before the flash, and its fall after.</summary>
+        static float ChargeAt(float u)
+        {
+            if (u < AssembleEnd - .1f) return 0f;
+            if (u < FlashAt) return Mathf.SmoothStep(0f, 1f, (u - (AssembleEnd - .1f)) / (FlashAt - AssembleEnd + .1f));
+            return 1f - Mathf.SmoothStep(0f, 1f, (u - FlashAt) / .3f);
+        }
+
+        /// <summary>Q3: the burst's radius (screen diagonals): it leaves the eye just before the flash's peak.</summary>
+        public static float BurstAt(float u) => 1.2f * Mathf.SmoothStep(0f, 1f, (u - (FlashAt - .10f)) / .13f);
+
         void Apply(float now)
         {
             if (_gold == null) return;
             if (!_goldReady) _goldReady = CosmosShaders.PassesReady(_gold, 2);
             if (!_viewReady) _viewReady = CosmosShaders.PassesReady(_viewMat, 1);
+            if (!_burstReady && _burstMat != null) _burstReady = CosmosShaders.PassesReady(_burstMat, 1);
             if (_view != null) _view.enabled = _viewReady && _rt != null;
 
             var busy = Busy;
             var u = busy ? now - _tStart : 0f;
             var glow = busy ? GlowAt(u) : 0f;
             FlashAlphaNow = busy ? FlashAlpha(u) : 0f;
+            var eyeFlash = EyeFlash;
             if (_flash != null)
             {
+                var fa = eyeFlash ? 0f : FlashAlphaNow;
                 var c = _flash.color;
-                if (Mathf.Abs(c.a - FlashAlphaNow) > .001f) _flash.color = new Color(c.r, c.g, c.b, FlashAlphaNow);
+                if (Mathf.Abs(c.a - fa) > .001f) _flash.color = new Color(c.r, c.g, c.b, fa);
             }
 
             if (_blocker != null && _blocker.raycastTarget != busy) _blocker.raycastTarget = busy;
@@ -552,21 +659,54 @@ namespace WRLDZ.UI.MenuV6
             var se = soft ? Ease((now - _softStart) / SoftBlend) : 1f;
             if (soft && se >= 1f) _softStart = float.NaN;
 
+            // Q3: how settled the menu is (no per-piece delay): the bag fades in as a transition into the menu ends
+            float settled;
+            if (busy)
+                settled = u < RevealStart
+                    ? MainOf(_from) * (1f - Ease(u / (AssembleEnd - .18f)))
+                    : MainOf(_to) * Ease((u - RevealStart) / (End - RevealStart - .05f));
+            else if (soft) settled = Mathf.Lerp(MainOf(_softFrom), MainOf(Current), se);
+            else settled = MainOf(Current);
+            BagShown = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.8f, 1f, settled));
+
             foreach (var it in _items)
             {
                 Pose p;
+                float mainW;
                 if (busy)
                 {
                     var asm = AsmPose(it, u);
                     if (u < RevealStart)
-                        p = Blend(LayoutPose(_from, it, now), asm, Ease((u - it.Delay) / (AssembleEnd - .18f)), it.Seed, .22f);
+                    {
+                        var e = Ease((u - it.Delay) / (AssembleEnd - .18f));
+                        p = Blend(LayoutPose(_from, it, now), asm, e, it.Seed, .22f);
+                        mainW = MainOf(_from) * (1f - e);
+                    }
                     else
-                        p = Blend(asm, LayoutPose(_to, it, now),
-                            Ease((u - RevealStart - it.Delay * .8f) / (End - RevealStart - .18f)), it.Seed, .18f);
+                    {
+                        var e = Ease((u - RevealStart - it.Delay * .8f) / (End - RevealStart - .18f));
+                        p = Blend(asm, LayoutPose(_to, it, now), e, it.Seed, .18f);
+                        mainW = MainOf(_to) * e;
+                    }
                 }
                 else if (soft)
+                {
                     p = Blend(LayoutPose(_softFrom, it, now), LayoutPose(Current, it, now), se, it.Seed, .1f);
-                else p = LayoutPose(Current, it, now);
+                    mainW = Mathf.Lerp(MainOf(_softFrom), MainOf(Current), se);
+                }
+                else
+                {
+                    p = LayoutPose(Current, it, now);
+                    mainW = MainOf(Current);
+                }
+
+                if (it.Slot >= 0 && it.Slot < Slots.Count)
+                {
+                    // the label shows once its piece has (nearly) landed, and goes as soon as it leaves
+                    var sl = Slots[it.Slot];
+                    sl.Shown = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.72f, 1f, mainW));
+                    sl.Bob = BobOf(sl, now);
+                }
 
                 it.T.localPosition = p.P;
                 it.T.localRotation = p.R;
@@ -574,9 +714,42 @@ namespace WRLDZ.UI.MenuV6
                 it.B.SetFloat(DimId, p.Dim);
                 it.B.SetFloat(HoverId, p.Hover);
                 it.B.SetFloat(GlowId, glow);
+                it.B.SetFloat(ShineId, p.Hover);
+                it.B.SetFloat(ExtentId, it.P.Extent);
                 it.R.SetPropertyBlock(it.B);
                 it.R.enabled = _goldReady;
             }
+
+            if (_auras != null) _auras.Tick();
+            ApplyBurst(busy, u, eyeFlash);
+        }
+
+        /// <summary>Q3: the burst's uniforms: centred on the eye's place on screen (the eye piece's pupil, wherever it is).</summary>
+        void ApplyBurst(bool busy, float u, bool eyeFlash)
+        {
+            if (_burst == null) return;
+            var charge = busy ? ChargeAt(u) : 0f;
+            var on = eyeFlash && busy && (FlashAlphaNow > .001f || charge > .001f);
+            if (_burst.enabled != on) _burst.enabled = on;
+            if (!on) return;
+            var cv = _flashGo.GetComponent<RectTransform>();
+            Vector2 screen;
+            if (_eye != null && _cam != null && _view != null)
+            {
+                var local = OwnerModel ? OwnerEyeLocal : _eye.P.Face * .03f;
+                var vp = _cam.WorldToViewportPoint(_eye.T.TransformPoint(local));
+                _view.rectTransform.GetWorldCorners(Corners);
+                screen = new Vector2(Mathf.Lerp(Corners[0].x, Corners[2].x, vp.x), Mathf.Lerp(Corners[0].y, Corners[2].y, vp.y));
+            }
+            else screen = new Vector2(Screen.width * .5f, Screen.height * .5f);
+
+            FlashCentre = screen;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(cv, screen, null, out var lp);
+            var r = cv.rect;
+            _burstMat.SetVector(CentreId, new Vector4(lp.x, lp.y, Mathf.Sqrt(r.width * r.width + r.height * r.height), 0f));
+            _burstMat.SetFloat(FlashId, FlashAlphaNow);
+            _burstMat.SetFloat(BurstId, BurstAt(u));
+            _burstMat.SetFloat(ChargeId, charge);
         }
 
         void OnDestroy()
@@ -594,14 +767,16 @@ namespace WRLDZ.UI.MenuV6
 
             if (_gold != null) Destroy(_gold);
             if (_viewMat != null) Destroy(_viewMat);
+            if (_burstMat != null) Destroy(_burstMat);
             if (_flashGo != null) Destroy(_flashGo);
+            if (_auras != null) Destroy(_auras.gameObject);
         }
     }
 
     /// <summary>A menu control's pointer and selection, read by its puzzle slot (hover lifts and lights the piece, a
-    /// press sinks it). The control's own handlers are untouched.</summary>
+    /// press sinks it; Q3: a keyboard / gamepad selection lights it too). The control's own handlers are untouched.</summary>
     public sealed class PuzzleHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler,
-        IPointerUpHandler
+        IPointerUpHandler, ISelectHandler, IDeselectHandler
     {
         PuzzleRig.Slot _slot;
 
@@ -627,6 +802,104 @@ namespace WRLDZ.UI.MenuV6
         public void OnPointerUp(PointerEventData e)
         {
             if (_slot != null) _slot.Press = 0f;
+        }
+
+        public void OnSelect(BaseEventData e)
+        {
+            // a click selects its button too: only a keyboard / gamepad selection lights the piece (the pointer has hover)
+            if (_slot != null && !(e is PointerEventData)) _slot.Selected = true;
+        }
+
+        public void OnDeselect(BaseEventData e)
+        {
+            if (_slot != null) _slot.Selected = false;
+        }
+    }
+
+    /// <summary>
+    /// Q3: the gold aura behind each highlighted piece (WRLDZ/UI/PuzzleAura: a soft halo, slow rays, winking glints), one
+    /// quad per lit slot at its piece's place (with its float). On its own nested canvas, rebuilt only while a piece is lit
+    /// (and once as the last one goes out), so the stage's canvas never re-batches for it.
+    /// </summary>
+    public sealed class PuzzleAuras : CosmosGraphic
+    {
+        PuzzleRig _rig;
+        bool _wasLit;
+
+        public int LitCount { get; private set; }
+
+        public static PuzzleAuras Create(RectTransform stage, Shader s, Rect stageRect, PuzzleRig rig)
+        {
+            var go = Node(stage, "PuzzleAura");
+            var cv = go.AddComponent<Canvas>();   // nested: its rebuilds re-batch only the aura
+            cv.overrideSorting = false;
+            cv.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1 | AdditionalCanvasShaderChannels.TexCoord2;
+            var g = go.AddComponent<PuzzleAuras>();
+            g.Frame = stageRect;
+            g._rig = rig;
+            g.Own = CosmosShaders.Make(s, "PuzzleAura");
+            g.raycastTarget = false;
+            g.SetMaterialDirty();
+            return g;
+        }
+
+        float Intensity(PuzzleRig.Slot s) => Mathf.Clamp01(s.Hover) * Mathf.Clamp01(s.Shown);
+
+        /// <summary>Called by the rig after its poses: rebuild while anything is lit.</summary>
+        public void Tick()
+        {
+            if (_rig == null) return;
+            var lit = false;
+            foreach (var s in _rig.Slots)
+                if (Intensity(s) > .004f)
+                {
+                    lit = true;
+                    break;
+                }
+
+            if (lit || _wasLit) SetVerticesDirty();
+            _wasLit = lit;
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            LitCount = 0;
+            if (!Ready || _rig == null) return;
+            var u = Unit;
+            foreach (var s in _rig.Slots)
+            {
+                var k = Intensity(s);
+                if (k <= .004f) continue;
+                var size = s.Box * (s.Hero ? 1.55f : 1.9f) * .5f * u;
+                var c = Local(s.Centre.x, s.Centre.y + s.Bob);
+                var a = new Vector4(k * .85f, Mathf.Repeat(s.BobSeed * 7.31f, 1f), 0f, 0f);
+                var i = vh.currentVertCount;
+                vh.AddVert(V(c + new Vector3(-size, -size), Color.white, new Vector2(-1f, -1f), a, Vector4.zero));
+                vh.AddVert(V(c + new Vector3(-size, size), Color.white, new Vector2(-1f, 1f), a, Vector4.zero));
+                vh.AddVert(V(c + new Vector3(size, size), Color.white, new Vector2(1f, 1f), a, Vector4.zero));
+                vh.AddVert(V(c + new Vector3(size, -size), Color.white, new Vector2(1f, -1f), a, Vector4.zero));
+                vh.AddTriangle(i, i + 1, i + 2);
+                vh.AddTriangle(i + 2, i + 3, i);
+                LitCount++;
+            }
+        }
+    }
+
+    /// <summary>Q3: the flash's burst quad (the whole flash canvas); WRLDZ/UI/PuzzleFlash draws it from its uniforms.</summary>
+    public sealed class PuzzleFlashGraphic : MaskableGraphic
+    {
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            var r = rectTransform.rect;
+            var c = (Color32)Color.white;
+            vh.AddVert(new Vector3(r.xMin, r.yMin), c, Vector2.zero);
+            vh.AddVert(new Vector3(r.xMin, r.yMax), c, Vector2.up);
+            vh.AddVert(new Vector3(r.xMax, r.yMax), c, Vector2.one);
+            vh.AddVert(new Vector3(r.xMax, r.yMin), c, Vector2.right);
+            vh.AddTriangle(0, 1, 2);
+            vh.AddTriangle(2, 3, 0);
         }
     }
 }

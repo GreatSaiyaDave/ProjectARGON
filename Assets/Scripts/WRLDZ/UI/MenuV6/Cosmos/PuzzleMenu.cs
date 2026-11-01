@@ -8,10 +8,15 @@ namespace WRLDZ.UI.MenuV6
 {
     /// <summary>
     /// Q1: the main menu in the universe. Applied to the built Stone (<see cref="MenuV6Stage"/>, its last build step): the
-    /// stone room, the Stone and its torch give way to <see cref="CosmosSky"/>; the live cracks, the breach with his eye
-    /// (still blinking), the Millennium Ring's echo, the vignette and the slates' content stay; the slates stand on glass
-    /// plates (<see cref="GlassPlate"/>); each main-menu control holds one piece of the owner's puzzle (<see cref="Table"/>,
-    /// <see cref="PuzzleRig"/>) and keeps its name, label, hit area and handler.
+    /// stone room, the Stone and its torch give way to <see cref="CosmosSky"/>; the breach with his eye (still blinking),
+    /// the Millennium Ring's echo, the vignette and the slates' content stay; the slates stand on glass plates
+    /// (<see cref="GlassPlate"/>); each main-menu control holds one piece of the owner's puzzle (<see cref="Table"/>,
+    /// <see cref="PuzzleRig"/>) and keeps its name, hit area and handler.
+    /// <para>Q3 (owner, 2026-11-01): the pieces stand staggered (<see cref="Stagger"/>: each its own offset, size, lean and
+    /// slow turn; the control moves with its piece, <see cref="PuzzleSlotPlace"/>); each title floats centred on its piece
+    /// (<see cref="PuzzleLabel"/>: the label plates go, the text rides the piece's float and shows once it has landed); the
+    /// cracks are <see cref="TeslaCracks"/> (the Stone's crack layers, their grade copy and their black bolts are hidden);
+    /// "Season 1 · Duelist Kingdom" is gone from the slate; the bag floats and fades in as the menu settles.</para>
     /// Kill switch: PlayerPrefs <see cref="KillSwitchPref"/> = 1 keeps the Stone (no recompile).
     /// </summary>
     public static class PuzzleMenu
@@ -34,7 +39,7 @@ namespace WRLDZ.UI.MenuV6
         /// recess radius (the door: of the door's width).</summary>
         public static readonly (string id, string control, string piece, float k)[] Table =
         {
-            ("duel", "Hero", "key-front-1", .74f),
+            ("duel", "Hero", "key-front-1", .86f),
             ("deck", "Dest_DECK", "front-2-1", 2.35f),
             ("story", "Dest_STORY", "top-ring-1-1", 2.35f),
             ("bazaar", "Dest_BAZAAR", "tip-2", 2.2f),
@@ -42,6 +47,24 @@ namespace WRLDZ.UI.MenuV6
             ("set", "Tert_SET", "corner-1", 2.2f),
             ("bag", "Dest_BAG", "triangle-3-1", 2.35f)   // Q2: only when the backpack icon is missing
         };
+
+        /// <summary>Q3 (owner: "change the shaping of the menu to be more staggered and random"): each control's move off
+        /// its recess (stage px, y down), its piece's size factor, its lean (deg about x, z) and its slow turn (deg / s).
+        /// Hand-set per layout so the pieces never meet each other, the slates, the Ring or his eye.</summary>
+        public static (float dx, float dy, float k, float tx, float tz, float spin) Stagger(MenuLayoutKind kind, string id)
+        {
+            var port = kind == MenuLayoutKind.Portrait;
+            switch (id)
+            {
+                case "view": return port ? (-30f, -50f, 1.10f, 12f, -8f, 11f) : (-50f, -42f, 1.12f, 12f, -8f, 11f);
+                case "set": return port ? (40f, 52f, .92f, -10f, 10f, -13f) : (38f, 30f, .92f, -10f, 10f, -13f);
+                case "story": return port ? (16f, 60f, 1.05f, 8f, 12f, -9f) : (-48f, 22f, 1.05f, 8f, 12f, -9f);
+                case "bazaar": return port ? (-10f, -48f, 1.12f, -14f, -6f, 12f) : (22f, -36f, 1.15f, -14f, -6f, 12f);
+                case "deck": return port ? (-36f, 40f, 1f, 10f, -12f, 10f) : (-28f, 34f, 1f, 10f, -12f, 10f);
+                case "bag": return port ? (30f, 10f, 1f, 0f, 0f, 0f) : (40f, 12f, 1f, 0f, 0f, 0f);
+                default: return (0f, 0f, 1f, 0f, 0f, 0f);
+            }
+        }
 
         /// <summary>Q2: the BAG control's backpack icon (the owner's Meshy pack, rendered), its box as a multiple of the
         /// recess radius.</summary>
@@ -59,6 +82,11 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>The Stone's idle rigs that go with them (by rig name).</summary>
         public static readonly string[] HiddenRigs = { "recess", "door", "motes", "flame", "nut", "keystone" };
 
+        /// <summary>Q3: the Stone's crack nodes the Tesla cracks replace (by name, anywhere under the stage): the grade's
+        /// crack copy, the black bolts that strike along the old breaks and Nut's fracture (Nut is gone; the live layer is
+        /// <see cref="MenuV6Stage.Cracks"/>).</summary>
+        public static readonly string[] HiddenCrackNodes = { "CracksGrade_live", "Dread_bolts", "NutCrackClip" };
+
         public const string PlaceholderText = "◇ placeholder art · Ring · Rod · awaiting existing models";
 
         /// <summary>Tests: build the universe in edit mode too (MenuSmokeTest's edit-mode menus keep the Stone otherwise, so
@@ -74,12 +102,24 @@ namespace WRLDZ.UI.MenuV6
             if (!Enabled || stage == null || parts == null || parts.Stage == null || parts.Room == null) return null;
             var layout = stage.Layout;
             var sr = layout.StageRect;
+            var kind = stage.Kind;
 
-            var sky = CosmosSky.Build(parts.Room, sr, stage.Kind);
+            var sky = CosmosSky.Build(parts.Room, sr, kind);
             stage.Cosmos = sky;
 
+            // Q3: the Tesla cracks where the Stone's cracks were (the old ones are hidden below, only once these exist)
+            var teslaShader = CosmosShaders.Get(TeslaCracks.ShaderName);
+            TeslaCracks tesla = null;
+            if (teslaShader != null)
+            {
+                var host = parts.CracksGroup != null ? parts.CracksGroup : parts.Room;
+                var grow = Application.isPlaying && stage.Entry != MenuEntry.Mode.None && !WrldzTheme.BatterySaver;
+                tesla = TeslaCracks.Create(host, teslaShader, sr, kind, grow);
+                stage.Tesla = tesla;
+            }
+
             // the slates on glass (their stone plates were part of the room)
-            if (stage.Kind == MenuLayoutKind.Landscape)
+            if (kind == MenuLayoutKind.Landscape)
             {
                 if (parts.SlateL != null) GlassPlate.Under(parts.SlateL, "GlassL");
                 if (parts.SlateR != null) GlassPlate.Under(parts.SlateR, "GlassR");
@@ -97,42 +137,51 @@ namespace WRLDZ.UI.MenuV6
                 }
             }
 
+            var hidden = new List<GameObject>();
+
             // the pieces between the sky (and its cracks, breach and Ring) and the slates
             var sibling = parts.Slates != null ? parts.Slates.GetSiblingIndex() : -1;
-            var rig = PuzzleRig.Create(parts.Stage, sr, stage.Kind, sibling);
+            var rig = PuzzleRig.Create(parts.Stage, sr, kind, sibling);
             foreach (var row in Table)
             {
                 if (row.id == "duel")
                 {
                     if (parts.Hero == null) continue;
+                    // Q3: the eye piece fills the door (DUEL floats on it now); the readouts go under it
                     var box = (layout.HasDoor ? layout.DoorButton.width : 280f) * row.k;
                     var c = layout.HasDoor ? layout.DoorCentre : new Vector2(960f, 556f);
-                    var textTop = layout.HasDoor && layout.DoorText.height > 0f ? layout.DoorText.y : c.y + 32f;
-                    var centre = new Vector2(c.x, textTop - box * .42f - 10f);   // clear of DUEL's letters (Q1 capture)
-                    rig.AddSlot(row.id, row.piece, centre, box, parts.Hero.Button);
+                    var hs = rig.AddSlot(row.id, row.piece, c, box, parts.Hero.Button);
+                    if (parts.Hero.Title != null)
+                        PuzzleLabel.Attach(parts.Hero, parts.Stage, sr, hs, parts.Hero.Title, null, 0f, () => hs.Shown, () => hs.Bob);
+                    PlaceReadouts(parts, layout, c.y + box * .5f);
                     continue;
                 }
 
                 if (!parts.Recess.TryGetValue(row.id, out var btn) || btn == null) continue;
                 var rec = layout.RecessById(row.id);
                 if (rec == null || rec.R <= 0f) continue;
+                var st = Stagger(kind, row.id);
+                var centre = rec.Centre + new Vector2(st.dx, st.dy);
+                // the label plate goes: the title floats on the piece
+                var plate = btn.transform.Find("Plate");
+                if (plate != null) hidden.Add(plate.gameObject);
+                PuzzleSlotPlace.Attach(btn.transform as RectTransform, new Vector2(st.dx, -st.dy));
                 // Q2 (owner: "the inventory menu should open when the users tap on an icon version of the backpack")
-                if (row.id == "bag" && BagIcon.Attach(btn, rec.Centre, rec.R * BagIconK, sr) != null) continue;
-                rig.AddSlot(row.id, row.piece, rec.Centre, rec.R * row.k, btn.Button);
-            }
-
-            // the door's DECK n readout sat on the bezel the eye piece now fills: under the LP line instead
-            if (parts.Hero != null && layout.HasDoor && layout.DoorDeck.height > 0f && layout.DoorLp.height > 0f)
-            {
-                var dy = layout.DoorLp.yMax + 6f - layout.DoorDeck.y;
-                foreach (var n in new[] { "DeckCap", "DeckCount" })
+                if (row.id == "bag")
                 {
-                    var t = parts.Hero.transform.Find(n) as RectTransform;
-                    if (t == null) continue;
-                    var k = dy / Mathf.Max(1f, parts.HeroRect.height);
-                    t.anchorMin -= new Vector2(0f, k);
-                    t.anchorMax -= new Vector2(0f, k);
+                    var icon = BagIcon.Attach(btn, centre, rec.R * BagIconK, sr, rig);
+                    if (icon != null)
+                    {
+                        PuzzleLabel.Attach(btn, parts.Stage, sr, null, btn.Title, btn.Blurb, rec.R * BagIconK * .13f,
+                            () => rig.BagShown, () => BagIcon.BobAt(MenuV6Clock.Now));
+                        continue;
+                    }
                 }
+
+                var slot = rig.AddSlot(row.id, row.piece, centre, rec.R * row.k * st.k, btn.Button);
+                slot.Tilt = new Vector2(st.tx, st.tz);
+                slot.Spin = st.spin;
+                PuzzleLabel.Attach(btn, parts.Stage, sr, slot, btn.Title, btn.Blurb, 0f, () => slot.Shown, () => slot.Bob);
             }
 
             // the placeholder strip (portrait: the safe area moved it into Safe_footer)
@@ -141,8 +190,31 @@ namespace WRLDZ.UI.MenuV6
                     if (t != null && t.name == "PlaceholderNote")
                         t.text = PlaceholderText;
 
+            // Q3 (owner: "remove 'Season 1 duelist kingdom'"): the slate's season caption and its rule
+            HideSeasonCaption(parts.Stage, hidden);
+
             // the Stone's layers that the universe replaces, last
-            Hide(parts, out var hidden);
+            Hide(parts, hidden);
+            if (tesla != null)
+            {
+                if (stage.Cracks != null) hidden.Add(stage.Cracks.gameObject);
+                // the crack group's other nodes too (the baked crack plate when the live layer could not build)
+                if (parts.CracksGroup != null)
+                    for (var i = 0; i < parts.CracksGroup.childCount; i++)
+                    {
+                        var c = parts.CracksGroup.GetChild(i);
+                        if (c != tesla.transform) hidden.Add(c.gameObject);
+                    }
+                foreach (var n in HiddenCrackNodes)
+                {
+                    var tr = FindDeep(parts.Stage, n);
+                    if (tr != null) hidden.Add(tr.gameObject);
+                }
+            }
+
+            foreach (var go in hidden)
+                if (go != null && go.activeSelf)
+                    go.SetActive(false);
             stage.CosmosHidden.Clear();
             stage.CosmosHidden.AddRange(hidden);
             var holder = rig.gameObject.AddComponent<CosmosKeepHidden>();
@@ -152,9 +224,65 @@ namespace WRLDZ.UI.MenuV6
             return rig;
         }
 
-        static void Hide(StageParts parts, out List<GameObject> hidden)
+        /// <summary>Q3: the door's LP and DECK readouts in two rows under the eye piece (<paramref name="pieceBottom"/>,
+        /// stage px).</summary>
+        static void PlaceReadouts(StageParts parts, MenuV6Layout layout, float pieceBottom)
         {
-            hidden = new List<GameObject>();
+            if (parts.Hero == null || !layout.HasDoor) return;
+            var h = Mathf.Max(1f, parts.HeroRect.height);
+            void Move(string[] names, Rect row, float top)
+            {
+                if (row.height <= 0f) return;
+                var k = (top - row.y) / h;
+                foreach (var n in names)
+                {
+                    var t = parts.Hero.transform.Find(n) as RectTransform;
+                    if (t == null) continue;
+                    t.anchorMin -= new Vector2(0f, k);
+                    t.anchorMax -= new Vector2(0f, k);
+                }
+            }
+
+            var lpTop = pieceBottom + 4f;
+            Move(new[] { "Lp", "LpCap" }, layout.DoorLp, lpTop);
+            Move(new[] { "DeckCap", "DeckCount" }, layout.DoorDeck, lpTop + Mathf.Max(layout.DoorLp.height, 16f) + 4f);
+        }
+
+        /// <summary>Q3: every SeasonCap node and the slate rule on its row (the landscape caption's trailing rule).</summary>
+        static void HideSeasonCaption(RectTransform stage, List<GameObject> hidden)
+        {
+            if (stage == null) return;
+            var w = new Vector3[4];
+            foreach (var t in stage.GetComponentsInChildren<RectTransform>(true))
+            {
+                if (t == null || t.name != "SeasonCap") continue;
+                hidden.Add(t.gameObject);
+                t.GetWorldCorners(w);
+                float y0 = Mathf.Min(w[0].y, w[2].y) - 4f, y1 = Mathf.Max(w[0].y, w[2].y) + 4f;
+                var parent = t.parent;
+                if (parent == null) continue;
+                for (var i = 0; i < parent.childCount; i++)
+                {
+                    var c = parent.GetChild(i) as RectTransform;
+                    if (c == null || !c.name.StartsWith("cap_rule")) continue;
+                    c.GetWorldCorners(w);
+                    var cy = (w[0].y + w[2].y) * .5f;
+                    if (cy >= y0 && cy <= y1) hidden.Add(c.gameObject);
+                }
+            }
+        }
+
+        static Transform FindDeep(Transform root, string name)
+        {
+            if (root == null) return null;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t != null && t.name == name)
+                    return t;
+            return null;
+        }
+
+        static void Hide(StageParts parts, List<GameObject> hidden)
+        {
             if (parts.Static != null)
                 foreach (var id in HiddenStatic)
                     if (parts.Static.TryGetValue(id, out var img) && img != null)
@@ -167,14 +295,144 @@ namespace WRLDZ.UI.MenuV6
                 foreach (var id in HiddenRigs)
                     if (parts.Hosts.TryGetValue(id, out var h) && h != null)
                         hidden.Add(h.gameObject);
-            foreach (var go in hidden)
-                if (go.activeSelf)
-                    go.SetActive(false);
+        }
+    }
+
+    /// <summary>
+    /// Q3: moves a menu control by <see cref="Offset"/> (its parent's units, y up) and keeps it there: whatever else places
+    /// the control (the entrance's rise, which writes its own base every frame and the base again when it ends) is taken as
+    /// the base and the offset is laid on top, after every other script (execution order 1000), so the hit area always
+    /// sits on its piece.
+    /// </summary>
+    [DefaultExecutionOrder(1000)]
+    public sealed class PuzzleSlotPlace : MonoBehaviour
+    {
+        public Vector2 Offset;
+        RectTransform _rt;
+        Vector2 _base, _set;
+        bool _has;
+
+        public static PuzzleSlotPlace Attach(RectTransform rt, Vector2 offset)
+        {
+            if (rt == null) return null;
+            var p = rt.gameObject.AddComponent<PuzzleSlotPlace>();
+            p._rt = rt;
+            p.Offset = offset;
+            p.Place();
+            return p;
+        }
+
+        void Place()
+        {
+            if (_rt == null) return;
+            var cur = _rt.anchoredPosition;
+            if (!_has || (cur - _set).sqrMagnitude > 1e-6f) _base = cur;   // someone else placed it: that is the base now
+            _set = _base + Offset;
+            _rt.anchoredPosition = _set;
+            _has = true;
+        }
+
+        void LateUpdate() => Place();
+    }
+
+    /// <summary>
+    /// Q3 (owner: "the menu title text should be floating centered on the piece it is in front of"): a control's title
+    /// (and sub-line) moved into a "Float" child of the control, centred on its piece (the slot's centre, plus
+    /// <paramref name="dy"/>), riding the piece's float and shown only while the piece is at its place (a CanvasGroup on
+    /// Float, so the entrance's own fades on the control and on DUEL still apply). A dark ink outline keeps the letters
+    /// readable on the gold.
+    /// </summary>
+    public sealed class PuzzleLabel : MonoBehaviour
+    {
+        RectTransform _float;
+        CanvasGroup _group;
+        Func<float> _shown, _bob;
+
+        public float Alpha => _group != null ? _group.alpha : 1f;
+
+        public static PuzzleLabel Attach(ArcaneButton btn, RectTransform stage, Rect stageRect, PuzzleRig.Slot slot, Text title,
+            Text blurb, float dy, Func<float> shown, Func<float> bob)
+        {
+            if (btn == null || stage == null || (title == null && blurb == null)) return null;
+            var rt = btn.transform as RectTransform;
+            if (rt == null) return null;
+            // the control's centre in stage px (y down), before any stagger is laid on it
+            var w = new Vector3[4];
+            rt.GetWorldCorners(w);
+            var cw = stage.InverseTransformPoint((w[0] + w[2]) * .5f);
+            var sRect = stage.rect;
+            var ctl = new Vector2(cw.x - sRect.xMin, sRect.yMax - cw.y) * (stageRect.width / Mathf.Max(1f, sRect.width));
+            // the piece's centre relative to it (a recess control moves with its piece, so only the hero differs)
+            var pieceRel = Vector2.zero;
+            if (slot != null && slot.Hero) pieceRel = slot.Centre - ctl;
+            var go = new GameObject("Float", typeof(RectTransform), typeof(CanvasGroup));
+            go.transform.SetParent(rt, false);
+            var f = go.GetComponent<RectTransform>();
+            UiTheme.Stretch(f);
+            var label = btn.gameObject.AddComponent<PuzzleLabel>();
+            label._float = f;
+            label._group = go.GetComponent<CanvasGroup>();
+            label._group.blocksRaycasts = false;
+            label._group.interactable = false;
+            label._shown = shown;
+            label._bob = bob;
+            var tH = title != null ? Mathf.Max(16f, title.rectTransform.rect.height) : 0f;
+            var bH = blurb != null ? Mathf.Max(12f, blurb.rectTransform.rect.height) : 0f;
+            var gap = title != null && blurb != null ? 1f : 0f;
+            var total = tH + bH + gap;
+            var top = total * .5f;   // y up, about the piece's centre
+            void Put(Text t, float h, float yCentre, bool sub)
+            {
+                if (t == null) return;
+                var r = t.rectTransform;
+                var wid = Mathf.Max(r.rect.width, 60f) * 1.4f;   // read before the anchors change
+                r.SetParent(f, false);
+                r.anchorMin = r.anchorMax = new Vector2(.5f, .5f);
+                r.pivot = new Vector2(.5f, .5f);
+                r.sizeDelta = new Vector2(wid, h);
+                r.anchoredPosition = new Vector2(pieceRel.x, -pieceRel.y - dy + yCentre);
+                t.alignment = TextAnchor.MiddleCenter;
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                t.verticalOverflow = VerticalWrapMode.Overflow;
+                t.raycastTarget = false;
+                if (sub) t.color = new Color(1f, .95f, .84f, Mathf.Max(.9f, t.color.a));
+                var ink = t.gameObject.AddComponent<Outline>();
+                ink.effectColor = new Color(.05f, .025f, .01f, .92f);
+                ink.effectDistance = sub ? new Vector2(1.2f, -1.2f) : new Vector2(1.8f, -1.8f);
+                ink.useGraphicAlpha = true;
+            }
+
+            Put(title, tH, top - tH * .5f, false);
+            Put(blurb, bH, top - tH - gap - bH * .5f, true);
+            label.LateUpdate();
+            return label;
+        }
+
+        void LateUpdate()
+        {
+            if (_float == null) return;
+            float a, b;
+            try
+            {
+                a = _shown != null ? Mathf.Clamp01(_shown()) : 1f;
+                b = _bob != null ? _bob() : 0f;
+            }
+            catch
+            {
+                a = 1f;
+                b = 0f;
+            }
+
+            if (Mathf.Abs(_group.alpha - a) > .002f) _group.alpha = a;
+            var p = new Vector2(0f, -b);
+            if ((_float.anchoredPosition - p).sqrMagnitude > 1e-4f) _float.anchoredPosition = p;
         }
     }
 
     /// <summary>Q2: the BAG control's backpack icon: the owner's Meshy pack rendered (MenuV6/Bag/bag_icon), centred on
-    /// the recess, bobbing gently; it lifts and brightens under the pointer and sinks on a press.</summary>
+    /// the recess; it lifts and brightens under the pointer and sinks on a press. Q3 (owner: "give the bag animation like
+    /// floating/hover, have it fade in after the menu is almost done transitioning so as to look like a natural part of the
+    /// menu"): it floats (a slow bob, a gentle sway and breath) and its alpha follows <see cref="PuzzleRig.BagShown"/>.</summary>
     public sealed class BagIcon : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler,
         UnityEngine.EventSystems.IPointerExitHandler, UnityEngine.EventSystems.IPointerDownHandler,
         UnityEngine.EventSystems.IPointerUpHandler
@@ -183,11 +441,15 @@ namespace WRLDZ.UI.MenuV6
         RectTransform _rt;
         Vector2 _base;
         float _hover, _hoverT, _press;
+        PuzzleRig _rig;
 
         public Image Image => _img;
 
+        /// <summary>The float (stage px, y down) at menu time <paramref name="t"/>: the icon and its label share it.</summary>
+        public static float BobAt(float t) => Mathf.Sin(t * 1.9f) * 7f + Mathf.Sin(t * .7f + 1.3f) * 3f;
+
         /// <summary>The icon on <paramref name="btn"/> (its parent covers the stage); null when the sprite is missing.</summary>
-        public static BagIcon Attach(ArcaneButton btn, Vector2 centre, float box, Rect stageRect)
+        public static BagIcon Attach(ArcaneButton btn, Vector2 centre, float box, Rect stageRect, PuzzleRig rig = null)
         {
             var sp = MenuV6Art.Sprite(BagStage.IconPath);
             if (btn == null || sp == null) return null;
@@ -203,6 +465,8 @@ namespace WRLDZ.UI.MenuV6
             icon._img = img;
             icon._rt = img.rectTransform;
             icon._base = icon._rt.anchoredPosition;
+            icon._rig = rig;
+            icon.LateUpdate();
             return icon;
         }
 
@@ -212,10 +476,13 @@ namespace WRLDZ.UI.MenuV6
             var dt = Mathf.Min(Time.unscaledDeltaTime, .1f);
             _hover += (_hoverT - _hover) * (1f - Mathf.Exp(-dt * 12f));
             var t = MenuV6Clock.Now;
-            _rt.anchoredPosition = _base + new Vector2(0f, Mathf.Sin(t * 1.3f) * 3f + _hover * 6f);
-            _rt.localScale = Vector3.one * (1f + .1f * _hover - .06f * _press);
+            _rt.anchoredPosition = _base + new Vector2(0f, -BobAt(t) + _hover * 6f);
+            _rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 1.3f + .4f) * 3f);
+            _rt.localScale = Vector3.one * (1f + .012f * Mathf.Sin(t * 2.3f) + .1f * _hover - .06f * _press);
+            var a = _rig != null ? _rig.BagShown : 1f;
             var c = 1f + .18f * _hover;
-            _img.color = new Color(Mathf.Min(1f, .92f * c), Mathf.Min(1f, .92f * c), Mathf.Min(1f, .92f * c), 1f);
+            var col = new Color(Mathf.Min(1f, .92f * c), Mathf.Min(1f, .92f * c), Mathf.Min(1f, .92f * c), a);
+            if (_img.color != col) _img.color = col;
         }
 
         public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e) => _hoverT = 1f;

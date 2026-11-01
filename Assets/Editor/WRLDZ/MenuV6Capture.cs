@@ -57,7 +57,8 @@ namespace WRLDZ.EditorTools
             string.IsNullOrEmpty(phase) ? WatchdogSeconds :
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
-            phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 : WatchdogSeconds;   // Q1: + the universe stills and the transition frames
+            phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
+            phase.StartsWith("q3") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
         static MenuV6Capture()
@@ -491,8 +492,13 @@ namespace WRLDZ.EditorTools
             // Q1 (2026-11-01, the universe + the puzzle menu): the idle across the constellation loop, a hovered piece, the
             // assemble-and-flash frame-stepped out and back (q1_trans_land/*.jpg, 30 fps), the DUEL choice opened through the
             // puzzle and the way back, both plans
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2") || _phase.StartsWith("q3")))
                 yield return Q1Shots();
+            // Q3 (2026-11-01, the Tesla cracks, the constellation lanes, the staggered turning pieces with floating titles, the
+            // aura, the bag's fade, the eye flash): stills, a 14 s idle sequence (q3_idle_land/*.jpg, 15 fps), every piece lit,
+            // the transition out and back (q3_trans_land/*.jpg, 30 fps) with the flash's centre and the bag / label alphas
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q3"))
+                yield return Q3Shots();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q2"))
@@ -1580,6 +1586,158 @@ namespace WRLDZ.EditorTools
                 bag.ClockOverride = null;
                 yield return Wait(.6f);
                 _notes.Add("q2 " + lay + ": after CLOSE the bag is " + (menu.Bag == null ? "gone" : "still open"));
+            }
+        }
+
+        IEnumerator Q3Shots()
+        {
+            PuzzleMenu.ForceOff = false;
+            try
+            {
+                var e = Q3ShotsBody();
+                while (e.MoveNext()) yield return e.Current;
+            }
+            finally
+            {
+                PuzzleMenu.ForceOff = true;
+                MenuV6Clock.Unfreeze();
+            }
+        }
+
+        static string Lanes(MenuV6Stage stone)
+        {
+            var sky = stone != null ? stone.Cosmos : null;
+            if (sky == null) return "no sky";
+            string L(ConstellationField f) => f == null ? "-" : f.Current == null ? "(none)" : f.Current.Key + "#" + f.Cycle;
+            return "lanes " + L(sky.Figures) + " / " + L(sky.Figures2);
+        }
+
+        static string Labels(Transform root)
+        {
+            if (root == null) return "";
+            var sb = new System.Text.StringBuilder();
+            foreach (var l in root.GetComponentsInChildren<PuzzleLabel>(true))
+                sb.Append(l.name).Append('=').Append(l.Alpha.ToString("0.00", CultureInfo.InvariantCulture)).Append(' ');
+            return sb.ToString().Trim();
+        }
+
+        IEnumerator Q3ShotsBody()
+        {
+            var I = CultureInfo.InvariantCulture;
+            foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+            {
+                yield return SetSize(w, h);
+                var menu = Rebuild();
+                yield return Wait(1.2f);
+                var stone = menu != null ? menu.Stone : null;
+                var rig = stone != null ? stone.Puzzle : null;
+                if (rig == null)
+                {
+                    _notes.Add("q3 " + lay + ": no puzzle rig (kill switch, or the universe failed: see the Console)");
+                    continue;
+                }
+
+                var t0 = Time.realtimeSinceStartup;
+                while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                yield return Wait(.5f);
+                var tesla = stone.Tesla;
+                var cap = Find(menu.MenuCanvas, "SeasonCap");
+                _notes.Add("q3 " + lay + ": tesla " + (tesla != null ? tesla.Branches.Count + " branches, " + tesla.VertexCount + " verts, grow " + tesla.Grow : "NONE") +
+                           ", old cracks " + (stone.Cracks == null ? "none" : stone.Cracks.gameObject.activeInHierarchy ? "SHOWN" : "hidden") +
+                           ", season caption " + (cap == null ? "none" : cap.gameObject.activeInHierarchy ? "SHOWN" : "hidden") +
+                           ", stars+galaxies " + (stone.Cosmos != null && stone.Cosmos.Stars != null ? stone.Cosmos.Stars.Count : 0) +
+                           ", aura " + (rig.Auras != null) + ", slots " + rig.Slots.Count);
+                foreach (var t in new[] { 2.8, 9.0, 16.0, 30.0 })
+                {
+                    MenuV6Clock.Freeze((float)t);
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Shot("q3_" + lay + "_idle_t" + t.ToString("0.0", I), 1);
+                    _notes.Add("q3 " + lay + " t " + t.ToString("0.0", I) + ": " + Lanes(stone) + "; bag " + rig.BagShown.ToString("0.00", I) +
+                               "; labels " + Labels(menu.MenuCanvas));
+                    if (Math.Abs(t - 9.0) < .01) Rects("q3_" + lay + "_t9.0", menu);
+                }
+
+                if (lay == "land")
+                {
+                    var dirI = Path.Combine(_out, "q3_idle_" + lay);
+                    Directory.CreateDirectory(dirI);
+                    for (var i = 0; i <= 14 * 15; i++)
+                    {
+                        MenuV6Clock.Freeze(4f + i / 15f);
+                        yield return null;
+                        yield return new WaitForEndOfFrame();
+                        Frame(Path.Combine(dirI, i.ToString("000") + ".jpg"));
+                    }
+                }
+
+                // every piece lit in turn (the aura and the shine), at a frozen 10.8 (the shine's band crosses the piece's
+                // centre at 1.2 + 2.4 n s)
+                foreach (var sl in rig.Slots)
+                {
+                    sl.HoverTarget = 1f;
+                    sl.Hover = 1f;
+                    MenuV6Clock.Freeze(10.8f);
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Shot("q3_" + lay + "_lit_" + sl.Id, 1);
+                    _notes.Add("q3 " + lay + " lit " + sl.Id + ": aura quads " + (rig.Auras != null ? rig.Auras.LitCount : -1));
+                    sl.HoverTarget = 0f;
+                    sl.Hover = 0f;
+                }
+
+                // out (Main -> Away) and back: the flash from the eye, the labels and the bag coming back as it settles
+                const float T0 = 40f;
+                MenuV6Clock.Freeze(T0);
+                yield return null;
+                yield return null;
+                rig.Transition(null, PuzzleRig.Mode.Away);
+                var dir = Path.Combine(_out, "q3_trans_" + lay);
+                var seq = lay == "land";
+                if (seq) Directory.CreateDirectory(dir);
+                var n = 0;
+                for (var i = 0; i <= 60; i++)
+                {
+                    var u = i / 30f;
+                    MenuV6Clock.Freeze(T0 + u);
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                    if (i == 26 || i == 28 || i == 30)
+                    {
+                        Shot("q3_" + lay + "_out_f" + i, 1);
+                        _notes.Add("q3 " + lay + " out u " + u.ToString("0.000", I) + ": eye flash " + rig.EyeFlash + ", flash " +
+                                   rig.FlashAlphaNow.ToString("0.00", I) + " at " + rig.FlashCentre.x.ToString("0", I) + "," +
+                                   rig.FlashCentre.y.ToString("0", I) + " (screen " + Screen.width + "x" + Screen.height + ")");
+                    }
+                }
+
+                var T1 = T0 + 2.0f;
+                MenuV6Clock.Freeze(T1);
+                yield return null;
+                MenuV6Clock.Freeze(T1 + .2f);
+                yield return null;
+                var back0 = T1 + .2f;
+                for (var i = 0; i <= 60; i++)
+                {
+                    var u = i / 30f;
+                    MenuV6Clock.Freeze(back0 + u);
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                    if (i == 28 || i == 45 || i == 51 || i == 54 || i == 57 || i == 60)
+                    {
+                        if (i == 28 || i == 54) Shot("q3_" + lay + "_back_f" + i, 1);
+                        _notes.Add("q3 " + lay + " back u " + u.ToString("0.000", I) + ": bag " + rig.BagShown.ToString("0.00", I) +
+                                   ", labels " + Labels(menu.MenuCanvas) + (i == 28 ? ", eye flash " + rig.EyeFlash + " at " +
+                                   rig.FlashCentre.x.ToString("0", I) + "," + rig.FlashCentre.y.ToString("0", I) : ""));
+                    }
+                }
+
+                _notes.Add("q3 " + lay + ": after the way back the rig is " + rig.Current + (rig.Busy ? " (busy)" : ""));
+                MenuV6Clock.Unfreeze();
             }
         }
 

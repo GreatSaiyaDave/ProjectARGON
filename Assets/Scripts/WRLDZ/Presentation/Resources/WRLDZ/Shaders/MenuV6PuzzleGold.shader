@@ -3,7 +3,9 @@
 // smooth normals (TEXCOORD1; the shading normals are creased at 40 degrees). Rendered only by the rig's own camera into
 // its RenderTexture. Per-renderer (MaterialPropertyBlock): _Dim 0..1 = an inactive piece (darkened, a cool rim keeps
 // its silhouette against the stars), _Hover 0..1 = the pointer is on it (rim + lift), _Glow 0..1 = the assembled
-// puzzle's charge before the flash. URP: the gold pass is UniversalForward and the outline SRPDefaultUnlit, so both
+// puzzle's charge before the flash; Q3: _Shine 0..1 = a highlighted piece (the owner: "a subtle gold aura and shine"):
+// a hard bright band sweeps across it every 2.4 s (on the menu clock _WrldzCosmosT), _Extent = its longest side in its
+// own units. URP: the gold pass is UniversalForward and the outline SRPDefaultUnlit, so both
 // draw. Colours are sRGB constants converted to linear in the shader (the project is Linear).
 Shader "WRLDZ/MenuPuzzleGold"
 {
@@ -12,6 +14,8 @@ Shader "WRLDZ/MenuPuzzleGold"
         _Dim ("Dim", Range(0, 1)) = 0
         _Hover ("Hover", Range(0, 1)) = 0
         _Glow ("Glow", Range(0, 1)) = 0
+        _Shine ("Shine", Range(0, 1)) = 0
+        _Extent ("Extent (object units)", Float) = 1
         _OutlinePx ("Outline px", Float) = 2
         _KeyDir ("Key light (toward the light, world)", Vector) = (-0.45, 0.65, -0.62, 0)
     }
@@ -36,7 +40,8 @@ Shader "WRLDZ/MenuPuzzleGold"
             struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; };
             struct v2f { float4 pos : SV_POSITION; float3 n : TEXCOORD0; float3 w : TEXCOORD1; };
 
-            float _Dim, _Hover, _Glow;
+            float _Dim, _Hover, _Glow, _Shine, _Extent;
+            float _WrldzCosmosT;
             float4 _KeyDir;
 
             float3 ToLin(float3 c) { return lerp(pow(max((c + 0.055) / 1.055, 1e-5), 2.4), c / 12.92, step(c, 0.04045)); }
@@ -80,6 +85,16 @@ Shader "WRLDZ/MenuPuzzleGold"
                 float rimB = smoothstep(0.64 - ra, 0.64 + ra, rim);
                 col += float3(1.00, 0.84, 0.45) * rimB * (0.22 + 0.85 * _Hover);
                 col += float3(1.00, 0.82, 0.40) * _Glow * (0.45 + 0.55 * rim);
+
+                // Q3: the highlighted piece's shine: a hard pale band sweeping across it, and a faint warm lift
+                float3 oc = mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xyz;
+                float sc = length(mul((float3x3)unity_ObjectToWorld, float3(1, 0, 0)));
+                float across = dot(i.w - oc, normalize(float3(1.0, 0.7, 0.0))) / max(_Extent * sc, 1e-4);
+                float ph = frac(_WrldzCosmosT / 2.4) * 2.4 - 1.2;
+                float bw = max(fwidth(across), 1e-4);
+                float band = 1.0 - smoothstep(0.045 - bw, 0.045 + bw, abs(across - ph));
+                col = lerp(col, float3(1.00, 0.97, 0.86), band * _Shine * 0.8);
+                col += float3(0.10, 0.07, 0.02) * _Shine;
 
                 // darkened: the gold's own bands kept faintly, cooled toward the night, a cool rim on the silhouette
                 float lum = dot(col, float3(0.30, 0.55, 0.15));

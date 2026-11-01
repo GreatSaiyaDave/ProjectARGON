@@ -111,6 +111,9 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>Q1: the universe behind the menu (null with the kill switch / when it could not build: the Stone).</summary>
         public CosmosSky Cosmos { get; internal set; }
 
+        /// <summary>Q3: the universe's Tesla cracks (null on the Stone, or when their shader is missing: the Stone's cracks stay).</summary>
+        public TeslaCracks Tesla { get; internal set; }
+
         /// <summary>Q1: the puzzle pieces on the main-menu buttons and the navigation's assemble-and-flash (null = the
         /// Stone as before).</summary>
         public PuzzleRig Puzzle { get; private set; }
@@ -658,6 +661,7 @@ namespace WRLDZ.UI.MenuV6
         {
             var set = CrackSetOf();
             if (set == null || Cracks == null || host == null) return null;
+            if (Tesla != null) return null;   // Q3: the universe's cracks are the Tesla cracks; the old breaks never show through a dim
             var mirror = new GameObject("CracksDim", typeof(RectTransform)).GetComponent<RectTransform>();
             mirror.SetParent(host, false);
             if (siblingIndex >= 0) mirror.SetSiblingIndex(siblingIndex);

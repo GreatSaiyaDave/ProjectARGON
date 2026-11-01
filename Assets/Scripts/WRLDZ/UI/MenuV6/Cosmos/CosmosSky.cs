@@ -13,9 +13,13 @@ namespace WRLDZ.UI.MenuV6
     /// White Dragon, the stars lit "according to the original artworks of the cards".
     /// <list type="bullet">
     /// <item><see cref="CosmosNebula"/>: the near-black ground, a slow nebula and a galaxy band in hard cel steps.</item>
-    /// <item><see cref="CosmosStarField"/>: three drifting star layers (they wrap round the stage), glints, shooting stars.</item>
-    /// <item><see cref="ConstellationField"/>: one figure at a time (16 s each, looping): its stars ignite round the figure,
-    /// its lines draw between lit stars, a faint ghost of the original art rises behind them, then all of it fades.
+    /// <item><see cref="CosmosStarField"/>: three drifting star layers (they wrap round the stage), glints, six shooting
+    /// stars and two slowly turning spiral galaxies (Q3: the sky moves more).</item>
+    /// <item><see cref="ConstellationField"/>: Q3 (owner: "more dynamic with constellations rotating through different
+    /// monsters ... increase transparency of the duel monster constellations as they should not be so obtrusive but part of
+    /// the background"): two lanes, a new figure every 7 s, each living 14 s (so two are up at once, far apart), looping
+    /// through all six; its stars ignite, its lines draw between lit stars, a very faint ghost of the original art rises
+    /// behind them, the whole figure turns slowly and drifts with the sky, then fades.
     /// The stars and lines come from Data/constellations.json, baked from each card's original artwork (the subject's
     /// outline and the boundaries of its large colour regions; every star takes the art's colour under it). The ghost is
     /// the artwork's cut-out, local only (the gitignored local art folder, Cosmos/: ripped pixels stay out of the public repo).</item>
@@ -43,6 +47,9 @@ namespace WRLDZ.UI.MenuV6
         public Image Ground { get; private set; }
         public CosmosStarField Stars { get; private set; }
         public ConstellationField Figures { get; private set; }
+
+        /// <summary>Q3: the second constellation lane (the odd appearances).</summary>
+        public ConstellationField Figures2 { get; private set; }
 
         /// <summary>The menu time the sky shows (Battery Saver: held).</summary>
         public static float SkyTime => WrldzTheme.BatterySaver ? SaverTime : MenuV6Clock.Now;
@@ -90,7 +97,10 @@ namespace WRLDZ.UI.MenuV6
                 sky.Stars = CosmosStarField.Create(rt, star, stageRect);
                 var set = ConstellationSet.Load();
                 if (set != null && set.Monsters.Count > 0)
-                    sky.Figures = ConstellationField.Create(rt, star, stageRect, kind, set);
+                {
+                    sky.Figures = ConstellationField.Create(rt, star, stageRect, kind, set, 0);
+                    sky.Figures2 = ConstellationField.Create(rt, star, stageRect, kind, set, 1);
+                }
             }
 
             return sky;
@@ -110,6 +120,7 @@ namespace WRLDZ.UI.MenuV6
             _k = k;
             if (Stars != null) Stars.SetStageScale(k);
             if (Figures != null) Figures.SetStageScale(k);
+            if (Figures2 != null) Figures2.SetStageScale(k);
         }
     }
 
@@ -277,12 +288,19 @@ namespace WRLDZ.UI.MenuV6
     /// <summary>The nebula ground: one full-stage quad drawn by WRLDZ/UI/CosmosSky.</summary>
     public sealed class CosmosNebula : CosmosGraphic
     {
+        /// <summary>Q3: the nebula flows 2.4x as fast as Q1's (the owner: "more dynamic").</summary>
+        public const float NebulaSpeed = 2.4f;
+
         public static CosmosNebula Create(Transform parent, Shader s, Rect stage)
         {
             var g = Node(parent, "CosmosNebula").AddComponent<CosmosNebula>();
             g.Frame = stage;
             g.Own = CosmosShaders.Make(s, "CosmosNebula");
-            if (g.Own != null) g.Own.SetFloat("_Aspect", stage.width / Mathf.Max(1f, stage.height));
+            if (g.Own != null)
+            {
+                g.Own.SetFloat("_Aspect", stage.width / Mathf.Max(1f, stage.height));
+                g.Own.SetFloat("_Speed", NebulaSpeed);
+            }
             g.raycastTarget = false;
             g.SetMaterialDirty();
             return g;
@@ -303,7 +321,8 @@ namespace WRLDZ.UI.MenuV6
         }
     }
 
-    /// <summary>The drifting star layers and the shooting stars (WRLDZ/UI/CosmosStars kinds 0 and 1), seeded, built once.</summary>
+    /// <summary>The drifting star layers, the shooting stars and the spiral galaxies (WRLDZ/UI/CosmosStars kinds 0, 1 and 4),
+    /// seeded, built once.</summary>
     public sealed class CosmosStarField : CosmosGraphic
     {
         public const int Seed = 1101;
@@ -339,9 +358,9 @@ namespace WRLDZ.UI.MenuV6
             // (count, size px, alpha, drift px/s, glint) per layer: far dust, the field, the bright near stars
             var layers = new[]
             {
-                (n: (int)(900 * area), s0: 1.6f, s1: 2.8f, a0: .30f, a1: .70f, v: 4f, spike: 0f),
-                (n: (int)(300 * area), s0: 2.8f, s1: 4.4f, a0: .55f, a1: .90f, v: 9f, spike: 0f),
-                (n: (int)(60 * area), s0: 7f, s1: 13f, a0: .75f, a1: 1f, v: 17f, spike: .6f)
+                (n: (int)(900 * area), s0: 1.6f, s1: 2.8f, a0: .30f, a1: .70f, v: 6.5f, spike: 0f),
+                (n: (int)(300 * area), s0: 2.8f, s1: 4.4f, a0: .55f, a1: .90f, v: 14f, spike: 0f),
+                (n: (int)(60 * area), s0: 7f, s1: 13f, a0: .75f, a1: 1f, v: 27f, spike: .6f)
             };
             var dir = new Vector2(-1f, .2f).normalized;
             foreach (var L in layers)
@@ -360,15 +379,42 @@ namespace WRLDZ.UI.MenuV6
                 }
             }
 
-            // three shooting stars, each on its own period (one streak per period, its start hashed per cycle)
-            var periods = new[] { 9.5f, 14f, 21f };
+            // six shooting stars, each on its own period (one streak per period, its start hashed per cycle)
+            var periods = new[] { 5.5f, 7.5f, 9.5f, 12f, 15f, 19f };
             for (var i = 0; i < periods.Length; i++)
             {
                 var c = new Color(0.92f, 0.94f, 1f, 0.95f);
-                Quad(vh, Vector3.zero, c, new Vector4(1f, (240f + 60f * i) * u, i * 3.7f, periods[i]),
+                Quad(vh, Vector3.zero, c, new Vector4(1f, (220f + 40f * (i % 3)) * u, i * 3.7f, periods[i]),
                     new Vector4(5f * u, 17f + i * 5f, 0f, 0f));
                 Count++;
             }
+
+            // Q3: two spiral galaxies, turning slowly (kind 4): stage-fraction centre, size px, tilt deg, inclination
+            foreach (var gx in GalaxiesFor(Frame))
+            {
+                var c = new Color(gx.col.r, gx.col.g, gx.col.b, 1f);
+                Quad(vh, Local(gx.x * Frame.width, gx.y * Frame.height), c,
+                    new Vector4(4f, gx.size * u, gx.tilt * Mathf.Deg2Rad, gx.spin),
+                    new Vector4(gx.incl, gx.seed, 0f, 0f));
+                Count++;
+            }
+        }
+
+        /// <summary>The galaxies: clear of the slates, the pieces and the cracks' terminals.</summary>
+        public static (float x, float y, float size, float tilt, float incl, float spin, float seed, Color col)[] GalaxiesFor(Rect stage)
+        {
+            var portrait = stage.height > stage.width;
+            return portrait
+                ? new[]
+                {
+                    (.80f, .17f, 170f, -24f, .52f, .055f, .3f, new Color(.80f, .78f, 1f)),
+                    (.13f, .64f, 150f, 32f, .46f, -.045f, .7f, new Color(1f, .86f, .80f))
+                }
+                : new[]
+                {
+                    (.40f, .13f, 150f, -28f, .50f, .055f, .3f, new Color(.80f, .78f, 1f)),
+                    (.40f, .90f, 170f, 22f, .44f, -.045f, .7f, new Color(1f, .86f, .80f))
+                };
         }
     }
 
@@ -471,59 +517,102 @@ namespace WRLDZ.UI.MenuV6
     }
 
     /// <summary>
-    /// One constellation at a time (kinds 2 and 3 of WRLDZ/UI/CosmosStars), looping through <see cref="ConstellationSet.Loop"/>
-    /// every <see cref="Period"/> s at one of three sky anchors, with the faint ghost of its original artwork (local only).
-    /// The cycle is a pure function of the menu clock: cycle n shows Loop[n % 6] at Anchors[n % 3].
+    /// Q3: one lane of the constellation loop (kinds 2 and 3 of WRLDZ/UI/CosmosStars). A new figure appears every
+    /// <see cref="Step"/> s and lives <see cref="Life"/> s, the even appearances in lane 0 and the odd ones in lane 1, so two
+    /// are up at once; appearance k shows Loop[k % 6] at an anchor that moves on each time round the loop. Its stars ignite,
+    /// its lines draw between lit stars, the faint ghost of its original artwork (local only) rises behind it, the whole
+    /// figure turns slowly about its centre and drifts with the stars (the shader: uv0.zw = spin deg / s, the figure's
+    /// mid-life; uv2.zw = the vertex's offset from the figure's centre), then fades. Everything is a pure function of the
+    /// menu clock. The figures are kept faint (<see cref="Gain"/>, <see cref="GhostMax"/>): part of the background.
     /// </summary>
     public sealed class ConstellationField : CosmosGraphic
     {
-        public const float Period = 16f;
-        public const float IgniteAt = 0.4f, IgniteSpan = 2.6f, EndAt = 15.2f;
-        public const float GhostMax = 0.12f;
+        public const float Step = 7f, Life = 14f;
+        public const float IgniteAt = 0.4f, IgniteSpan = 2.6f, EndAt = 13.2f;
+        public const float GhostMax = 0.045f, Gain = 0.6f, DriftPx = 5f;
+
+        /// <summary>Q1's name for one figure's whole cycle (kept for the captures' notes).</summary>
+        public const float Period = Life;
 
         ConstellationSet _set;
         MenuLayoutKind _kind;
-        int _cycle = -1;
+        int _lane;
+        int _cycle = int.MinValue;
         RawImage _ghost;
         Rect _box;
+        float _spin;
+        Vector2 _ghostBase;
 
         public ConstellationSet.Monster Current { get; private set; }
         public int Cycle => _cycle;
+        public int Lane => _lane;
         public RawImage Ghost => _ghost;
+        public Rect Box => _box;
 
-        public static ConstellationField Create(Transform parent, Shader s, Rect stage, MenuLayoutKind kind, ConstellationSet set)
+        public static ConstellationField Create(Transform parent, Shader s, Rect stage, MenuLayoutKind kind, ConstellationSet set,
+            int lane)
         {
             // the ghost first (under the stars)
-            var gh = new GameObject("ConstellationGhost", typeof(RectTransform), typeof(RawImage));
+            var gh = new GameObject("ConstellationGhost" + lane, typeof(RectTransform), typeof(RawImage));
             gh.transform.SetParent(parent, false);
             var ghost = gh.GetComponent<RawImage>();
             ghost.raycastTarget = false;
             ghost.color = new Color(1f, 1f, 1f, 0f);
             ghost.enabled = false;
 
-            var g = Node(parent, "Constellations").AddComponent<ConstellationField>();
+            var g = Node(parent, "Constellations" + lane).AddComponent<ConstellationField>();
             g.Frame = stage;
             g._set = set;
             g._kind = kind;
+            g._lane = lane;
             g._ghost = ghost;
-            g.Own = CosmosShaders.Make(s, "Constellations");
-            if (g.Own != null) g.Own.SetVector("_Rect", new Vector4(stage.width, stage.height, 1f, 0f));
+            g.Own = CosmosShaders.Make(s, "Constellations" + lane);
+            if (g.Own != null)
+            {
+                g.Own.SetVector("_Rect", new Vector4(stage.width, stage.height, 1f, 0f));
+                g.Own.SetFloat("_Gain", Gain);
+            }
+
             g.raycastTarget = false;
             g.SetMaterialDirty();
             g.Tick();
             return g;
         }
 
-        /// <summary>The figure's box (stage px) for a cycle: the anchor's centre and height, the monster's aspect.</summary>
-        public Rect BoxFor(int cycle, ConstellationSet.Monster m)
+        /// <summary>The sky anchors (stage fractions: centre x, y and the figure's height), in the order appearances use them
+        /// (appearance k at Anchors[k % 6]): only consecutive appearances are up together, and each consecutive pair (the
+        /// last and the first too) is a box height or more apart, so the two figures never cross.</summary>
+        Vector3[] Anchors => _kind == MenuLayoutKind.Portrait
+            ? new[]
+            {
+                new Vector3(.32f, .20f, .18f), new Vector3(.68f, .66f, .18f), new Vector3(.36f, .38f, .18f),
+                new Vector3(.62f, .84f, .17f), new Vector3(.66f, .30f, .18f), new Vector3(.34f, .52f, .18f)
+            }
+            : new[]
+            {
+                new Vector3(.28f, .27f, .40f), new Vector3(.70f, .72f, .40f), new Vector3(.50f, .20f, .36f),
+                new Vector3(.50f, .80f, .36f), new Vector3(.72f, .30f, .40f), new Vector3(.30f, .74f, .40f)
+            };
+
+        static int Mod(int a, int n) => ((a % n) + n) % n;
+
+        /// <summary>The monster of appearance <paramref name="k"/>: Loop in order, shifted by one each time round, so a
+        /// monster visits a different anchor every loop (never the same monster twice in a row).</summary>
+        public static int MonsterIndex(int k)
         {
-            Vector3[] anchors = _kind == MenuLayoutKind.Portrait
-                ? new[] { new Vector3(.50f, .30f, .33f), new Vector3(.50f, .62f, .33f), new Vector3(.50f, .45f, .36f) }
-                : new[] { new Vector3(.37f, .44f, .62f), new Vector3(.63f, .44f, .62f), new Vector3(.50f, .38f, .58f) };
-            var a = anchors[((cycle % anchors.Length) + anchors.Length) % anchors.Length];
+            var n = ConstellationSet.Loop.Length;
+            return Mod(k + Mathf.FloorToInt(k / (float)n), n);
+        }
+
+        /// <summary>The figure's box (stage px) for appearance <paramref name="k"/>: its anchor's centre and height, the
+        /// monster's aspect.</summary>
+        public Rect BoxFor(int k, ConstellationSet.Monster m)
+        {
+            var anchors = Anchors;
+            var a = anchors[Mod(k, anchors.Length)];
             var h = a.z * Frame.height;
             var w = h * Mathf.Max(.2f, m.Aspect);
-            var maxW = Frame.width * .92f;
+            var maxW = Frame.width * (_kind == MenuLayoutKind.Portrait ? .62f : .46f);
             if (w > maxW)
             {
                 h *= maxW / w;
@@ -533,13 +622,25 @@ namespace WRLDZ.UI.MenuV6
             return new Rect(a.x * Frame.width - w * .5f, a.y * Frame.height - h * .5f, w, h);
         }
 
+        /// <summary>The ghost's alpha at <paramref name="local"/> s into a figure's life.</summary>
         public static float GhostAlpha(float local)
         {
-            if (local < 2.2f || local > 14.8f) return 0f;
-            if (local < 5f) return GhostMax * Mathf.SmoothStep(0f, 1f, (local - 2.2f) / 2.8f);
-            if (local < 12f) return GhostMax;
-            return GhostMax * (1f - Mathf.SmoothStep(0f, 1f, (local - 12f) / 2.8f));
+            if (local < 2.2f || local > 12.8f) return 0f;
+            if (local < 4.6f) return GhostMax * Mathf.SmoothStep(0f, 1f, (local - 2.2f) / 2.4f);
+            if (local < 10.4f) return GhostMax;
+            return GhostMax * (1f - Mathf.SmoothStep(0f, 1f, (local - 10.4f) / 2.4f));
         }
+
+        /// <summary>This lane's latest appearance at sky time <paramref name="t"/> (int.MinValue before its first).</summary>
+        public static int AppearanceAt(float t, int lane)
+        {
+            var k = Mathf.FloorToInt(t / Step);
+            if (Mod(k, 2) != lane) k--;
+            return k < 0 ? int.MinValue : k;
+        }
+
+        /// <summary>The spin (deg / s) of appearance <paramref name="k"/>: 1.2-2.0, alternating in sense.</summary>
+        public static float SpinOf(int k) => (Mod(k, 2) == 0 ? 1f : -1f) * (1.2f + .8f * Mathf.Repeat(k * .618f, 1f));
 
         protected override void Update()
         {
@@ -550,48 +651,75 @@ namespace WRLDZ.UI.MenuV6
         void Tick()
         {
             var t = CosmosSky.SkyTime;
-            var cycle = Mathf.FloorToInt(t / Period);
-            if (cycle != _cycle)
+            var k = AppearanceAt(t, _lane);
+            if (k != _cycle)
             {
-                _cycle = cycle;
-                var key = ConstellationSet.Loop[((cycle % ConstellationSet.Loop.Length) + ConstellationSet.Loop.Length) %
-                                                ConstellationSet.Loop.Length];
-                Current = _set.ByKey(key) ?? _set.Monsters[((cycle % _set.Monsters.Count) + _set.Monsters.Count) % _set.Monsters.Count];
-                _box = BoxFor(cycle, Current);
-                var tex = MenuV6Art.LocalAsset<Texture2D>(CosmosSky.GhostRoot + Current.Key);
-                _ghost.texture = tex;
-                _ghost.enabled = tex != null;
-                if (tex != null)
+                _cycle = k;
+                if (k == int.MinValue)
                 {
-                    var gr = _ghost.rectTransform;
-                    var r = rectTransform.rect;
-                    gr.anchorMin = gr.anchorMax = new Vector2(.5f, .5f);
-                    gr.pivot = new Vector2(.5f, .5f);
-                    var u = Unit;
-                    gr.sizeDelta = new Vector2(_box.width * u, _box.height * u);
-                    var c = Local(_box.center.x, _box.center.y);
-                    gr.anchoredPosition = new Vector2(c.x - r.center.x, c.y - r.center.y);
+                    Current = null;
+                    _ghost.enabled = false;
+                }
+                else
+                {
+                    var key = ConstellationSet.Loop[MonsterIndex(k)];
+                    Current = _set.ByKey(key) ?? _set.Monsters[Mod(k, _set.Monsters.Count)];
+                    _box = BoxFor(k, Current);
+                    _spin = SpinOf(k);
+                    var tex = MenuV6Art.LocalAsset<Texture2D>(CosmosSky.GhostRoot + Current.Key);
+                    _ghost.texture = tex;
+                    _ghost.enabled = tex != null;
+                    if (tex != null)
+                    {
+                        var gr = _ghost.rectTransform;
+                        var r = rectTransform.rect;
+                        gr.anchorMin = gr.anchorMax = new Vector2(.5f, .5f);
+                        gr.pivot = new Vector2(.5f, .5f);
+                        var u = Unit;
+                        gr.sizeDelta = new Vector2(_box.width * u, _box.height * u);
+                        var c = Local(_box.center.x, _box.center.y);
+                        _ghostBase = new Vector2(c.x - r.center.x, c.y - r.center.y);
+                        gr.anchoredPosition = _ghostBase;
+                    }
                 }
 
                 SetVerticesDirty();
             }
 
-            if (_ghost != null && _ghost.enabled)
+            if (_ghost != null && _ghost.enabled && Current != null)
             {
-                var a = GhostAlpha(t - cycle * Period);
+                var local = t - _cycle * Step;
+                var a = GhostAlpha(local);
                 var col = _ghost.color;
                 if (Mathf.Abs(col.a - a) > 0.002f) _ghost.color = new Color(1f, 1f, 1f, a);
+                // the ghost turns and drifts with its stars (the shader's figure motion, about the life's middle)
+                var dt = local - Life * .5f;
+                var gr = _ghost.rectTransform;
+                gr.localRotation = Quaternion.Euler(0f, 0f, _spin * dt);
+                gr.anchoredPosition = _ghostBase + DriftDir * (DriftPx * dt * Unit);
             }
+        }
+
+        /// <summary>The figures' drift (local, y up): the star field's own drift direction.</summary>
+        static readonly Vector2 DriftDir = new Vector2(-1f, -.2f).normalized;
+
+        static UIVertex Vf(Vector3 p, Color32 c, Vector2 corner, float spin, float mid, Vector4 a, Vector4 b)
+        {
+            var v = V(p, c, corner, a, b);
+            v.uv0 = new Vector4(corner.x, corner.y, spin, mid);
+            return v;
         }
 
         protected override void OnPopulateMesh(VertexHelper vh)
         {
             vh.Clear();
-            if (!Ready || Current == null) return;
-            var t0 = _cycle * Period;
+            if (!Ready || Current == null || _cycle == int.MinValue) return;
+            var t0 = _cycle * Step;
             var end = t0 + EndAt;
+            var mid = t0 + Life * .5f;
             var u = Unit;
             var scale = _box.height / 600f;
+            var centre = Local(_box.center.x, _box.center.y);
             var pts = new Vector3[Current.Stars.Count];
             var ign = new float[Current.Stars.Count];
             for (var i = 0; i < Current.Stars.Count; i++)
@@ -600,6 +728,9 @@ namespace WRLDZ.UI.MenuV6
                 pts[i] = Local(_box.x + s.X * _box.width, _box.y + s.Y * _box.height);
                 ign[i] = t0 + IgniteAt + s.Order * IgniteSpan;
             }
+
+            // a vertex's offset from the figure's centre, in stage px (the shader turns it about the centre)
+            Vector2 Off(Vector3 p) => (Vector2)(p - centre) / Mathf.Max(1e-4f, u);
 
             // lines first (under the stars)
             foreach (var l in Current.Lines)
@@ -613,17 +744,22 @@ namespace WRLDZ.UI.MenuV6
                 var from = ign[l.x] >= ign[l.y] ? a : b;
                 var to = ign[l.x] >= ign[l.y] ? b : a;
                 var dir = ((Vector2)(to - from)).normalized;
-                var nrm = new Vector2(-dir.y, dir.x) * (3.2f * scale * u);
+                var nrm = new Vector2(-dir.y, dir.x) * (2.6f * scale * u);
                 var ca = Current.Stars[l.x].Col;
                 var cb = Current.Stars[l.y].Col;
                 var col = (Color32)new Color((ca.r + cb.r) * .5f, (ca.g + cb.g) * .5f, (ca.b + cb.b) * .5f, 1f);
                 var A = new Vector4(3f, 1.4f * scale, ign[l.x], end);
-                var B = new Vector4(ign[l.y], len / u, 0f, 0f);
                 var i0 = vh.currentVertCount;
-                vh.AddVert(V(from - (Vector3)nrm, col, new Vector2(0f, -1f), A, B));
-                vh.AddVert(V(from + (Vector3)nrm, col, new Vector2(0f, 1f), A, B));
-                vh.AddVert(V(to + (Vector3)nrm, col, new Vector2(1f, 1f), A, B));
-                vh.AddVert(V(to - (Vector3)nrm, col, new Vector2(1f, -1f), A, B));
+                void Add(Vector3 p, Vector2 corner)
+                {
+                    var o = Off(p);
+                    vh.AddVert(Vf(p, col, corner, _spin, mid, A, new Vector4(ign[l.y], len / u, o.x, o.y)));
+                }
+
+                Add(from - (Vector3)nrm, new Vector2(0f, -1f));
+                Add(from + (Vector3)nrm, new Vector2(0f, 1f));
+                Add(to + (Vector3)nrm, new Vector2(1f, 1f));
+                Add(to - (Vector3)nrm, new Vector2(1f, -1f));
                 vh.AddTriangle(i0, i0 + 1, i0 + 2);
                 vh.AddTriangle(i0 + 2, i0 + 3, i0);
             }
@@ -631,8 +767,17 @@ namespace WRLDZ.UI.MenuV6
             for (var i = 0; i < Current.Stars.Count; i++)
             {
                 var s = Current.Stars[i];
-                var size = Mathf.Clamp(s.Size * 7.5f * scale, 3f, 16f) * u;
-                Quad(vh, pts[i], s.Col, new Vector4(2f, size, ign[i], end), new Vector4(1f, 0f, 0f, 0f));
+                var size = Mathf.Clamp(s.Size * 6f * scale, 2.5f, 12f) * u;
+                var o = Off(pts[i]);
+                var A = new Vector4(2f, size, ign[i], end);
+                var B = new Vector4(1f, 0f, o.x, o.y);
+                var i0 = vh.currentVertCount;
+                vh.AddVert(Vf(pts[i], s.Col, new Vector2(-1f, -1f), _spin, mid, A, B));
+                vh.AddVert(Vf(pts[i], s.Col, new Vector2(-1f, 1f), _spin, mid, A, B));
+                vh.AddVert(Vf(pts[i], s.Col, new Vector2(1f, 1f), _spin, mid, A, B));
+                vh.AddVert(Vf(pts[i], s.Col, new Vector2(1f, -1f), _spin, mid, A, B));
+                vh.AddTriangle(i0, i0 + 1, i0 + 2);
+                vh.AddTriangle(i0 + 2, i0 + 3, i0);
             }
         }
     }

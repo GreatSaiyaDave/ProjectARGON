@@ -6,6 +6,10 @@
 //   kind 2  constellation star (the owner's ask: the stars light up according to the card's original artwork):
 //           ignites at uv1.z with a flare, fades out by uv1.w; colour = the art under it.
 //   kind 3  constellation line: drawn from its later star once both are lit (uv1.z / uv2.x), fades with the figure.
+//           Q3: kinds 2 and 3 turn about their figure's centre and drift with the sky: uv0.z = spin (deg / s), uv0.w = the
+//           figure's mid-life (s), uv2.zw = the vertex's offset from the figure's centre (stage px, y up).
+//   kind 4  Q3 spiral galaxy: a two-armed spiral on an inclined disc, turning (uv1.z tilt rad, uv1.w rad / s; uv2.x
+//           inclination, uv2.y seed), cel-stepped, its tint the vertex colour.
 // Vertex data: uv0.xy = the quad corner (lines: x = along 0..1, y = across -1..1); uv1 / uv2 as above (the canvas
 // passes TexCoord1/2: CosmosSky sets additionalShaderChannels). Colours arrive in the vertex colour already linear (a
 // Linear-space canvas converts UI vertex colours before the shader; vertexColorAlwaysGammaSpace is off). Additive
@@ -71,6 +75,7 @@ Shader "WRLDZ/UI/CosmosStars"
                 float4 vertex : SV_POSITION;
                 half4 color : COLOR;
                 float2 c : TEXCOORD0;      // corner / (along, across)
+                float4 g : TEXCOORD3;      // kind 4: tilt, turn angle, inclination, seed
                 float4 k : TEXCOORD1;      // kind, intensity, spike or progress, length px
                 float4 worldPosition : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -95,13 +100,25 @@ Shader "WRLDZ/UI/CosmosStars"
                 float4 pos = v.vertex;
                 float2 cr = v.uv0.xy;
                 float inten = 0, extra = 0, len = 0;
+                o.g = float4(0, 0, 1, 0);
+                if (kind > 1.5 && kind < 3.5)
+                {
+                    // Q3: the figure turns about its centre and drifts with the stars (about its mid-life)
+                    float dt = T - v.uv0.w;
+                    float ang = radians(v.uv0.z) * dt;
+                    float2 off = v.uv2.zw;
+                    float sa = sin(ang), ca = cos(ang);
+                    float2 ro = float2(ca * off.x - sa * off.y, sa * off.x + ca * off.y);
+                    float2 dr = float2(-0.9806, -0.1961) * 5.0 * dt;
+                    pos.xy += (ro - off + dr) * K;
+                }
                 if (kind < 0.5)
                 {
                     float2 R = _Rect.xy;
                     float2 c = pos.xy / K + v.uv2.xy * T;
                     c = (frac((c + R * 0.5) / R) - 0.5) * R;
                     pos.xy = (c + cr * v.uv1.y * 0.5) * K;
-                    inten = v.color.a * (0.62 + 0.38 * sin(T * v.uv1.w + v.uv1.z));
+                    inten = v.color.a * (0.55 + 0.45 * sin(T * v.uv1.w * 1.4 + v.uv1.z));
                     extra = v.uv2.z;
                 }
                 else if (kind < 1.5)
@@ -129,12 +146,18 @@ Shader "WRLDZ/UI/CosmosStars"
                     inten = lit * (1.0 + flare) * v.color.a;
                     extra = 0.35 + 0.65 * flare;
                 }
-                else
+                else if (kind < 3.5)
                 {
                     float igL = max(v.uv1.z, v.uv2.x), end = v.uv1.w;
                     extra = saturate((T - igL - 0.15) / 0.55);
                     inten = (1.0 - smoothstep(end - 1.6, end, T)) * v.color.a;
                     len = v.uv2.y;
+                }
+                else
+                {
+                    pos.xy += cr * v.uv1.y * 0.5 * K;
+                    inten = v.color.a;
+                    o.g = float4(v.uv1.z, v.uv1.w * T, v.uv2.x, v.uv2.y);
                 }
                 o.worldPosition = pos;
                 o.vertex = UnityObjectToClipPos(pos);
@@ -165,11 +188,30 @@ Shader "WRLDZ/UI/CosmosStars"
                     float head = exp(-((1.0 - along) * (1.0 - along) * 900.0 + c.y * c.y * 3.0));
                     rgb = (i.color.rgb * body + head) * I;
                 }
-                else
+                else if (kind < 3.5)
                 {
                     float along = c.x;
                     float draw = saturate((i.k.z - along) * max(i.k.w, 1.0) / 6.0);
-                    rgb = i.color.rgb * exp(-c.y * c.y * 4.0) * 0.55 * I * draw;
+                    rgb = i.color.rgb * exp(-c.y * c.y * 4.0) * 0.42 * I * draw;
+                }
+                else
+                {
+                    // the galaxy: tilt the quad's frame, squash it to the inclination, then a two-armed log spiral turning
+                    float st = sin(i.g.x), ct = cos(i.g.x);
+                    float2 q = float2(ct * c.x + st * c.y, -st * c.x + ct * c.y);
+                    q.y /= max(i.g.z, 0.2);
+                    float r = length(q);
+                    float th = atan2(q.y, q.x);
+                    float ph = 2.0 * th - 5.2 * log(r + 0.06) + i.g.y + i.g.w * 6.2832;
+                    float arm = pow(0.5 + 0.5 * cos(ph), 5.0);
+                    float disc = exp(-r * r * 5.0);
+                    float core = exp(-r * r * 70.0);
+                    float v = arm * disc * 0.75 + disc * 0.16 + core * 1.3;
+                    v *= 1.0 - smoothstep(0.75, 1.0, r);
+                    float lv = v * 4.0;
+                    float w = max(fwidth(lv), 1e-4);
+                    float stp = (floor(lv) + saturate((frac(lv) - 1.0) / w + 1.0)) / 4.0;
+                    rgb = lerp(i.color.rgb, float3(1.0, 0.95, 0.85), saturate(core * 1.5)) * stp * 0.55 * I;
                 }
                 half4 o = half4(rgb, 0);
                 #ifdef UNITY_UI_CLIP_RECT
