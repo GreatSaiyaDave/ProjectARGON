@@ -535,6 +535,21 @@ namespace WRLDZ.UI.MenuV6
             return Quaternion.Inverse(Quaternion.LookRotation(-f, up));
         }
 
+        /// <summary>Q3b: a resting piece's slow turn (in camera space, before its face is presented): the eye piece sways
+        /// (about 26 deg side to side, 6 deg up and down), every other piece turns round in the screen's plane at its
+        /// <see cref="Slot.Spin"/> with a gentle wobble (16 deg / 30 deg), so it never stands edge-on under its title.</summary>
+        public static class Turn
+        {
+            public static Quaternion Of(Slot s, float seed, float t)
+            {
+                if (s.Hero)
+                    return Quaternion.Euler(Mathf.Sin(t * .31f + seed * 4f) * 6f + s.Tilt.x,
+                        Mathf.Sin(t * .23f + seed * 7f) * 26f, Mathf.Sin(t * .37f + seed * 3f) * 3f + s.Tilt.y);
+                return Quaternion.Euler(s.Tilt.x + Mathf.Sin(t * .29f + seed * 5f) * 16f,
+                    Mathf.Sin(t * .21f + seed * 7f) * 30f, s.Tilt.y + t * s.Spin + seed * 360f);
+            }
+        }
+
         /// <summary>Q3: a slot's float this frame (stage px, y down), shared by its piece and its label.</summary>
         public static float BobOf(Slot s, float t) => Mathf.Sin(t * 1.1f + s.BobSeed * 6f) * 5f - s.Hover * 6f;
 
@@ -543,14 +558,10 @@ namespace WRLDZ.UI.MenuV6
             if (it.Slot < 0 || it.Slot >= Slots.Count) return FloatPose(it, t);
             var s = Slots[it.Slot];
             var hov = s.Hover;
-            // Q3: the pieces turn slowly about their own leaning axes (the eye piece only sways, so the eye stays with the
-            // player); a highlighted piece eases round to face the player, swaying a little
-            Quaternion turn;
-            if (s.Hero)
-                turn = Quaternion.Euler(Mathf.Sin(t * .31f + it.Seed * 4f) * 6f + s.Tilt.x,
-                    Mathf.Sin(t * .23f + it.Seed * 7f) * 26f, Mathf.Sin(t * .37f + it.Seed * 3f) * 3f + s.Tilt.y);
-            else
-                turn = Quaternion.Euler(s.Tilt.x, 0f, s.Tilt.y) * Quaternion.AngleAxis(t * s.Spin + it.Seed * 360f, Vector3.up);
+            // Q3: the pieces turn slowly (Q3b: round in the screen's plane, with a gentle wobble, so a piece never stands
+            // edge-on under its title; the eye piece only sways, so the eye stays with the player); a highlighted piece eases
+            // round to face the player, swaying a little
+            var turn = Turn.Of(s, it.Seed, t);
             var held = Quaternion.Euler(Mathf.Sin(t * .53f + it.Seed * 9f) * 4f, Mathf.Sin(t * .41f + it.Seed * 5f) * 7f, 0f);
             var bob = BobOf(s, t);
             return new Pose

@@ -104,7 +104,7 @@ Shader "WRLDZ/UI/TeslaCrack"
                 float grow = smoothstep(arrive, arrive + 0.22, T);
                 float breathe = 1.0 + 0.10 * sin(T * 0.85 + seed * 6.2832 + along * 0.011);
                 float open = hw * grow * breathe;
-                float extra = rib < 0.5 ? 7.0 : (rib < 1.5 ? 1.7 : 0.0);
+                float extra = rib < 0.5 ? 7.0 : (rib < 1.5 ? 1.4 : 0.0);
                 float halfPx = open + extra * step(0.001, grow);
                 float4 pos = v.vertex;
                 pos.xy += v.uv1.xy * side * halfPx * v.uv1.z * K;
@@ -131,13 +131,13 @@ Shader "WRLDZ/UI/TeslaCrack"
                 {
                     // the lip: a thin cold grey edge
                     float a = 0.92 * aa * alpha;
-                    o = half4(ToLin(float3(0.50, 0.51, 0.53)) * a, a);
+                    o = half4(ToLin(float3(0.40, 0.41, 0.43)) * a, a);
                 }
                 else
                 {
                     // the opening: swirling blacks and greys (no stars), darker under the lips
                     float T = _WrldzCosmosT;
-                    float2 p = i.sp / 95.0;
+                    float2 p = i.sp / 62.0;
                     float2 q = float2(Fbm(p + float2(0.0, T * 0.09)), Fbm(p + float2(5.2, 1.3) - T * 0.08));
                     float ang = 1.9 * (q.x - 0.5) + T * 0.06;
                     float2 pr = mul(float2x2(cos(ang), -sin(ang), sin(ang), cos(ang)), p);
@@ -148,8 +148,8 @@ Shader "WRLDZ/UI/TeslaCrack"
                     float lv = v * 4.0;
                     float w = max(fwidth(lv), 1e-4);
                     float st = (floor(lv) + saturate((frac(lv) - 1.0) / w + 1.0)) / 4.0;
-                    float g = lerp(0.012, 0.30, st * st);
-                    float shade = lerp(1.0, 0.30, smoothstep(0.45, 1.0, abs(side)));
+                    float g = lerp(0.015, 0.42, st);
+                    float shade = lerp(1.0, 0.45, smoothstep(0.55, 1.0, abs(side)));
                     float3 col = ToLin(float3(g, g, g * 1.04) * shade);
                     float a = aa * alpha;
                     o = half4(col * a, a);

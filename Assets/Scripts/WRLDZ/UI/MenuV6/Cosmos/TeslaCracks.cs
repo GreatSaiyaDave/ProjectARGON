@@ -51,27 +51,27 @@ namespace WRLDZ.UI.MenuV6
         public static Terminal[] TerminalsFor(MenuLayoutKind kind) => kind == MenuLayoutKind.Portrait
             ? new[]
             {
-                new Terminal(0f, 330f, 8f, 400f, 24f, 3, 0f),
-                new Terminal(1080f, 250f, 175f, 430f, 24f, 3, .12f),
-                new Terminal(0f, 1640f, -12f, 220f, 18f, 2, .30f),
-                new Terminal(1080f, 1560f, 190f, 230f, 18f, 2, .22f),
-                new Terminal(330f, 2340f, -80f, 180f, 18f, 2, .38f),
-                new Terminal(840f, 2340f, -100f, 200f, 18f, 2, .45f),
-                new Terminal(20f, 2340f, -88f, 520f, 20f, 2, .18f),
-                new Terminal(1060f, 0f, 94f, 360f, 18f, 2, .26f)
+                new Terminal(0f, 330f, 8f, 400f, 36f, 3, 0f),
+                new Terminal(1080f, 250f, 175f, 430f, 36f, 3, .12f),
+                new Terminal(0f, 1640f, -12f, 220f, 27f, 2, .30f),
+                new Terminal(1080f, 1560f, 190f, 230f, 27f, 2, .22f),
+                new Terminal(330f, 2340f, -80f, 180f, 27f, 2, .38f),
+                new Terminal(840f, 2340f, -100f, 200f, 27f, 2, .45f),
+                new Terminal(20f, 2340f, -88f, 520f, 30f, 2, .18f),
+                new Terminal(1060f, 0f, 94f, 360f, 27f, 2, .26f)
             }
             : new[]
             {
-                new Terminal(0f, 150f, 12f, 560f, 30f, 3, 0f),
-                new Terminal(1920f, 60f, 182f, 600f, 28f, 3, .10f),
-                new Terminal(540f, 0f, 72f, 170f, 18f, 2, .32f),
-                new Terminal(1080f, 0f, 96f, 130f, 16f, 2, .40f),
-                new Terminal(0f, 1000f, -18f, 420f, 26f, 2, .20f),
-                new Terminal(1920f, 1010f, 196f, 440f, 26f, 2, .28f),
-                new Terminal(600f, 1080f, -76f, 150f, 18f, 2, .46f),
-                new Terminal(1330f, 1080f, -104f, 150f, 18f, 2, .52f),
-                new Terminal(0f, 640f, -5f, 90f, 14f, 2, .36f),
-                new Terminal(1920f, 560f, 185f, 90f, 14f, 2, .42f)
+                new Terminal(0f, 150f, 12f, 560f, 45f, 3, 0f),
+                new Terminal(1920f, 60f, 182f, 600f, 42f, 3, .10f),
+                new Terminal(540f, 0f, 72f, 170f, 27f, 2, .32f),
+                new Terminal(1080f, 0f, 96f, 130f, 24f, 2, .40f),
+                new Terminal(0f, 1000f, -18f, 420f, 39f, 2, .20f),
+                new Terminal(1920f, 1010f, 196f, 440f, 39f, 2, .28f),
+                new Terminal(600f, 1080f, -76f, 150f, 27f, 2, .46f),
+                new Terminal(1330f, 1080f, -104f, 150f, 27f, 2, .52f),
+                new Terminal(0f, 640f, -5f, 90f, 21f, 2, .36f),
+                new Terminal(1920f, 560f, 185f, 90f, 21f, 2, .42f)
             };
 
         public IReadOnlyList<Branch> Branches => _branches;
@@ -163,7 +163,7 @@ namespace WRLDZ.UI.MenuV6
                 h += (R() - .5f) * .24f;
                 h = Mathf.Lerp(h, heading, .08f);
                 var k = Mathf.Clamp01(1f - s / length);
-                var w = w0 * Mathf.Pow(k, .7f);
+                var w = w0 * Mathf.Pow(k, .55f);
                 b.P.Add(p);
                 b.W.Add(w);
                 b.A.Add(t0 + s / GrowSpeed);

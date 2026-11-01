@@ -49,7 +49,8 @@ namespace WRLDZ.UI.MenuV6
         };
 
         /// <summary>Q3 (owner: "change the shaping of the menu to be more staggered and random"): each control's move off
-        /// its recess (stage px, y down), its piece's size factor, its lean (deg about x, z) and its slow turn (deg / s).
+        /// its recess (stage px, y down), its piece's size factor, its lean (deg about x, z) and its slow turn (deg / s, in
+        /// the screen's plane).
         /// Hand-set per layout so the pieces never meet each other, the slates, the Ring or his eye.</summary>
         public static (float dx, float dy, float k, float tx, float tz, float spin) Stagger(MenuLayoutKind kind, string id)
         {

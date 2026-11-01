@@ -192,7 +192,7 @@ Shader "WRLDZ/UI/CosmosStars"
                 {
                     float along = c.x;
                     float draw = saturate((i.k.z - along) * max(i.k.w, 1.0) / 6.0);
-                    rgb = i.color.rgb * exp(-c.y * c.y * 4.0) * 0.42 * I * draw;
+                    rgb = i.color.rgb * exp(-c.y * c.y * 4.0) * 0.36 * I * draw;
                 }
                 else
                 {

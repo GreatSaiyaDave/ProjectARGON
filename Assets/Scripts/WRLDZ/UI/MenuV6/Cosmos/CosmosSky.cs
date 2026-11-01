@@ -529,7 +529,7 @@ namespace WRLDZ.UI.MenuV6
     {
         public const float Step = 7f, Life = 14f;
         public const float IgniteAt = 0.4f, IgniteSpan = 2.6f, EndAt = 13.2f;
-        public const float GhostMax = 0.045f, Gain = 0.6f, DriftPx = 5f;
+        public const float GhostMax = 0.03f, Gain = 0.45f, DriftPx = 5f;
 
         /// <summary>Q1's name for one figure's whole cycle (kept for the captures' notes).</summary>
         public const float Period = Life;
