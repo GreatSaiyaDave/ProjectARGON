@@ -57,7 +57,7 @@ namespace WRLDZ.EditorTools
             string.IsNullOrEmpty(phase) ? WatchdogSeconds :
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
-            phase.StartsWith("q1") ? 900.0 : WatchdogSeconds;   // Q1: + the universe stills and the transition frames
+            phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 : WatchdogSeconds;   // Q1: + the universe stills and the transition frames
         const string RunnerName = "MenuV6CaptureRunner";
 
         static MenuV6Capture()
@@ -491,8 +491,12 @@ namespace WRLDZ.EditorTools
             // Q1 (2026-11-01, the universe + the puzzle menu): the idle across the constellation loop, a hovered piece, the
             // assemble-and-flash frame-stepped out and back (q1_trans_land/*.jpg, 30 fps), the DUEL choice opened through the
             // puzzle and the way back, both plans
-            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q1"))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2")))
                 yield return Q1Shots();
+            // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
+            // box / deck box / the Artifact box, the close, both plans
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q2"))
+                yield return Q2Shots();
 
             // 4. WORLD MAP last: it leaves the scene
             yield return SetSize(1920, 1080);
@@ -1481,6 +1485,102 @@ namespace WRLDZ.EditorTools
         /// pixels (the Editor's async-compile placeholder, 0,255,255) and notes the fog's quad (held / drawn) and MenuCelSmoke's
         /// two variants (compiled or not). The menu is rebuilt at rest afterwards.
         /// </summary>
+        IEnumerator Q2Shots()
+        {
+            PuzzleMenu.ForceOff = false;
+            try
+            {
+                var e = Q2ShotsBody();
+                while (e.MoveNext()) yield return e.Current;
+            }
+            finally
+            {
+                PuzzleMenu.ForceOff = true;
+                MenuV6Clock.Unfreeze();
+            }
+        }
+
+        IEnumerator Q2ShotsBody()
+        {
+            var I = CultureInfo.InvariantCulture;
+            foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+            {
+                yield return SetSize(w, h);
+                var menu = Rebuild();
+                yield return Wait(1.2f);
+                var t0 = Time.realtimeSinceStartup;
+                while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                MenuV6Clock.Freeze(6f);
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                Shot("q2_" + lay + "_menu_icon", 1);
+                MenuV6Clock.Unfreeze();
+                var bagBtn = Find(menu.MenuCanvas, "Dest_BAG");
+                if (bagBtn == null)
+                {
+                    _notes.Add("q2 " + lay + ": no Dest_BAG");
+                    continue;
+                }
+
+                Click(bagBtn.gameObject);
+                yield return null;
+                var bag = menu.Bag;
+                if (bag == null)
+                {
+                    _notes.Add("q2 " + lay + ": BAG did not open the 3D bag (the ledger sheet instead?)");
+                    continue;
+                }
+
+                t0 = Time.realtimeSinceStartup;
+                while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                _notes.Add("q2 " + lay + ": owner pack " + bag.OwnerPack + ", grid " + bag.Grid + ", things " + bag.ThingCount +
+                           ", texture " + (bag.Texture != null ? bag.Texture.width + "x" + bag.Texture.height : "none"));
+                var dir = Path.Combine(_out, "q2_bag_" + lay);
+                var seq = lay == "land";
+                if (seq) Directory.CreateDirectory(dir);
+                var n = 0;
+                for (var i = 0; i <= 90; i++)
+                {
+                    var u = i / 30f;
+                    bag.ClockOverride = u;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                    foreach (var k in new[] { .3f, .8f, 1.2f, 1.6f, 1.9f, 2.4f, 3.0f })
+                        if (Mathf.Abs(u - k) < .017f)
+                            Shot("q2_" + lay + "_open_t" + k.ToString("0.0", I), 1);
+                }
+
+                foreach (var kind in new[] { "box", "deck", "artifact" })
+                {
+                    if (!bag.SelectKind(kind))
+                    {
+                        _notes.Add("q2 " + lay + ": nothing of kind " + kind);
+                        continue;
+                    }
+
+                    for (var f = 0; f < 20; f++) yield return null;   // the selection's lift eases in
+                    yield return new WaitForEndOfFrame();
+                    Shot("q2_" + lay + "_select_" + kind, 1);
+                }
+
+                bag.SelectKind("none");
+                bag.Close();
+                for (var i = 0; i <= 54; i++)
+                {
+                    bag.ClockOverride = i / 30f;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                    if (i == 15 || i == 33) Shot("q2_" + lay + "_close_t" + (i / 30f).ToString("0.0", I), 1);
+                }
+
+                bag.ClockOverride = null;
+                yield return Wait(.6f);
+                _notes.Add("q2 " + lay + ": after CLOSE the bag is " + (menu.Bag == null ? "gone" : "still open"));
+            }
+        }
+
         IEnumerator Q1Shots()
         {
             PuzzleMenu.ForceOff = false;

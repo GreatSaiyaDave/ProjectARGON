@@ -81,7 +81,9 @@ Shader "WRLDZ/MenuPuzzleGold"
                 col += float3(1.00, 0.84, 0.45) * rimB * (0.22 + 0.85 * _Hover);
                 col += float3(1.00, 0.82, 0.40) * _Glow * (0.45 + 0.55 * rim);
 
-                float3 dimmed = col * 0.15 + float3(0.20, 0.28, 0.55) * rimB * 0.55;
+                // darkened: the gold's own bands kept faintly, cooled toward the night, a cool rim on the silhouette
+                float lum = dot(col, float3(0.30, 0.55, 0.15));
+                float3 dimmed = lerp(float3(lum, lum, lum) * float3(0.55, 0.62, 0.95), col, 0.35) * 0.12 + float3(0.20, 0.28, 0.55) * rimB * 0.6;
                 col = lerp(col, dimmed, _Dim);
                 return half4(ToLin(col), 1);
             }

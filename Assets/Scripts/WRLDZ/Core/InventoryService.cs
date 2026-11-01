@@ -150,7 +150,7 @@ namespace WRLDZ.Core
                     if (b == null) continue;
                     var where = b.atHome ? "HOME" : "PACK";
                     vm.HomeItemLines.Add(
-                        $"Box#{i} {b.name} {b.UsedSlots()}/{b.capacity} · {where} · fp {b.Footprint.x}×{b.Footprint.y}");
+                        $"Box#{i} {b.name} {b.UsedSlots()}/{b.CapacityText} · {where} · fp {b.Footprint.x}×{b.Footprint.y}");
                 }
             }
 

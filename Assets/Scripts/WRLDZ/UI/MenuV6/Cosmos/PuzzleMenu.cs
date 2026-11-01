@@ -34,14 +34,18 @@ namespace WRLDZ.UI.MenuV6
         /// recess radius (the door: of the door's width).</summary>
         public static readonly (string id, string control, string piece, float k)[] Table =
         {
-            ("duel", "Hero", "key-front-1", .82f),
+            ("duel", "Hero", "key-front-1", .74f),
             ("deck", "Dest_DECK", "front-2-1", 2.35f),
             ("story", "Dest_STORY", "top-ring-1-1", 2.35f),
             ("bazaar", "Dest_BAZAAR", "tip-2", 2.2f),
             ("view", "Tert_VIEW", "front-1-1", 2.4f),
             ("set", "Tert_SET", "corner-1", 2.2f),
-            ("bag", "Dest_BAG", "triangle-3-1", 2.35f)
+            ("bag", "Dest_BAG", "triangle-3-1", 2.35f)   // Q2: only when the backpack icon is missing
         };
+
+        /// <summary>Q2: the BAG control's backpack icon (the owner's Meshy pack, rendered), its box as a multiple of the
+        /// recess radius.</summary>
+        public const float BagIconK = 3.1f;
 
         /// <summary>The Stone's own layers that the universe replaces (static stills, by layout id).</summary>
         public static readonly string[] HiddenStatic =
@@ -104,7 +108,7 @@ namespace WRLDZ.UI.MenuV6
                     var box = (layout.HasDoor ? layout.DoorButton.width : 280f) * row.k;
                     var c = layout.HasDoor ? layout.DoorCentre : new Vector2(960f, 556f);
                     var textTop = layout.HasDoor && layout.DoorText.height > 0f ? layout.DoorText.y : c.y + 32f;
-                    var centre = new Vector2(c.x, textTop - box * .33f - 6f);
+                    var centre = new Vector2(c.x, textTop - box * .42f - 10f);   // clear of DUEL's letters (Q1 capture)
                     rig.AddSlot(row.id, row.piece, centre, box, parts.Hero.Button);
                     continue;
                 }
@@ -112,6 +116,8 @@ namespace WRLDZ.UI.MenuV6
                 if (!parts.Recess.TryGetValue(row.id, out var btn) || btn == null) continue;
                 var rec = layout.RecessById(row.id);
                 if (rec == null || rec.R <= 0f) continue;
+                // Q2 (owner: "the inventory menu should open when the users tap on an icon version of the backpack")
+                if (row.id == "bag" && BagIcon.Attach(btn, rec.Centre, rec.R * BagIconK, sr) != null) continue;
                 rig.AddSlot(row.id, row.piece, rec.Centre, rec.R * row.k, btn.Button);
             }
 
@@ -129,11 +135,11 @@ namespace WRLDZ.UI.MenuV6
                 }
             }
 
-            if (parts.Ph5 != null)
-            {
-                var note = parts.Ph5.Find("PlaceholderNote");
-                if (note != null && note.TryGetComponent<Text>(out var nt)) nt.text = PlaceholderText;
-            }
+            // the placeholder strip (portrait: the safe area moved it into Safe_footer)
+            if (parts.Stage != null)
+                foreach (var t in parts.Stage.GetComponentsInChildren<Text>(true))
+                    if (t != null && t.name == "PlaceholderNote")
+                        t.text = PlaceholderText;
 
             // the Stone's layers that the universe replaces, last
             Hide(parts, out var hidden);
@@ -164,6 +170,69 @@ namespace WRLDZ.UI.MenuV6
             foreach (var go in hidden)
                 if (go.activeSelf)
                     go.SetActive(false);
+        }
+    }
+
+    /// <summary>Q2: the BAG control's backpack icon: the owner's Meshy pack rendered (MenuV6/Bag/bag_icon), centred on
+    /// the recess, bobbing gently; it lifts and brightens under the pointer and sinks on a press.</summary>
+    public sealed class BagIcon : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler,
+        UnityEngine.EventSystems.IPointerExitHandler, UnityEngine.EventSystems.IPointerDownHandler,
+        UnityEngine.EventSystems.IPointerUpHandler
+    {
+        Image _img;
+        RectTransform _rt;
+        Vector2 _base;
+        float _hover, _hoverT, _press;
+
+        public Image Image => _img;
+
+        /// <summary>The icon on <paramref name="btn"/> (its parent covers the stage); null when the sprite is missing.</summary>
+        public static BagIcon Attach(ArcaneButton btn, Vector2 centre, float box, Rect stageRect)
+        {
+            var sp = MenuV6Art.Sprite(BagStage.IconPath);
+            if (btn == null || sp == null) return null;
+            var go = new GameObject("BagIcon", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(btn.transform.parent, false);
+            go.transform.SetSiblingIndex(btn.transform.GetSiblingIndex());   // under the control's own label
+            var img = go.GetComponent<Image>();
+            img.sprite = sp;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            MenuV6Layout.Place(img.rectTransform, new Rect(centre.x - box * .5f, centre.y - box * .55f, box, box), stageRect);
+            var icon = btn.gameObject.AddComponent<BagIcon>();
+            icon._img = img;
+            icon._rt = img.rectTransform;
+            icon._base = icon._rt.anchoredPosition;
+            return icon;
+        }
+
+        void LateUpdate()
+        {
+            if (_rt == null) return;
+            var dt = Mathf.Min(Time.unscaledDeltaTime, .1f);
+            _hover += (_hoverT - _hover) * (1f - Mathf.Exp(-dt * 12f));
+            var t = MenuV6Clock.Now;
+            _rt.anchoredPosition = _base + new Vector2(0f, Mathf.Sin(t * 1.3f) * 3f + _hover * 6f);
+            _rt.localScale = Vector3.one * (1f + .1f * _hover - .06f * _press);
+            var c = 1f + .18f * _hover;
+            _img.color = new Color(Mathf.Min(1f, .92f * c), Mathf.Min(1f, .92f * c), Mathf.Min(1f, .92f * c), 1f);
+        }
+
+        public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e) => _hoverT = 1f;
+
+        public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
+        {
+            _hoverT = 0f;
+            _press = 0f;
+        }
+
+        public void OnPointerDown(UnityEngine.EventSystems.PointerEventData e) => _press = 1f;
+
+        public void OnPointerUp(UnityEngine.EventSystems.PointerEventData e) => _press = 0f;
+
+        void OnDestroy()
+        {
+            if (_img != null) Destroy(_img.gameObject);
         }
     }
 

@@ -65,7 +65,8 @@ namespace WRLDZ.Core
             if (inv.deckBoxes != null && inv.deckBoxes.Length > 0 && inv.deckBoxes[0] != null)
                 inv.deckBoxes[0].occupied = true;
 
-            EnsureStorageCapacity(inv, db.Count * CopiesPerCard);
+            // owner, 2026-11-01: the lab account's whole catalog sits in ONE cardboard sleeve box that holds infinite cards
+            EnsureInfiniteSleeveBox(inv);
             // Lab: entire catalog is on-hand (travel) so deck editor doesn't grey everything
             if (inv.storageBoxes != null)
             {
@@ -137,6 +138,71 @@ namespace WRLDZ.Core
             }
 
             return dirty;
+        }
+
+        public const string LabSleeveBoxName = "Lab Sleeve Box";
+
+        /// <summary>
+        /// The lab account's one infinite cardboard sleeve box, first in the list (AddCards fills it first, and it never
+        /// fills). Every lab box's cards move into it (merged per card) and the emptied lab boxes go; a box that is not a
+        /// lab box is left as it is. The backpack's tiles follow the new box list. Idempotent.
+        /// </summary>
+        public static StorageBoxState EnsureInfiniteSleeveBox(PlayerInventory inv)
+        {
+            if (inv == null) return null;
+            inv.EnsureValid();
+            var list = new List<StorageBoxState>(inv.storageBoxes ?? System.Array.Empty<StorageBoxState>());
+            StorageBoxState inf = null;
+            foreach (var b in list)
+                if (b != null && b.infinite)
+                {
+                    inf = b;
+                    break;
+                }
+
+            if (inf == null)
+            {
+                inf = new StorageBoxState
+                {
+                    name = LabSleeveBoxName,
+                    capacity = PlayerInventory.StorageBoxSizeSmall,
+                    infinite = true,
+                    atHome = false,
+                    stacks = System.Array.Empty<CardStackEntry>()
+                };
+            }
+
+            list.Remove(inf);
+            list.Insert(0, inf);
+            var merged = new SortedDictionary<int, int>();
+            void Take(StorageBoxState b)
+            {
+                if (b?.stacks == null) return;
+                foreach (var s in b.stacks)
+                    if (s != null && s.cardId > 0 && s.qty > 0)
+                        merged[s.cardId] = (merged.TryGetValue(s.cardId, out var q) ? q : 0) + s.qty;
+            }
+
+            Take(inf);
+            var moved = 0;
+            for (var i = list.Count - 1; i >= 1; i--)
+            {
+                var b = list[i];
+                if (b == null || b.name == null || b.name.IndexOf("Lab", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                Take(b);
+                list.RemoveAt(i);
+                moved++;
+            }
+
+            var stacks = new List<CardStackEntry>(merged.Count);
+            foreach (var kv in merged) stacks.Add(new CardStackEntry { cardId = kv.Key, qty = kv.Value });
+            inf.stacks = stacks.ToArray();
+            inf.atHome = false;
+            inv.storageBoxes = list.ToArray();
+            inv.SyncBackpackOccupancy();
+            if (moved > 0)
+                Debug.Log($"[WRLDZ Lab] {moved} lab box(es) merged into the infinite sleeve box · {inf.UsedSlots()} cards");
+            return inf;
         }
 
         static void EnsureStorageCapacity(PlayerInventory inv, int minSlots)

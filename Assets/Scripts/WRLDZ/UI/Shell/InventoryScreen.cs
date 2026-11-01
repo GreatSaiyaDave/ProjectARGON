@@ -464,7 +464,7 @@ namespace WRLDZ.UI.Shell
                     anyHome = true;
                     var idx = i;
                     ItemRow(st.ListHost, ImagineAssets.IconBag(), b.name,
-                        $"{b.UsedSlots()}/{b.capacity} cards  ·  {b.Footprint.x}×{b.Footprint.y}",
+                        $"{b.UsedSlots()}/{b.CapacityText} cards  ·  {b.Footprint.x}×{b.Footprint.y}",
                         st.Pick == PickKind.Box && st.PickIndex == idx,
                         () => Select(st, PickKind.Box, idx), ar);
                 }
@@ -696,7 +696,7 @@ namespace WRLDZ.UI.Shell
                 var b = inv.storageBoxes[st.PickIndex];
                 if (b == null) return;
                 ShowInspect(st, ImagineAssets.IconBag(), b.name,
-                    $"{b.UsedSlots()} of {b.capacity} cards · {b.Footprint.x}×{b.Footprint.y} · {(b.atHome ? "at home" : "in the case")}",
+                    $"{b.UsedSlots()} of {b.CapacityText} cards · {b.Footprint.x}×{b.Footprint.y} · {(b.atHome ? "at home" : "in the case")}",
                     showPack: b.atHome, showUnpack: !b.atHome);
             }
             else if (st.Pick == PickKind.Binder && inv.binders != null &&

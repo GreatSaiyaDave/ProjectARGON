@@ -73,6 +73,13 @@ namespace WRLDZ.UI
         /// <summary>One back press: the top sheet's Close, else the popover's STAY (its own close), else nothing.</summary>
         bool BackStep()
         {
+            if (_bag != null)
+            {
+                _bag.Close();
+                if (Back != null) Back.Mark("bag");
+                return true;
+            }
+
             if (_hubShell != null && MenuBack.CloseTopSheet(_hubShell))
             {
                 if (Back != null) Back.Mark("sheet");
@@ -93,12 +100,14 @@ namespace WRLDZ.UI
         bool SomethingOver()
         {
             if (_sheet != null || _popoverHost != null) return true;
+            if (_bag != null) return true;   // Q2: the 3D bag
             if (_hubShell == null || _hubShell.Root == null || _hubShell.ModalHost == null) return false;
             return _hubShell.Root.gameObject.activeInHierarchy && _hubShell.ModalHost.childCount > 0;
         }
 
         void OnDestroy()
         {
+            if (_bag != null) Destroy(_bag.transform.root.gameObject);   // Q2: the bag's own canvas goes with the menu
             if (_hubDisk != null)
                 Destroy(_hubDisk.gameObject);
             HubPropView.DestroyAll();
@@ -145,7 +154,7 @@ namespace WRLDZ.UI
             var handlers = new MenuV6Stage.Handlers
             {
                 OpenDeckHub = () => OpenRecess("deck", OpenDeckHub),
-                ShowInventory = () => OpenRecess("bag", ShowInventory),
+                ShowInventory = OpenBag,   // Q2: the 3D bag on the universe; the BAG ledger sheet on the Stone
                 OpenStory = () => OpenRecess("story", OpenStory),
                 OpenBazaar = () => OpenRecess("bazaar", OpenBazaar),
                 OpenFreeView = () => OpenRecess("view", OpenFreeView),
@@ -198,6 +207,56 @@ namespace WRLDZ.UI
             FreeUiKit.PlaySelect();
             var sheet = OpenV6Sheet("WorldMap", (h, d) => RingSheet.Build(_v6, h, d, GoOverworld), false);
             if (sheet == null) GoOverworld();
+        }
+
+        BagStage _bag;
+        Action _afterBag;
+
+        /// <summary>The 3D bag while it is open (tests, captures).</summary>
+        public BagStage Bag => _bag;
+
+        /// <summary>Q2 (owner: "The inventory menu should open when the users tap on an icon version of the backpack. An
+        /// animation should start having the backpack open and the screen zooms in revealing the interior as a 3D grid"):
+        /// on the universe, BAG opens the 3D bag (BagStage); MANAGE (the ledger) and a deck box's OPEN DECK close it first
+        /// and then open their screen. On the Stone, in edit mode or without the bag's shaders: the BAG ledger sheet as
+        /// before.</summary>
+        void OpenBag()
+        {
+            if (_bag != null) return;
+            if (_v6 == null || _v6.Puzzle == null)
+            {
+                OpenRecess("bag", ShowInventory);
+                return;
+            }
+
+            var acc = AppSession.Ensure().Account;
+            if (acc == null)
+            {
+                Toast("No account.");
+                return;
+            }
+
+            acc.EnsureProgress();
+            acc.EnsureInventory();
+            FreeUiKit.PlaySelect();
+            _bag = BagStage.Open(
+                manage: () => CloseBagThen(ShowInventory),
+                openDecks: () => CloseBagThen(OpenDeckHub),
+                closed: () =>
+                {
+                    _bag = null;
+                    var a = _afterBag;
+                    _afterBag = null;
+                    a?.Invoke();
+                });
+            if (_bag == null) OpenRecess("bag", ShowInventory);
+        }
+
+        void CloseBagThen(Action next)
+        {
+            _afterBag = next;
+            if (_bag != null) _bag.Close();
+            else next?.Invoke();
         }
 
         /// <summary>A recess on the Stone: its ledger sheet (BUILD_PLAN D12); the CTA runs <paramref name="route"/> (today's).</summary>

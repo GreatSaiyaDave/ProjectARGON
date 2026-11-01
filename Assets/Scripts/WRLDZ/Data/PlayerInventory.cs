@@ -44,6 +44,14 @@ namespace WRLDZ.Data
         /// <summary>Unique decorative skin id (1 of each per account when collectible).</summary>
         public string decorativeId = "";
 
+        /// <summary>The lab test account's sleeve box (owner, 2026-11-01: "the lab test account will have a cardboard card
+        /// sleeve box that hold infinite cards"): it takes any number of cards. Its <see cref="capacity"/> stays a box size
+        /// (100), which sets its footprint in the backpack (2×2).</summary>
+        public bool infinite;
+
+        /// <summary>The free room an infinite box reports (large, and safe to add up).</summary>
+        public const int InfiniteFree = 1 << 28;
+
         public int UsedSlots()
         {
             var n = 0;
@@ -53,7 +61,10 @@ namespace WRLDZ.Data
             return n;
         }
 
-        public int FreeSlots() => Mathf.Max(0, capacity - UsedSlots());
+        public int FreeSlots() => infinite ? InfiniteFree : Mathf.Max(0, capacity - UsedSlots());
+
+        /// <summary>"1,000" or "∞" (an infinite box).</summary>
+        public string CapacityText => infinite ? "∞" : capacity.ToString();
 
         /// <summary>Backpack grid footprint (RE4-style) for this box size.</summary>
         public Vector2Int Footprint => PlayerInventory.FootprintForStorageCapacity(capacity);
@@ -904,7 +915,7 @@ namespace WRLDZ.Data
             EnsureValid();
             var n = 0;
             foreach (var b in storageBoxes)
-                if (b != null) n += b.capacity;
+                if (b != null) n += b.infinite ? StorageBoxState.InfiniteFree : b.capacity;
             return n;
         }
 
