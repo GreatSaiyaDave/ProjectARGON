@@ -76,9 +76,9 @@ Shader "WRLDZ/MenuPuzzleGold"
                 col *= lerp(float3(1, 1, 1), env, 0.28);
 
                 float3 H = normalize(L + V);
-                float sp = pow(saturate(dot(N, H)), 40.0);
+                float sp = pow(saturate(dot(N, H)), 70.0);
                 float sa = max(fwidth(sp), 1e-4);
-                col = lerp(col, float3(1.00, 0.96, 0.82), smoothstep(0.52 - sa, 0.52 + sa, sp));
+                col = lerp(col, float3(1.00, 0.93, 0.74), smoothstep(0.62 - sa, 0.62 + sa, sp));   // Q3c: narrower, warmer
 
                 float rim = 1.0 - saturate(dot(N, V));
                 float ra = max(fwidth(rim), 1e-4);
@@ -92,9 +92,9 @@ Shader "WRLDZ/MenuPuzzleGold"
                 float across = dot(i.w - oc, normalize(float3(1.0, 0.7, 0.0))) / max(_Extent * sc, 1e-4);
                 float ph = frac(_WrldzCosmosT / 2.4) * 2.4 - 1.2;
                 float bw = max(fwidth(across), 1e-4);
-                float band = 1.0 - smoothstep(0.045 - bw, 0.045 + bw, abs(across - ph));
-                col = lerp(col, float3(1.00, 0.97, 0.86), band * _Shine * 0.8);
-                col += float3(0.10, 0.07, 0.02) * _Shine;
+                float band = 1.0 - smoothstep(0.02, 0.075 + bw, abs(across - ph));   // Q3c: feathered
+                col = lerp(col, float3(1.00, 0.90, 0.62), band * _Shine * 0.5);
+                col += float3(0.08, 0.055, 0.015) * _Shine;
 
                 // darkened: the gold's own bands kept faintly, cooled toward the night, a cool rim on the silhouette
                 float lum = dot(col, float3(0.30, 0.55, 0.15));

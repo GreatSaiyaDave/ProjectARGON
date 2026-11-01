@@ -51,27 +51,27 @@ namespace WRLDZ.UI.MenuV6
         public static Terminal[] TerminalsFor(MenuLayoutKind kind) => kind == MenuLayoutKind.Portrait
             ? new[]
             {
-                new Terminal(0f, 330f, 8f, 400f, 36f, 3, 0f),
-                new Terminal(1080f, 250f, 175f, 430f, 36f, 3, .12f),
-                new Terminal(0f, 1640f, -12f, 220f, 27f, 2, .30f),
-                new Terminal(1080f, 1560f, 190f, 230f, 27f, 2, .22f),
-                new Terminal(330f, 2340f, -80f, 180f, 27f, 2, .38f),
-                new Terminal(840f, 2340f, -100f, 200f, 27f, 2, .45f),
-                new Terminal(20f, 2340f, -88f, 520f, 30f, 2, .18f),
-                new Terminal(1060f, 0f, 94f, 360f, 27f, 2, .26f)
+                new Terminal(0f, 330f, 8f, 400f, 29f, 3, 0f),
+                new Terminal(1080f, 250f, 175f, 430f, 29f, 3, .12f),
+                new Terminal(0f, 1640f, -12f, 220f, 22f, 2, .30f),
+                new Terminal(1080f, 1560f, 190f, 230f, 22f, 2, .22f),
+                new Terminal(330f, 2340f, -80f, 180f, 22f, 2, .38f),
+                new Terminal(840f, 2340f, -100f, 200f, 22f, 2, .45f),
+                new Terminal(20f, 2340f, -88f, 520f, 24f, 2, .18f),
+                new Terminal(1060f, 0f, 94f, 360f, 22f, 2, .26f)
             }
             : new[]
             {
-                new Terminal(0f, 150f, 12f, 560f, 45f, 3, 0f),
-                new Terminal(1920f, 60f, 182f, 600f, 42f, 3, .10f),
-                new Terminal(540f, 0f, 72f, 170f, 27f, 2, .32f),
-                new Terminal(1080f, 0f, 96f, 130f, 24f, 2, .40f),
-                new Terminal(0f, 1000f, -18f, 420f, 39f, 2, .20f),
-                new Terminal(1920f, 1010f, 196f, 440f, 39f, 2, .28f),
-                new Terminal(600f, 1080f, -76f, 150f, 27f, 2, .46f),
-                new Terminal(1330f, 1080f, -104f, 150f, 27f, 2, .52f),
-                new Terminal(0f, 640f, -5f, 90f, 21f, 2, .36f),
-                new Terminal(1920f, 560f, 185f, 90f, 21f, 2, .42f)
+                new Terminal(0f, 150f, 12f, 560f, 36f, 3, 0f),
+                new Terminal(1920f, 60f, 182f, 600f, 34f, 3, .10f),
+                new Terminal(540f, 0f, 72f, 170f, 22f, 2, .32f),
+                new Terminal(1080f, 0f, 96f, 130f, 19f, 2, .40f),
+                new Terminal(0f, 1000f, -18f, 420f, 31f, 2, .20f),
+                new Terminal(1920f, 1010f, 196f, 440f, 31f, 2, .28f),
+                new Terminal(600f, 1080f, -76f, 150f, 22f, 2, .46f),
+                new Terminal(1330f, 1080f, -104f, 150f, 22f, 2, .52f),
+                new Terminal(0f, 640f, -5f, 90f, 17f, 2, .36f),
+                new Terminal(1920f, 560f, 185f, 90f, 17f, 2, .42f)
             };
 
         public IReadOnlyList<Branch> Branches => _branches;
@@ -155,15 +155,15 @@ namespace WRLDZ.UI.MenuV6
             var sign = R() < .5f ? -1f : 1f;
             while (s < length && b.P.Count < MaxPoints)
             {
-                var seg = Mathf.Lerp(8f, 28f, R()) * (depth == 0 ? 1.15f : 1f);
+                var seg = Mathf.Lerp(7f, 20f, R()) * (depth == 0 ? 1.15f : 1f);
                 if (R() < .72f) sign = -sign;   // the zigzag: most steps swing to the other side of the heading
-                var dev = Mathf.Lerp(6f, 36f, R()) * sign * Mathf.Deg2Rad;
+                var dev = Mathf.Lerp(10f, 42f, R()) * sign * Mathf.Deg2Rad;
                 p += new Vector2(Mathf.Cos(h + dev), Mathf.Sin(h + dev)) * seg;
                 s += seg;
                 h += (R() - .5f) * .24f;
                 h = Mathf.Lerp(h, heading, .08f);
                 var k = Mathf.Clamp01(1f - s / length);
-                var w = w0 * Mathf.Pow(k, .55f);
+                var w = w0 * Mathf.Pow(k, .65f);
                 b.P.Add(p);
                 b.W.Add(w);
                 b.A.Add(t0 + s / GrowSpeed);

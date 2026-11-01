@@ -407,8 +407,8 @@ namespace WRLDZ.UI.MenuV6
             return portrait
                 ? new[]
                 {
-                    (.80f, .17f, 170f, -24f, .52f, .055f, .3f, new Color(.80f, .78f, 1f)),
-                    (.13f, .64f, 150f, 32f, .46f, -.045f, .7f, new Color(1f, .86f, .80f))
+                    (.50f, .235f, 120f, -24f, .52f, .055f, .3f, new Color(.80f, .78f, 1f)),
+                    (.13f, .585f, 130f, 32f, .46f, -.045f, .7f, new Color(1f, .86f, .80f))
                 }
                 : new[]
                 {
@@ -529,7 +529,7 @@ namespace WRLDZ.UI.MenuV6
     {
         public const float Step = 7f, Life = 14f;
         public const float IgniteAt = 0.4f, IgniteSpan = 2.6f, EndAt = 13.2f;
-        public const float GhostMax = 0.03f, Gain = 0.45f, DriftPx = 5f;
+        public const float GhostMax = 0.022f, Gain = 0.45f, DriftPx = 5f;
 
         /// <summary>Q1's name for one figure's whole cycle (kept for the captures' notes).</summary>
         public const float Period = Life;
@@ -590,8 +590,8 @@ namespace WRLDZ.UI.MenuV6
             }
             : new[]
             {
-                new Vector3(.28f, .27f, .40f), new Vector3(.70f, .72f, .40f), new Vector3(.50f, .20f, .36f),
-                new Vector3(.50f, .80f, .36f), new Vector3(.72f, .30f, .40f), new Vector3(.30f, .74f, .40f)
+                new Vector3(.36f, .27f, .40f), new Vector3(.62f, .74f, .40f), new Vector3(.50f, .18f, .36f),
+                new Vector3(.50f, .84f, .36f), new Vector3(.64f, .28f, .40f), new Vector3(.38f, .72f, .40f)
             };
 
         static int Mod(int a, int n) => ((a % n) + n) % n;

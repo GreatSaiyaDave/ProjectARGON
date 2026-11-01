@@ -92,7 +92,7 @@ Shader "WRLDZ/UI/PuzzleAura"
                 }
                 float3 gold = ToLin(float3(1.00, 0.80, 0.38));
                 float3 pale = ToLin(float3(1.00, 0.95, 0.78));
-                float3 rgb = gold * (halo * 0.32 + rays * 0.22) + pale * gl * 0.75;
+                float3 rgb = gold * (halo * 0.30 + rays * 0.12) + pale * gl * 0.6;
                 half4 o = half4(rgb * I, 0);
                 #ifdef UNITY_UI_CLIP_RECT
                 o *= UnityGet2DClipping(i.worldPosition.xy, _ClipRect);

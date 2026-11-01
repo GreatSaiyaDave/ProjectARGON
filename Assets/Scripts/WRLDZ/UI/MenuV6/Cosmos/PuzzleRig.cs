@@ -50,7 +50,7 @@ namespace WRLDZ.UI.MenuV6
 
         // a transition's beats (s from its start)
         public const float AssembleEnd = 0.80f, FlashAt = 0.94f, RevealStart = 1.00f, End = 1.90f;
-        public const float FlashUp = 0.08f, FlashDown = 0.46f, FlashPeak = 0.9f;
+        public const float FlashUp = 0.14f, FlashDown = 0.46f, FlashPeak = 0.9f;   // Q3c: the shine grows out of the eye
         public const float SoftBlend = 0.8f;
 
         public enum Mode
@@ -537,7 +537,8 @@ namespace WRLDZ.UI.MenuV6
 
         /// <summary>Q3b: a resting piece's slow turn (in camera space, before its face is presented): the eye piece sways
         /// (about 26 deg side to side, 6 deg up and down), every other piece turns round in the screen's plane at its
-        /// <see cref="Slot.Spin"/> with a gentle wobble (16 deg / 30 deg), so it never stands edge-on under its title.</summary>
+        /// <see cref="Slot.Spin"/> with a gentle wobble (Q3c: 10 deg / 18 deg, so no face swings into the key light and
+        /// whites out), so it never stands edge-on under its title.</summary>
         public static class Turn
         {
             public static Quaternion Of(Slot s, float seed, float t)
@@ -545,8 +546,8 @@ namespace WRLDZ.UI.MenuV6
                 if (s.Hero)
                     return Quaternion.Euler(Mathf.Sin(t * .31f + seed * 4f) * 6f + s.Tilt.x,
                         Mathf.Sin(t * .23f + seed * 7f) * 26f, Mathf.Sin(t * .37f + seed * 3f) * 3f + s.Tilt.y);
-                return Quaternion.Euler(s.Tilt.x + Mathf.Sin(t * .29f + seed * 5f) * 16f,
-                    Mathf.Sin(t * .21f + seed * 7f) * 30f, s.Tilt.y + t * s.Spin + seed * 360f);
+                return Quaternion.Euler(s.Tilt.x + Mathf.Sin(t * .29f + seed * 5f) * 10f,
+                    Mathf.Sin(t * .21f + seed * 7f) * 18f, s.Tilt.y + t * s.Spin + seed * 360f);
             }
         }
 
@@ -643,7 +644,7 @@ namespace WRLDZ.UI.MenuV6
         }
 
         /// <summary>Q3: the burst's radius (screen diagonals): it leaves the eye just before the flash's peak.</summary>
-        public static float BurstAt(float u) => 1.2f * Mathf.SmoothStep(0f, 1f, (u - (FlashAt - .10f)) / .13f);
+        public static float BurstAt(float u) => 1.2f * Mathf.SmoothStep(0f, 1f, (u - (FlashAt - .16f)) / .19f);
 
         void Apply(float now)
         {
@@ -678,7 +679,7 @@ namespace WRLDZ.UI.MenuV6
                     : MainOf(_to) * Ease((u - RevealStart) / (End - RevealStart - .05f));
             else if (soft) settled = Mathf.Lerp(MainOf(_softFrom), MainOf(Current), se);
             else settled = MainOf(Current);
-            BagShown = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.8f, 1f, settled));
+            BagShown = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, 1f, settled));   // Q3c: eased over ~0.45 s, not popped
 
             foreach (var it in _items)
             {
@@ -882,7 +883,7 @@ namespace WRLDZ.UI.MenuV6
             {
                 var k = Intensity(s);
                 if (k <= .004f) continue;
-                var size = s.Box * (s.Hero ? 1.55f : 1.9f) * .5f * u;
+                var size = s.Box * (s.Hero ? 1.3f : 1.5f) * .5f * u;   // Q3c: hugging the piece (subtle)
                 var c = Local(s.Centre.x, s.Centre.y + s.Bob);
                 var a = new Vector4(k * .85f, Mathf.Repeat(s.BobSeed * 7.31f, 1f), 0f, 0f);
                 var i = vh.currentVertCount;

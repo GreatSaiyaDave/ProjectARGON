@@ -155,7 +155,9 @@ Shader "WRLDZ/UI/CosmosStars"
                 }
                 else
                 {
-                    pos.xy += cr * v.uv1.y * 0.5 * K;
+                    // Q3c: a slow orbit (radius 18 px, ~70 s), so the galaxies drift with the turning sky
+                    float orb = T * 0.09 + v.uv2.y * 6.2832;
+                    pos.xy += (float2(cos(orb), sin(orb)) * 18.0 + cr * v.uv1.y * 0.5) * K;
                     inten = v.color.a;
                     o.g = float4(v.uv1.z, v.uv1.w * T, v.uv2.x, v.uv2.y);
                 }

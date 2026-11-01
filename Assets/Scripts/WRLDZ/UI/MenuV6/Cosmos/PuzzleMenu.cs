@@ -52,19 +52,28 @@ namespace WRLDZ.UI.MenuV6
         /// its recess (stage px, y down), its piece's size factor, its lean (deg about x, z) and its slow turn (deg / s, in
         /// the screen's plane).
         /// Hand-set per layout so the pieces never meet each other, the slates, the Ring or his eye.</summary>
-        public static (float dx, float dy, float k, float tx, float tz, float spin) Stagger(MenuLayoutKind kind, string id)
+        public static (float dx, float dy, float k, float tx, float tz, float spin) Stagger(MenuLayoutKind kind, string id) =>
+            Places.Of(kind, id);
+
+        /// <summary>Q3c: the staggered places themselves (see <see cref="Stagger"/>).</summary>
+        public static class Places
+        {
+        public static (float dx, float dy, float k, float tx, float tz, float spin) Of(MenuLayoutKind kind, string id)
         {
             var port = kind == MenuLayoutKind.Portrait;
             switch (id)
             {
-                case "view": return port ? (-30f, -50f, 1.10f, 12f, -8f, 11f) : (-50f, -42f, 1.12f, 12f, -8f, 11f);
-                case "set": return port ? (40f, 52f, .92f, -10f, 10f, -13f) : (38f, 30f, .92f, -10f, 10f, -13f);
-                case "story": return port ? (16f, 60f, 1.05f, 8f, 12f, -9f) : (-48f, 22f, 1.05f, 8f, 12f, -9f);
-                case "bazaar": return port ? (-10f, -48f, 1.12f, -14f, -6f, 12f) : (22f, -36f, 1.15f, -14f, -6f, 12f);
-                case "deck": return port ? (-36f, 40f, 1f, 10f, -12f, 10f) : (-28f, 34f, 1f, 10f, -12f, 10f);
-                case "bag": return port ? (30f, 10f, 1f, 0f, 0f, 0f) : (40f, 12f, 1f, 0f, 0f, 0f);
+                // Q3c: no mirrored pairs (the review: the Q3 ring still read as nudged), DECK and BAG at different heights, the
+                // thin T piece (SETTINGS) larger so its title sits on gold
+                case "view": return port ? (18f, -72f, 1.10f, 12f, -8f, 11f) : (25f, -79f, 1.12f, 12f, -8f, 11f);
+                case "set": return port ? (52f, 98f, 1.25f, -10f, 10f, -13f) : (70f, 61f, 1.25f, -10f, 10f, -13f);
+                case "story": return port ? (-28f, -22f, 1f, 8f, 12f, -9f) : (-80f, -48f, 1f, 8f, 12f, -9f);
+                case "bazaar": return port ? (18f, 78f, 1.15f, -14f, -6f, 12f) : (40f, 32f, 1.15f, -14f, -6f, 12f);
+                case "deck": return port ? (-77f, 44f, .92f, 10f, -12f, 10f) : (-88f, -9f, .92f, 10f, -12f, 10f);
+                case "bag": return port ? (77f, 104f, 1f, 0f, 0f, 0f) : (48f, 91f, 1f, 0f, 0f, 0f);
                 default: return (0f, 0f, 1f, 0f, 0f, 0f);
             }
+        }
         }
 
         /// <summary>Q2: the BAG control's backpack icon (the owner's Meshy pack, rendered), its box as a multiple of the
@@ -84,9 +93,10 @@ namespace WRLDZ.UI.MenuV6
         public static readonly string[] HiddenRigs = { "recess", "door", "motes", "flame", "nut", "keystone" };
 
         /// <summary>Q3: the Stone's crack nodes the Tesla cracks replace (by name, anywhere under the stage): the grade's
-        /// crack copy, the black bolts that strike along the old breaks and Nut's fracture (Nut is gone; the live layer is
-        /// <see cref="MenuV6Stage.Cracks"/>).</summary>
-        public static readonly string[] HiddenCrackNodes = { "CracksGrade_live", "Dread_bolts", "NutCrackClip" };
+        /// crack copy, the black bolts that strike along the old breaks, Nut's fracture (Nut is gone) and (Q3c) the purple
+        /// fissure along the bottom with its ink veins and glow (the live layer is <see cref="MenuV6Stage.Cracks"/>).</summary>
+        public static readonly string[] HiddenCrackNodes =
+            { "CracksGrade_live", "Dread_bolts", "NutCrackClip", "breach_fissure", "Dread_fissure", "Breach_fissureGlow" };
 
         public const string PlaceholderText = "◇ placeholder art · Ring · Rod · awaiting existing models";
 
@@ -173,7 +183,7 @@ namespace WRLDZ.UI.MenuV6
                     var icon = BagIcon.Attach(btn, centre, rec.R * BagIconK, sr, rig);
                     if (icon != null)
                     {
-                        PuzzleLabel.Attach(btn, parts.Stage, sr, null, btn.Title, btn.Blurb, rec.R * BagIconK * .13f,
+                        PuzzleLabel.Attach(btn, parts.Stage, sr, null, btn.Title, btn.Blurb, -rec.R * BagIconK * .05f,
                             () => rig.BagShown, () => BagIcon.BobAt(MenuV6Clock.Now));
                         continue;
                     }

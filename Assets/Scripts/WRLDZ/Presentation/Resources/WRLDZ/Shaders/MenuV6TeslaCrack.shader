@@ -124,7 +124,7 @@ Shader "WRLDZ/UI/TeslaCrack"
                 if (rib < 0.5)
                 {
                     // the halo: a soft dark shadow that lifts the crack off the stars
-                    float a = 0.55 * pow(saturate(1.0 - abs(side)), 1.5) * alpha;
+                    float a = 0.65 * pow(saturate(1.0 - abs(side)), 1.5) * alpha;
                     o = half4(0, 0, 0, a);
                 }
                 else if (rib < 1.5)
@@ -138,17 +138,17 @@ Shader "WRLDZ/UI/TeslaCrack"
                     // the opening: swirling blacks and greys (no stars), darker under the lips
                     float T = _WrldzCosmosT;
                     float2 p = i.sp / 62.0;
-                    float2 q = float2(Fbm(p + float2(0.0, T * 0.09)), Fbm(p + float2(5.2, 1.3) - T * 0.08));
-                    float ang = 1.9 * (q.x - 0.5) + T * 0.06;
+                    float2 q = float2(Fbm(p + float2(0.0, T * 0.15)), Fbm(p + float2(5.2, 1.3) - T * 0.13));
+                    float ang = 1.9 * (q.x - 0.5) + T * 0.10;
                     float2 pr = mul(float2x2(cos(ang), -sin(ang), sin(ang), cos(ang)), p);
-                    float2 r = float2(Fbm(pr + 3.0 * q + float2(1.7, 9.2) + T * 0.13), Fbm(pr + 3.0 * q + float2(8.3, 2.8) - T * 0.11));
+                    float2 r = float2(Fbm(pr + 3.0 * q + float2(1.7, 9.2) + T * 0.20), Fbm(pr + 3.0 * q + float2(8.3, 2.8) - T * 0.17));
                     float f = Fbm(p + 3.2 * r);
                     float v = saturate(f * 1.35 + 0.30 * length(q - 0.5) - 0.30);
                     // hard cel steps (1-px risers): black, coal, smoke, ash, a pale grey crest
                     float lv = v * 4.0;
                     float w = max(fwidth(lv), 1e-4);
                     float st = (floor(lv) + saturate((frac(lv) - 1.0) / w + 1.0)) / 4.0;
-                    float g = lerp(0.015, 0.42, st);
+                    float g = lerp(0.012, 0.40, pow(st, 1.6));   // Q3c: a near-black void, the grey swirls its highlights
                     float shade = lerp(1.0, 0.45, smoothstep(0.55, 1.0, abs(side)));
                     float3 col = ToLin(float3(g, g, g * 1.04) * shade);
                     float a = aa * alpha;
