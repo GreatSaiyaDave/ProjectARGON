@@ -220,9 +220,31 @@ namespace WRLDZ.UI.MenuV6
         public Vector3 Hinge;
         public Texture2D Albedo;
 
+        /// <summary>Q5 ("PAK2", Tools/menu/bake_pack2.py: the pack split along its own seams): the parts that open, each on its
+        /// hinge. Parent -1 = the pack's root; Pivot is in the pack's frame; the part opens by OpenDeg about Axis.</summary>
+        public sealed class Part
+        {
+            public string Name;
+            public int Parent;
+            public Vector3 Pivot, Axis;
+            public float OpenDeg;
+            public Mesh Mesh;
+        }
+
+        public readonly List<Part> Parts = new();
+
+        public Part Find(string name)
+        {
+            foreach (var p in Parts)
+                if (p.Name == name) return p;
+            return null;
+        }
+
         public static PackMesh Load(byte[] bytes, Texture2D albedo)
         {
             if (bytes == null || bytes.Length < 20) return null;
+            if (bytes[0] == (byte)'P' && bytes[1] == (byte)'A' && bytes[2] == (byte)'K' && bytes[3] == (byte)'2')
+                return Load2(bytes, albedo);
             using var br = new BinaryReader(new MemoryStream(bytes));
             if (new string(br.ReadChars(4)) != "PAK1") return null;
             var pm = new PackMesh { Hinge = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle()), Albedo = albedo };
@@ -263,6 +285,82 @@ namespace WRLDZ.UI.MenuV6
             }
 
             return pm.Body != null ? pm : null;
+        }
+
+        /// <summary>PAK2: "PAK2" + gzip(count, then per part: name, parent, pivot, axis, open degrees, the mesh as in PAK1).</summary>
+        static PackMesh Load2(byte[] bytes, Texture2D albedo)
+        {
+            using var raw = new MemoryStream(bytes, 4, bytes.Length - 4);
+            using var gz = new System.IO.Compression.GZipStream(raw, System.IO.Compression.CompressionMode.Decompress);
+            using var ms = new MemoryStream();
+            gz.CopyTo(ms);
+            ms.Position = 0;
+            using var br = new BinaryReader(ms);
+            var pm = new PackMesh { Albedo = albedo };
+            var parts = br.ReadInt32();
+            for (var p = 0; p < parts; p++)
+            {
+                var name = System.Text.Encoding.UTF8.GetString(br.ReadBytes(br.ReadByte()));
+                var part = new Part
+                {
+                    Name = name,
+                    Parent = br.ReadInt32(),
+                    Pivot = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle()),
+                    Axis = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle()),
+                    OpenDeg = br.ReadSingle()
+                };
+                part.Mesh = ReadMesh(br, name);
+                pm.Parts.Add(part);
+                if (name == "body") pm.Body = part.Mesh;
+                else if (name == "lid")
+                {
+                    pm.Lid = part.Mesh;
+                    pm.Hinge = part.Pivot;
+                }
+            }
+
+            if (pm.Body != null) return pm;
+            foreach (var part in pm.Parts)   // no body: nothing to show, and nothing left behind
+                if (part.Mesh != null)
+                {
+                    if (Application.isPlaying) UnityEngine.Object.Destroy(part.Mesh);
+                    else UnityEngine.Object.DestroyImmediate(part.Mesh);
+                }
+
+            return null;
+        }
+
+        static Mesh ReadMesh(BinaryReader br, string name)
+        {
+            var vc = br.ReadInt32();
+            var pos = Floats(br, vc * 3);
+            var nrm = Floats(br, vc * 3);
+            var uv = Floats(br, vc * 2);
+            var flag = br.ReadBytes(vc);
+            var ic = br.ReadInt32();
+            var idx = new int[ic];
+            Buffer.BlockCopy(br.ReadBytes(ic * 4), 0, idx, 0, ic * 4);
+            var P = new Vector3[vc];
+            var N = new Vector3[vc];
+            var U = new Vector2[vc];
+            var C = new Color32[vc];
+            for (var i = 0; i < vc; i++)
+            {
+                P[i] = new Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+                N[i] = new Vector3(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]);
+                U[i] = new Vector2(uv[i * 2], uv[i * 2 + 1]);
+                C[i] = new Color32(255, 255, 255, flag[i] != 0 ? (byte)0 : (byte)255);
+            }
+
+            var m = new Mesh { name = "Pack_" + name, hideFlags = HideFlags.HideAndDontSave, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            m.vertices = P;
+            m.normals = N;
+            m.uv = U;
+            m.SetUVs(1, N);
+            m.colors32 = C;
+            m.triangles = idx;
+            m.RecalculateBounds();
+            return m;
         }
 
         static float[] Floats(BinaryReader br, int n)

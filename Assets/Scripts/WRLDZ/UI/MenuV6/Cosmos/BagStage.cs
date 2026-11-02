@@ -6,6 +6,7 @@ using UnityEngine.Rendering;
 using UnityEngine.UI;
 using WRLDZ.Core;
 using WRLDZ.Data;
+using WRLDZ.Presentation;
 using WRLDZ.UI.Eldritch;
 
 namespace WRLDZ.UI.MenuV6
@@ -29,18 +30,46 @@ namespace WRLDZ.UI.MenuV6
     public sealed class BagStage : MonoBehaviour, IPointerClickHandler, IPointerMoveHandler, IPointerExitHandler
     {
         public const int Layer = 25;
-        public const string PackPath = MenuV6Art.Root + "Bag/pack_v2";   // the flap re-cut (q2b)
+        public const string PackPath = MenuV6Art.Root + "Bag/pack_v3";   // Q5: split along its own seams (Tools/menu/bake_pack2.py)
+        public const string PackPathQ2 = MenuV6Art.Root + "Bag/pack_v2";  // the q2b flap cut (a clone without pack_v3)
         public const string AlbedoPath = MenuV6Art.Root + "Bag/pack_albedo";
         public const string IconPath = MenuV6Art.Root + "Bag/bag_icon";
         public const int SortOrder = 85;
 
-        // the timeline (s)
-        public const float RiseEnd = .45f, FlapEnd = 1.25f, TurnStart = .8f, DiveStart = 1.35f, Inside = 2.0f, InsideSettled = 2.8f;
-        public const float CloseOut = .3f, CloseFlap = .9f, CloseSink = 1.4f, CloseEnd = 1.7f;
+        // the timeline (s). Q5 (owner 2026-11-02: "increase the intricacies of the backpack opening animation and interaction
+        // with the backpack overall to fit the model's design and pockets"): the pack rises and settles three-quarters, each
+        // closure strap flicks out of its buckle (the right, then the left, a clink each), the rolled top swings back on its
+        // fold with the straps riding on it, and the camera settles over the open mouth: the rim (RimAt). The bag waits there:
+        // the case is a tap away (the dive, RimAt..Inside), and so is each pocket (its flap lifts, what it holds rises out).
+        public const float RiseEnd = .45f, SettleEnd = .70f, StrapR0 = .70f, StrapL0 = .82f, StrapDur = .25f, FlapStart = 1.10f,
+            FlapEnd = 1.85f, TurnStart = 1.45f, RimAt = 2.30f, DiveStart = RimAt, Inside = 3.0f, InsideSettled = 3.8f,
+            PocketDur = .45f;
 
-        // the pack's mouth (Unity frame of the bake: the cut plane's middle and its normal, up and toward the front)
-        static readonly Vector3 MouthLocal = new(0f, .56f, -.16f);
+        // the pack's mouth (a q2 pack: the cut plane's middle and its normal; a q5 pack measures its own from the lid's base)
+        static readonly Vector3 MouthLocalQ2 = new(0f, .56f, -.16f);
         static readonly Vector3 MouthNormal = new Vector3(0f, .977f, -.212f).normalized;
+        Vector3 _mouthLocal = MouthLocalQ2;
+
+        /// <summary>Q5: a pocket of the pack — its flap on its hinge, and what it holds (owner 2026-11-02: front-left the
+        /// Artifact Deck Box, front-right the wallet, left side the unsecured cards, right side empty until tools exist).</summary>
+        sealed class Pocket
+        {
+            public string Name, Title, Line;
+            public Transform Hinge, Content;
+            public Renderer Flap;
+            public float Deg;
+            public bool Open;
+            public float T0 = -100f, From, FromEase;
+            public Vector3 ContentRest, ContentUp, LabelAt;
+            public Text Label;
+            public RectTransform Chip;   // the wallet's currency strip
+            public float Shown;
+        }
+
+        readonly List<Pocket> _pockets = new();
+        Transform _strapL, _strapR;
+        float _strapLDeg = 38f, _strapRDeg = 38f, _lidDeg = 118f;
+        float _dive0 = -1f, _closeFrom, _closeDur = 1.7f, _lastM = -1f;
 
         sealed class Thing
         {
@@ -54,7 +83,8 @@ namespace WRLDZ.UI.MenuV6
             public Vector3 Base;
         }
 
-        /// <summary>Tests / captures: the timeline's time (s since open; after a close: <see cref="CloseClock"/>).</summary>
+        /// <summary>Tests / captures: the master time (0..RimAt the opening, ..InsideSettled the dive; after CLOSE, run it back
+        /// down to 0). A capture starts the dive with <see cref="DiveNow"/> first, as a tap does.</summary>
         [NonSerialized] public float? ClockOverride;
 
         public bool Closing { get; private set; }
@@ -83,7 +113,8 @@ namespace WRLDZ.UI.MenuV6
         Thing _hover, _selected;
         GameObject _ui;
         Text _detail, _detailLine;
-        ArcaneButton _detailGo;
+        Button _detailGo;
+        Text _sub;
         Vector3 _insideCam, _insideLook;
         static readonly int FadeId = Shader.PropertyToID("_Fade"), HoverId = Shader.PropertyToID("_Hover"),
             DimId = Shader.PropertyToID("_Dim"), ColorId = Shader.PropertyToID("_Color");
@@ -165,6 +196,7 @@ namespace WRLDZ.UI.MenuV6
 
             BuildPack();
             BuildInside();
+            BuildPocketContents();
             BuildUi();
             _t0 = Time.unscaledTime;
             Apply(0f);
@@ -224,6 +256,7 @@ namespace WRLDZ.UI.MenuV6
             _pack.SetParent(_root, false);
             _pack.gameObject.layer = Layer;
             var data = Resources.Load<TextAsset>(PackPath);
+            if (data == null) data = Resources.Load<TextAsset>(PackPathQ2);
             var albedo = Resources.Load<Texture2D>(AlbedoPath);
             _packMesh = data != null ? PackMesh.Load(data.bytes, albedo) : null;
             OwnerPack = _packMesh != null;
@@ -239,12 +272,16 @@ namespace WRLDZ.UI.MenuV6
                     _mats.Add(mat);
                 }
 
-                Add(_pack, "Body", _packMesh.Body, mat, Vector3.zero, Quaternion.identity, Vector3.one, _packRenderers);
-                _lidPivot = new GameObject("FlapHinge").transform;
-                _lidPivot.SetParent(_pack, false);
-                _lidPivot.localPosition = _packMesh.Hinge;
-                if (_packMesh.Lid != null)
-                    Add(_lidPivot, "Flap", _packMesh.Lid, mat, -_packMesh.Hinge, Quaternion.identity, Vector3.one, _packRenderers);
+                if (_packMesh.Parts.Count > 0) BuildParts(mat);
+                else
+                {
+                    Add(_pack, "Body", _packMesh.Body, mat, Vector3.zero, Quaternion.identity, Vector3.one, _packRenderers);
+                    _lidPivot = new GameObject("FlapHinge").transform;
+                    _lidPivot.SetParent(_pack, false);
+                    _lidPivot.localPosition = _packMesh.Hinge;
+                    if (_packMesh.Lid != null)
+                        Add(_lidPivot, "Flap", _packMesh.Lid, mat, -_packMesh.Hinge, Quaternion.identity, Vector3.one, _packRenderers);
+                }
             }
             else
             {
@@ -265,6 +302,93 @@ namespace WRLDZ.UI.MenuV6
                 _meshes.Add(lid);
                 Add(_lidPivot, "Flap", lid, _prop, Vector3.zero, Quaternion.identity, Vector3.one, _packRenderers);
             }
+        }
+
+        /// <summary>Q5: the pack's parts, each on its hinge (a hinge node at the part's pivot, the part's mesh offset back by it);
+        /// the strap ends hang from the lid's hinge, so they ride with it. The mouth is measured from the lid's base.</summary>
+        void BuildParts(Material mat)
+        {
+            var hinges = new Transform[_packMesh.Parts.Count];
+            for (var i = 0; i < _packMesh.Parts.Count; i++)
+            {
+                var part = _packMesh.Parts[i];
+                if (part.Parent < 0)
+                {
+                    Add(_pack, "Body", part.Mesh, mat, Vector3.zero, Quaternion.identity, Vector3.one, _packRenderers);
+                    hinges[i] = _pack;
+                    continue;
+                }
+
+                var parentPart = part.Parent < _packMesh.Parts.Count ? _packMesh.Parts[part.Parent] : null;
+                var parent = hinges[part.Parent] != null ? hinges[part.Parent] : _pack;
+                var parentPivot = parentPart != null && parentPart.Parent >= 0 ? parentPart.Pivot : Vector3.zero;
+                var h = new GameObject("Hinge_" + part.Name).transform;
+                h.SetParent(parent, false);
+                h.localPosition = part.Pivot - parentPivot;
+                hinges[i] = h;
+                var r = Add(h, part.Name, part.Mesh, mat, -part.Pivot, Quaternion.identity, Vector3.one, _packRenderers);
+                if (part.Mesh != null && part.Mesh != _packMesh.Lid) _meshes.Add(part.Mesh);   // body and lid are listed in BuildPack
+                if (part.Name.StartsWith("~"))
+                {
+                    // a lining / patch piece ("~kind.group": a part's underside, a pocket's inside, the open mouth, a strap end's
+                    // imprint): it rides its parent and shows only while its group's part is open, so the shut pack draws
+                    // exactly the owner's model (a lining at rest would show through the sculpt's folds)
+                    var dot = part.Name.IndexOf('.');
+                    _covers.Add((r, dot > 0 ? part.Name.Substring(dot + 1) : ""));
+                    r.enabled = false;
+                    continue;
+                }
+
+                _hingeOf[part.Name] = h;
+                switch (part.Name)
+                {
+                    case "lid":
+                        _lidPivot = h;
+                        _lidDeg = part.OpenDeg;
+                        var lb = part.Mesh.bounds;
+                        _mouthLocal = new Vector3(lb.center.x, lb.min.y + .02f, lb.center.z);
+                        break;
+                    case "strap_l":
+                        _strapL = h;
+                        _strapLDeg = part.OpenDeg;
+                        break;
+                    case "strap_r":
+                        _strapR = h;
+                        _strapRDeg = part.OpenDeg;
+                        break;
+                    default:
+                        if (part.Name.StartsWith("pocket_"))
+                            _pockets.Add(new Pocket { Name = part.Name, Hinge = h, Flap = r, Deg = part.OpenDeg });
+                        break;
+                }
+
+                _axes[h] = part.Axis.sqrMagnitude > 1e-6f ? part.Axis.normalized : Vector3.right;
+            }
+        }
+
+        /// <summary>Q5: each hinge's opening axis (the pack's frame).</summary>
+        readonly Dictionary<Transform, Vector3> _axes = new();
+
+        /// <summary>Q5c: the moving parts' hinges by name, and the lining / patch pieces with the part each one waits for.</summary>
+        readonly Dictionary<string, Transform> _hingeOf = new();
+        readonly List<(Renderer R, string Group)> _covers = new();
+
+        /// <summary>Q5c: a lining piece shows once its part has moved off its rest (half a degree).</summary>
+        void ShowCovers()
+        {
+            foreach (var (r, group) in _covers)
+            {
+                if (r == null) continue;
+                var on = _hingeOf.TryGetValue(group, out var hg) && hg != null &&
+                         Quaternion.Angle(hg.localRotation, Quaternion.identity) > .5f;
+                if (r.enabled != on) r.enabled = on;
+            }
+        }
+
+        void Pose(Transform hinge, float deg)
+        {
+            if (hinge == null) return;
+            hinge.localRotation = Quaternion.AngleAxis(deg, _axes.TryGetValue(hinge, out var ax) ? ax : Vector3.right);
         }
 
         static Vector2Int FootprintOf(BackpackItem it) => new(Mathf.Max(1, it.gridW), Mathf.Max(1, it.gridH));
@@ -353,6 +477,9 @@ namespace WRLDZ.UI.MenuV6
                                 bd != null ? bd.UsedSlots() + " cards" : "", "binder", centre + Vector3.up * (size.y + .25f));
                             break;
                         }
+                        case BackpackItemKind.SoulCard when _pockets.Count > 0:
+                            _unsecured++;   // Q5: in the left side pocket (owner 2026-11-02), not on the case's floor
+                            break;
                         case BackpackItemKind.SoulCard:
                         {
                             var m = BagModels.SoulCard(out var size);
@@ -365,44 +492,49 @@ namespace WRLDZ.UI.MenuV6
                     }
                 }
 
-            // the outfit's pockets on the right: the play deck boxes it carries
-            var pocketCount = inv != null && inv.pockets != null ? Mathf.Clamp(inv.pockets.pocketCount, 1, 6) : 1;
-            var px = W * .5f + 1.45f;
-            for (var p = 0; p < pocketCount; p++)
+            // Q5 (owner 2026-11-02): on the split pack the deck boxes stay worn in the outfit's holsters (DECK BOXES opens them)
+            // and the Artifact Deck Box rides in the front-left pocket; a q2 pack keeps them beside the case
+            if (_pockets.Count == 0)
             {
-                var z = (pocketCount - 1) * .7f - p * 1.4f;
-                var pb = new BagModels.Builder();
-                pb.Box(new Vector3(0f, .05f, 0f), new Vector3(1.05f, .1f, 1.2f), BagModels.Leather);
-                pb.Box(new Vector3(0f, .3f, -.62f), new Vector3(1.05f, .6f, .06f), BagModels.LeatherDark);
-                var pm = pb.Build("Pocket");
-                _meshes.Add(pm);
-                Add(_interior, "Pocket" + p, pm, _prop, new Vector3(px, 0f, z), Quaternion.identity, Vector3.one, _insideRenderers);
-                var di = inv != null && inv.pockets != null && inv.pockets.pocketDeckBoxIndex != null &&
-                         p < inv.pockets.pocketDeckBoxIndex.Length ? inv.pockets.pocketDeckBoxIndex[p] : -1;
-                if (inv == null || inv.deckBoxes == null || di < 0 || di >= inv.deckBoxes.Length || inv.deckBoxes[di] == null) continue;
-                var deck = inv.deckBoxes[di];
-                var dm = BagModels.DeckBox(BagModels.DeckColor(deck.iconId, di), out var ds);
-                _meshes.Add(dm);
-                var at = new Vector3(px, .1f, z + .05f);
-                var dr = Add(_interior, "DeckBox" + p, dm, _prop, at, Quaternion.Euler(0f, -12f, 0f), Vector3.one, _insideRenderers);
-                var cards = (deck.main != null ? deck.main.Length : 0) + (deck.extra != null ? deck.extra.Length : 0);
-                var t = AddThing(dr, inv.DeckBoxDisplayName(di), "deck box · " + cards + " cards · pocket " + (p + 1), "deck",
-                    at + Vector3.up * (ds.y + .25f));
-                t.DeckIndex = di;
-            }
+                // the outfit's pockets on the right: the play deck boxes it carries
+                var pocketCount = inv != null && inv.pockets != null ? Mathf.Clamp(inv.pockets.pocketCount, 1, 6) : 1;
+                var px = W * .5f + 1.45f;
+                for (var p = 0; p < pocketCount; p++)
+                {
+                    var z = (pocketCount - 1) * .7f - p * 1.4f;
+                    var pb = new BagModels.Builder();
+                    pb.Box(new Vector3(0f, .05f, 0f), new Vector3(1.05f, .1f, 1.2f), BagModels.Leather);
+                    pb.Box(new Vector3(0f, .3f, -.62f), new Vector3(1.05f, .6f, .06f), BagModels.LeatherDark);
+                    var pm = pb.Build("Pocket");
+                    _meshes.Add(pm);
+                    Add(_interior, "Pocket" + p, pm, _prop, new Vector3(px, 0f, z), Quaternion.identity, Vector3.one, _insideRenderers);
+                    var di = inv != null && inv.pockets != null && inv.pockets.pocketDeckBoxIndex != null &&
+                             p < inv.pockets.pocketDeckBoxIndex.Length ? inv.pockets.pocketDeckBoxIndex[p] : -1;
+                    if (inv == null || inv.deckBoxes == null || di < 0 || di >= inv.deckBoxes.Length || inv.deckBoxes[di] == null) continue;
+                    var deck = inv.deckBoxes[di];
+                    var dm = BagModels.DeckBox(BagModels.DeckColor(deck.iconId, di), out var ds);
+                    _meshes.Add(dm);
+                    var at = new Vector3(px, .1f, z + .05f);
+                    var dr = Add(_interior, "DeckBox" + p, dm, _prop, at, Quaternion.Euler(0f, -12f, 0f), Vector3.one, _insideRenderers);
+                    var cards = (deck.main != null ? deck.main.Length : 0) + (deck.extra != null ? deck.extra.Length : 0);
+                    var t = AddThing(dr, inv.DeckBoxDisplayName(di), "deck box · " + cards + " cards · pocket " + (p + 1), "deck",
+                        at + Vector3.up * (ds.y + .25f));
+                    t.DeckIndex = di;
+                }
 
-            // the endless Artifact Deck Box, on you (left): only when owned, as the ledger shows it
-            var abox = inv != null ? inv.artifactDeckBox : null;
-            if (abox != null && abox.owned)
-            {
-                var am = BagModels.ArtifactBox(out var asz);
-                _meshes.Add(am);
-                var aAt = new Vector3(-W * .5f - 1.45f, 0f, 0f);
-                var ar = Add(_interior, "ArtifactBox", am, _gold != null ? _gold : _prop, aAt, Quaternion.Euler(0f, 14f, 0f),
-                    Vector3.one, _insideRenderers);
-                var arts = abox.instances != null ? abox.instances.Length : 0;   // as InventoryService counts them
-                AddThing(ar, "Artifact Deck Box", "endless · " + arts + " artifact cards · on you", "artifact",
-                    aAt + Vector3.up * (asz.y + .3f));
+                // the endless Artifact Deck Box, on you (left): only when owned, as the ledger shows it
+                var abox = inv != null ? inv.artifactDeckBox : null;
+                if (abox != null && abox.owned)
+                {
+                    var am = BagModels.ArtifactBox(out var asz);
+                    _meshes.Add(am);
+                    var aAt = new Vector3(-W * .5f - 1.45f, 0f, 0f);
+                    var ar = Add(_interior, "ArtifactBox", am, _gold != null ? _gold : _prop, aAt, Quaternion.Euler(0f, 14f, 0f),
+                        Vector3.one, _insideRenderers);
+                    var arts = abox.instances != null ? abox.instances.Length : 0;   // as InventoryService counts them
+                    AddThing(ar, "Artifact Deck Box", "endless · " + arts + " artifact cards · on you", "artifact",
+                        aAt + Vector3.up * (asz.y + .3f));
+                }
             }
 
             // the view down into the case: everything (the case, the pockets, the box) in frame
@@ -418,6 +550,148 @@ namespace WRLDZ.UI.MenuV6
 
         static Vector3 Cell(int x, int y, int W, int H) => new(x + .5f - W * .5f, 0f, H * .5f - (y + .5f));
 
+        int _unsecured;
+
+        /// <summary>Q5: what each pocket holds, waiting inside it (the owner's choice, 2026-11-02): front-left the Artifact Deck
+        /// Box (when owned), front-right the wallet (Digizeni, Duel Coin, Set Energy as the map shows them), left side the
+        /// unsecured cards, right side nothing yet. Each rises out of its pocket's mouth when the flap lifts.</summary>
+        void BuildPocketContents()
+        {
+            if (_pockets.Count == 0) return;
+            var acc = AppSession.Ensure().Account;
+            var inv = acc != null ? acc.inventory : null;
+            var prog = acc != null ? acc.progress : null;
+            foreach (var p in _pockets)
+            {
+                var top = _pack.InverseTransformPoint(p.Hinge.position);
+                var side = p.Name == "pocket_sl" || p.Name == "pocket_sr";
+                var outward = p.Name == "pocket_sl" ? Vector3.left : p.Name == "pocket_sr" ? Vector3.right : Vector3.back;
+                p.ContentRest = top + Vector3.down * .16f - outward * .08f;
+                p.ContentUp = top + Vector3.up * (side ? .40f : .46f) + outward * .10f;
+                p.LabelAt = p.ContentUp + Vector3.up * .28f;
+                var holder = new GameObject("Holds_" + p.Name).transform;
+                holder.SetParent(_pack, false);
+                holder.localPosition = p.ContentRest;
+                holder.gameObject.SetActive(false);
+                p.Content = holder;
+                switch (p.Name)
+                {
+                    case "pocket_fl":
+                    {
+                        var abox = inv != null ? inv.artifactDeckBox : null;
+                        if (abox != null && abox.owned)
+                        {
+                            var am = BagModels.ArtifactBox(out var asz);
+                            _meshes.Add(am);
+                            var k = .40f / Mathf.Max(.01f, Mathf.Max(asz.x, asz.z));
+                            Add(holder, "ArtifactBox", am, _gold != null ? _gold : _prop, Vector3.zero, Quaternion.Euler(0f, 14f, 0f),
+                                Vector3.one * k, _packRenderers);
+                            var arts = abox.instances != null ? abox.instances.Length : 0;
+                            p.Title = "Artifact Deck Box";
+                            p.Line = "endless · " + arts + " artifact cards · always with you";
+                        }
+                        else
+                        {
+                            p.Title = "Front pocket";
+                            p.Line = "the Artifact Deck Box goes here once you have it";
+                        }
+
+                        break;
+                    }
+                    case "pocket_fr":
+                        p.Title = "Wallet";
+                        p.Line = "Đ " + (prog != null ? prog.digizeni : 0).ToString("N0") + "   ·   DC " +
+                                 (prog != null ? prog.duelCoin : 0).ToString("N0") + "   ·   SE " +
+                                 (prog != null ? prog.setEnergy : 0).ToString("N0");
+                        p.Chip = WalletChip(prog);
+                        break;
+                    case "pocket_sl":
+                    {
+                        var n = Mathf.Min(3, _unsecured);
+                        for (var c = 0; c < n; c++)
+                        {
+                            var m = BagModels.SoulCard(out var sz);
+                            _meshes.Add(m);
+                            var k = .30f / Mathf.Max(.01f, Mathf.Max(sz.x, sz.z));
+                            Add(holder, "SoulCard" + c, m, _prop, new Vector3((c - (n - 1) * .5f) * .06f, c * .02f, 0f),
+                                Quaternion.Euler(-70f, 0f, (c - (n - 1) * .5f) * 12f), Vector3.one * k, _packRenderers);
+                        }
+
+                        p.Title = _unsecured == 1 ? "1 unsecured card" : _unsecured + " unsecured cards";
+                        p.Line = _unsecured > 0 ? "soul cards on a timer · secure them before it runs out" : "nothing unsecured";
+                        break;
+                    }
+                    default:
+                        p.Title = "Side pocket";
+                        p.Line = "empty · tools go here later";
+                        break;
+                }
+
+                // its name over it while it is open, on the 3D view (placed from the camera each frame)
+                var l = new GameObject("PocketLabel_" + p.Name, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+                l.transform.SetParent(_view.transform, false);
+                l.text = p.Title;
+                l.rectTransform.anchorMin = l.rectTransform.anchorMax = new Vector2(.5f, .5f);
+                l.rectTransform.sizeDelta = LabelFit.Size;
+                l.alignment = TextAnchor.MiddleCenter;
+                l.horizontalOverflow = HorizontalWrapMode.Overflow;
+                l.verticalOverflow = VerticalWrapMode.Overflow;
+                l.raycastTarget = false;
+                AnimeType.Title(l, 26, 1.6f, tracking: 1.2f, upper: false);
+                l.gameObject.SetActive(false);
+                p.Label = l;
+            }
+        }
+
+        /// <summary>Q5: the wallet's strip (the map's own currency icons, as the map's top wallet shows them) on cosmos glass.</summary>
+        RectTransform WalletChip(PlayerProgress prog)
+        {
+            var go = new GameObject("WalletChip", typeof(RectTransform));
+            go.transform.SetParent(_view.transform, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f);
+            rt.sizeDelta = new Vector2(430f, 64f);
+            var plate = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            plate.transform.SetParent(rt, false);
+            UiTheme.Stretch(plate.GetComponent<RectTransform>());
+            var cp = plate.GetComponent<CosmosPlate>();
+            cp.Chamfer = 12f;
+            cp.raycastTarget = false;
+            var items = new (Sprite icon, long n)[]
+            {
+                (ImagineAssets.IconDigizeni(), prog != null ? prog.digizeni : 0),
+                (ImagineAssets.IconDuelCoin(), prog != null ? prog.duelCoin : 0),
+                (ImagineAssets.IconSetEnergy(), prog != null ? prog.setEnergy : 0),
+            };
+            for (var i = 0; i < items.Length; i++)
+            {
+                float x0 = .03f + i * .325f, x1 = x0 + .31f;
+                var ico = new GameObject("Icon" + i, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                ico.transform.SetParent(rt, false);
+                ico.sprite = items[i].icon;
+                ico.preserveAspect = true;
+                ico.raycastTarget = false;
+                ico.enabled = ico.sprite != null;
+                var ir = ico.rectTransform;
+                ir.anchorMin = new Vector2(x0, .18f);
+                ir.anchorMax = new Vector2(x0 + .09f, .82f);
+                ir.offsetMin = ir.offsetMax = Vector2.zero;
+                var t = new GameObject("Amount" + i, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+                t.transform.SetParent(rt, false);
+                t.text = items[i].n.ToString("N0");
+                t.alignment = TextAnchor.MiddleLeft;
+                t.raycastTarget = false;
+                AnimeType.Sub(t, 22);
+                var tr = t.rectTransform;
+                tr.anchorMin = new Vector2(x0 + .10f, 0f);
+                tr.anchorMax = new Vector2(x1, 1f);
+                tr.offsetMin = tr.offsetMax = Vector2.zero;
+            }
+
+            go.SetActive(false);
+            return rt;
+        }
+
         Thing AddThing(Renderer r, string title, string line, string kind, Vector3 labelAt)
         {
             var t = new Thing { R = r, B = new MaterialPropertyBlock(), Title = title, Line = line, Kind = kind, LabelAt = labelAt,
@@ -426,6 +700,9 @@ namespace WRLDZ.UI.MenuV6
             return t;
         }
 
+        /// <summary>Q5 (owner 2026-11-02: the old menus in the new style): the bag's words in the universe's anime lettering, its
+        /// buttons on cosmos glass (CLOSE, MANAGE, DECK BOXES gold: the deck boxes are worn, never packed), the detail plate in
+        /// glass with a gold rim. Shown at the rim and inside the case.</summary>
         void BuildUi()
         {
             _ui = new GameObject("BagUi", typeof(RectTransform));
@@ -434,86 +711,217 @@ namespace WRLDZ.UI.MenuV6
             var cg = _ui.AddComponent<CanvasGroup>();
             cg.alpha = 0f;
 
-            var head = GoTheme.Label(_ui.transform, "BagTitle", "BAG", 34, WrldzAnimePalette.GoldLit, TextAnchor.MiddleLeft);
-            GoTheme.Place(head.rectTransform, .04f, .9f, .5f, .97f);
-            var sub = GoTheme.Label(_ui.transform, "BagSub", "the case · " + Grid.x + " × " + Grid.y + " · tap a thing to read it",
-                16, WrldzAnimePalette.Calc, TextAnchor.MiddleLeft, bold: false);
-            GoTheme.Place(sub.rectTransform, .04f, .86f, .6f, .9f);
+            var head = UiText(_ui.transform, "BagTitle", "BAG", .04f, .89f, .5f, .975f);
+            AnimeType.Title(head, 58, 2.6f, tracking: 2f);
+            head.alignment = TextAnchor.MiddleLeft;
+            _sub = UiText(_ui.transform, "BagSub", "", .04f, .845f, .8f, .895f);
+            AnimeType.Sub(_sub, 22);
+            _sub.alignment = TextAnchor.MiddleLeft;
 
-            var close = ArcaneButton.Create(_ui.transform, "CLOSE", Close, EldritchTier.Tertiary, null, null, 20, false, false, quiet: true);
-            close.name = "BagClose";
-            GoTheme.Place(close.Rect, .84f, .9f, .97f, .97f);
-            var manage = ArcaneButton.Create(_ui.transform, "MANAGE", () =>
+            UiButton(_ui.transform, "BagClose", "CLOSE", Close, CosmosPlate.Style.Glass, .84f, .9f, .97f, .97f);
+            UiButton(_ui.transform, "BagManage", "MANAGE", () =>
             {
                 FreeUiKit.PlaySelect();
                 _manage?.Invoke();
-            }, EldritchTier.Secondary, "the ledger", null, 20, false, false, quiet: true);
-            manage.name = "BagManage";
-            GoTheme.Place(manage.Rect, .80f, .03f, .97f, .11f);
+            }, CosmosPlate.Style.Glass, .80f, .03f, .97f, .11f);
+            if (_pockets.Count > 0)
+                UiButton(_ui.transform, "BagDeckBoxes", "DECK BOXES", () =>
+                {
+                    FreeUiKit.PlaySelect();
+                    _openDecks?.Invoke();
+                }, CosmosPlate.Style.Gold, .03f, .03f, .22f, .11f);
 
-            var plate = GlassPlate.At(_ui.GetComponent<RectTransform>(), "BagDetail", new Rect(0f, 0f, 1f, 1f), new Rect(0f, 0f, 1f, 1f));
-            GoTheme.Place(plate.rectTransform, .25f, .03f, .75f, .13f);
-            _detail = GoTheme.Label(plate.transform, "DetailTitle", "", 22, WrldzAnimePalette.Gyp, TextAnchor.MiddleLeft);
-            GoTheme.Place(_detail.rectTransform, .04f, .5f, .7f, .95f);
-            _detailLine = GoTheme.Label(plate.transform, "DetailLine", "", 15, WrldzAnimePalette.Calc, TextAnchor.MiddleLeft, bold: false);
-            GoTheme.Place(_detailLine.rectTransform, .04f, .06f, .96f, .5f);
-            _detailGo = ArcaneButton.Create(plate.transform, "DECK BOXES", () =>
+            var plateGo = new GameObject("BagDetail", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            plateGo.transform.SetParent(_ui.transform, false);
+            var prt = (RectTransform)plateGo.transform;
+            GoTheme.Place(prt, .25f, .03f, .77f, .135f);
+            var plate = plateGo.GetComponent<CosmosPlate>();
+            plate.Chamfer = 14f;
+            plate.raycastTarget = false;
+            _detail = UiText(prt, "DetailTitle", "", .04f, .5f, .7f, .95f);
+            AnimeType.Title(_detail, 30, 1.8f, tracking: 1.2f, upper: false);
+            _detail.alignment = TextAnchor.MiddleLeft;
+            _detailLine = UiText(prt, "DetailLine", "", .04f, .06f, .96f, .5f);
+            AnimeType.Sub(_detailLine, 19);
+            _detailLine.alignment = TextAnchor.MiddleLeft;
+            _detailGo = UiButton(prt, "BagDeckBoxes", "DECK BOXES", () =>
             {
                 FreeUiKit.PlaySelect();
                 _openDecks?.Invoke();
-            }, EldritchTier.Primary, null, null, 18, false, false, quiet: true);
-            _detailGo.name = "BagDeckBoxes";   // the deck screen (its deck boxes; the active deck opens first)
-            GoTheme.Place(_detailGo.Rect, .72f, .52f, .97f, .94f);
+            }, CosmosPlate.Style.Gold, .72f, .52f, .97f, .94f);   // a q2 pack's deck box: the deck screen
             _detailGo.gameObject.SetActive(false);
-            plate.gameObject.SetActive(false);
+            plateGo.SetActive(false);
 
             foreach (var t in _things)
             {
                 // on the 3D view itself (it covers the screen), placed from the camera each frame
-                var l = GoTheme.Label(_view.transform, "Label_" + t.Kind, t.Title, 17, WrldzAnimePalette.Gyp);
+                var l = UiText(_view.transform, "Label_" + t.Kind, t.Title, 0f, 0f, 0f, 0f);
                 l.rectTransform.anchorMin = l.rectTransform.anchorMax = new Vector2(.5f, .5f);
                 l.rectTransform.sizeDelta = LabelFit.Size;
+                AnimeType.Sub(l, 20);
+                l.alignment = TextAnchor.MiddleCenter;
                 // Q2c: a line taller than its box is dropped by Truncate (the q2b capture: active, placed, alpha 1, not drawn)
                 l.verticalOverflow = VerticalWrapMode.Overflow;
                 l.raycastTarget = false;
-                var sh = l.gameObject.AddComponent<Shadow>();
-                sh.effectColor = new Color(0f, 0f, 0f, .85f);
-                sh.effectDistance = new Vector2(1.5f, -1.5f);
                 t.Label = l;
             }
         }
 
+        static Text UiText(Transform parent, string name, string text, float x0, float y0, float x1, float y1)
+        {
+            var t = new GameObject(name, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+            t.transform.SetParent(parent, false);
+            t.text = text;
+            t.raycastTarget = false;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            GoTheme.Place(t.rectTransform, x0, y0, x1, y1);
+            return t;
+        }
+
+        static Button UiButton(Transform parent, string name, string title, Action onClick, CosmosPlate.Style look,
+            float x0, float y0, float x1, float y1)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var hit = go.GetComponent<Image>();
+            hit.sprite = UiFoundation.WhiteSprite();
+            hit.color = new Color(1f, 1f, 1f, 0f);
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = hit;
+            btn.transition = Selectable.Transition.None;
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            var rt = (RectTransform)go.transform;
+            GoTheme.Place(rt, x0, y0, x1, y1);
+            var pg = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            pg.transform.SetParent(rt, false);
+            UiTheme.Stretch(pg.GetComponent<RectTransform>());
+            var plate = pg.GetComponent<CosmosPlate>();
+            plate.Look = look;
+            plate.Chamfer = 12f;
+            plate.raycastTarget = false;
+            go.AddComponent<CosmosPlateHover>().Plate = plate;
+            var t = UiText(rt, "Title", title, 0f, 0f, 1f, 1f);
+            if (look == CosmosPlate.Style.Gold)
+                AnimeType.Title(t, 24, 1.4f, CosmosPaint.InkBands, tracking: 1.2f, keyline: AnimeType.Cream);
+            else AnimeType.Title(t, 24, 1.6f, tracking: 1.2f);
+            t.alignment = TextAnchor.MiddleCenter;
+            return btn;
+        }
+
         // ------------------------------------------------------------------ the timeline
 
-        float Now => ClockOverride ?? (Time.unscaledTime - (Closing ? _c0 : _t0));
+        /// <summary>The master time: the opening (0..RimAt, where it waits), the dive (RimAt..InsideSettled) once the case is
+        /// tapped, and on CLOSE the same timeline played back from where it got to.</summary>
+        float Now
+        {
+            get
+            {
+                if (ClockOverride.HasValue) return ClockOverride.Value;
+                if (Closing) return _closeFrom * (1f - S((Time.unscaledTime - _c0) / _closeDur));
+                if (_dive0 < 0f) return Mathf.Min(Time.unscaledTime - _t0, RimAt);
+                return Mathf.Min(RimAt + (Time.unscaledTime - _dive0), InsideSettled);
+            }
+        }
 
-        /// <summary>CLOSE: the case goes dark, the camera backs out of the mouth, the flap shuts, the pack sinks.</summary>
+        /// <summary>At the rim (the opening done, no dive): the pockets and the case take taps.</summary>
+        public bool AtRim => !Closing && _dive0 < 0f && Now >= RimAt - .02f;
+
+        /// <summary>CLOSE: the pockets shut, the camera backs out of the case and off the rim, the top swings shut, the straps
+        /// re-buckle (a clink each), the pack sinks — the same timeline played back from where it got to.</summary>
         public void Close()
         {
             if (Closing) return;
             FreeUiKit.PlayClick();
-            var reached = Mathf.Clamp(Now, 0f, InsideSettled);   // how far the opening got (read before Closing flips the clock)
+            _closeFrom = Mathf.Clamp(Now, 0f, InsideSettled);   // how far the opening got (read before Closing flips the clock)
             Closing = true;
-            // the played-back timeline starts where the opening stopped (a back press mid-rise does not jump inside)
-            float lo = 0f, hi = CloseEnd;
-            for (var i = 0; i < 24; i++)
-            {
-                var mid = (lo + hi) * .5f;
-                if (CloseOpen(mid) > reached) lo = mid;
-                else hi = mid;
-            }
-
-            _c0 = Time.unscaledTime - lo;
+            _closeDur = Mathf.Lerp(.5f, 1.9f, _closeFrom / InsideSettled);
+            _c0 = Time.unscaledTime;
+            foreach (var p in _pockets)
+                if (p.Open) TogglePocket(p, false);
             Select(null);
         }
 
-        /// <summary>A closing time mapped onto the opening timeline, played back (monotonic: InsideSettled to 0).</summary>
-        static float CloseOpen(float t)
+        /// <summary>The case was tapped at the rim: the camera dives in.</summary>
+        void Dive()
         {
-            if (t < CloseOut) return Mathf.Lerp(InsideSettled, Inside, S(t / CloseOut));
-            if (t < CloseFlap) return Mathf.Lerp(Inside, DiveStart, S((t - CloseOut) / (CloseFlap - CloseOut)));
-            if (t < CloseSink) return Mathf.Lerp(DiveStart, RiseEnd, S((t - CloseFlap) / (CloseSink - CloseFlap)));
-            return Mathf.Lerp(RiseEnd, 0f, S((t - CloseSink) / (CloseEnd - CloseSink)));
+            if (_dive0 >= 0f || Closing) return;
+            FreeUiKit.PlayConfirm();
+            _dive0 = Time.unscaledTime;
+            foreach (var p in _pockets)
+                if (p.Open) TogglePocket(p, false);
+            SelectPocket(null);
+            Select(null);
+        }
+
+        /// <summary>The beats' sounds as the master time crosses them, either way (closing re-buckles with a clink each).</summary>
+        void PlayBeats(float m)
+        {
+            if (_lastM < 0f || ClockOverride.HasValue)
+            {
+                _lastM = m;
+                return;
+            }
+
+            bool Crossed(float at) => (_lastM < at && m >= at) || (_lastM > at && m <= at);
+            if (Crossed(StrapR0 + .05f) || Crossed(StrapL0 + .05f)) FreeUiKit.PlayClick();
+            if (Crossed(FlapStart + .08f)) FreeUiKit.PlaySelect();
+            _lastM = m;
+        }
+
+        /// <summary>Open or shut a pocket (its flap lifts on its hinge, what it holds rises out of it).</summary>
+        void TogglePocket(Pocket p, bool open)
+        {
+            if (p == null || p.Open == open) return;
+            p.FromEase = p.Open ? OutBack(p.Shown) : S(p.Shown);   // where the flap is now: the new motion starts there
+            p.From = p.Shown;
+            p.Open = open;
+            p.T0 = Time.unscaledTime;
+        }
+
+        /// <summary>Tests / captures: open (or shut) a pocket by name ("pocket_fl" …); false when the pack has no such pocket.</summary>
+        public bool SetPocket(string name, bool open)
+        {
+            foreach (var p in _pockets)
+                if (p.Name == name)
+                {
+                    TogglePocket(p, open);
+                    ShowPocket(p);
+                    return true;
+                }
+
+            return false;
+        }
+
+        /// <summary>Tests / captures: the case tapped at the rim (the dive starts as a tap starts it).</summary>
+        public void DiveNow() => Dive();
+
+        /// <summary>After a pocket opens or shuts: the plate shows it (opened), or the next open pocket (the shown one shut).</summary>
+        void ShowPocket(Pocket p)
+        {
+            if (p.Open) SelectPocket(p);
+            else if (_selPocket == p) SelectPocket(_pockets.Find(q => q.Open));
+        }
+
+        public int PocketCount => _pockets.Count;
+
+        void PosePockets(float m)
+        {
+            foreach (var p in _pockets)
+            {
+                var u = (Time.unscaledTime - p.T0) / PocketDur;
+                p.Shown = Mathf.Clamp01(p.Open ? p.From + u : p.From - u);
+                var span = p.Open ? 1f - p.From : p.From;
+                var k = span <= 1e-4f ? 1f : Mathf.Clamp01(Mathf.Abs(p.Shown - p.From) / span);
+                var ease = p.Open ? Mathf.LerpUnclamped(p.FromEase, 1f, OutBack(k)) : Mathf.Lerp(p.FromEase, 0f, S(k));
+                Pose(p.Hinge, p.Deg * ease);
+                var rise = S((p.Shown - .35f) / .65f);
+                if (p.Content != null)
+                {
+                    p.Content.gameObject.SetActive(rise > .001f);
+                    p.Content.localPosition = Vector3.Lerp(p.ContentRest, p.ContentUp, rise);
+                }
+            }
         }
 
         static float S(float x) => Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(x));
@@ -543,10 +951,16 @@ namespace WRLDZ.UI.MenuV6
                          CosmosShaders.PassesReady(_viewMat, 1);
                 _view.enabled = _ready;
                 if (!_ready && !Closing) _t0 = Time.unscaledTime;
+                // Q5: Battery Saver opens straight at the rim (a 0.2 s fade, as the menu's entrance does in saver)
+                if (_ready && !Closing && WrldzTheme.BatterySaver)
+                {
+                    _t0 = Time.unscaledTime - (RimAt - .2f);
+                    _lastM = -1f;   // no beat sounds for the beats it jumped over
+                }
             }
             var t = Now;
             Apply(t);
-            if (Closing && t >= CloseEnd && ClockOverride == null)
+            if (Closing && ClockOverride == null && Time.unscaledTime - _c0 >= _closeDur)
             {
                 var cb = _closed;
                 _closed = null;
@@ -558,15 +972,12 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>The whole pose at time <paramref name="t"/> (opening: since open; closing: since CLOSE).</summary>
         void Apply(float t)
         {
-            // map a closing time onto the opening timeline, played back
+            // t is the master time (Now): the opening runs to the rim and waits there; a tap on the case runs the dive on to
+            // Inside; CLOSE plays it all back from wherever it got to
             float open = t;
             var dimA = .62f;
-            if (Closing)
-            {
-                open = CloseOpen(t);
-                if (t >= CloseSink) dimA *= 1f - S((t - CloseSink) / (CloseEnd - CloseSink));
-            }
-            else dimA *= S(t / .35f);
+            dimA *= S(t / .35f);   // closing, the master time runs back down: the dim goes as the pack sinks
+            PlayBeats(open);
 
             var inside = open >= Inside;
             dimA = Mathf.Lerp(dimA, .94f, S((open - (Inside - .35f)) / .35f));   // diving in, the world goes away (and comes back on the way out)
@@ -576,25 +987,44 @@ namespace WRLDZ.UI.MenuV6
 
             if (!inside)
             {
+                // the rise, then a settle to three-quarters front
                 var rise = OutBack(open / RiseEnd);
                 _pack.localPosition = new Vector3(0f, Mathf.Lerp(-2.4f, 0f, rise), 0f);
-                _pack.localRotation = Quaternion.Euler(0f, Mathf.Lerp(34f, 14f, S(open / RiseEnd)) - 14f * S((open - RiseEnd) / .8f), 0f);
+                _pack.localRotation = Quaternion.Euler(0f, Mathf.Lerp(34f, 14f, S(open / RiseEnd)) - 8f * S((open - RiseEnd) / (SettleEnd - RiseEnd)), 0f);
                 _pack.localScale = Vector3.one * Mathf.Lerp(.8f, 1f, S(open / RiseEnd));
-                var flap = OutBack((open - RiseEnd) / (FlapEnd - RiseEnd));
-                if (_lidPivot != null) _lidPivot.localRotation = Quaternion.Euler(125f * Mathf.Clamp(flap, 0f, 1.1f), 0f, 0f);
+                // the unbuckle: each strap end flicks out of its buckle (overshoot, settle), the right first
+                Pose(_strapR, _strapRDeg * OutBack((open - StrapR0) / StrapDur));
+                Pose(_strapL, _strapLDeg * OutBack((open - StrapL0) / StrapDur));
+                // the rolled top swings back on its fold (the strap ends ride on it)
+                var flap = OutBack((open - FlapStart) / (FlapEnd - FlapStart));
+                if (_lidPivot != null)
+                {
+                    if (_axes.ContainsKey(_lidPivot)) Pose(_lidPivot, _lidDeg * Mathf.Clamp(flap, 0f, 1.08f));
+                    else _lidPivot.localRotation = Quaternion.Euler(125f * Mathf.Clamp(flap, 0f, 1.1f), 0f, 0f);   // a q2 pack
+                }
 
+                PosePockets(open);
+                ShowCovers();
+
+                // the camera: the front view, then the rim (above the open mouth, the front pockets in frame), then the dive
                 var look0 = new Vector3(0f, .1f, 0f);
-                var cam0 = new Vector3(0f, .5f, -6.6f);
-                var mouth = _pack.localPosition + _pack.localRotation * Vector3.Scale(MouthLocal, _pack.localScale);
+                // a narrow (portrait) screen: the cameras back off along their own lines until the pack's width with its side
+                // pockets and their labels (half-width ~1.05) fits across (landscape: unchanged)
+                var tanH = Mathf.Tan(15f * Mathf.Deg2Rad) * Mathf.Max(.1f, _cam.aspect);
+                var cam0 = look0 + new Vector3(0f, .4f, -6.6f) * Mathf.Max(1f, 1.0f / (6.6f * tanH));
+                var mouth = _pack.localPosition + _pack.localRotation * Vector3.Scale(_mouthLocal, _pack.localScale);
                 var nrm = _pack.localRotation * MouthNormal;
-                var cam1 = mouth + nrm * 3.4f;
-                var turn = Ease((open - TurnStart) / (DiveStart + .1f - TurnStart));
+                var rimLook = mouth + _pack.localRotation * new Vector3(0f, -.55f, -.35f);
+                var rimCam = mouth + _pack.localRotation * (new Vector3(0f, 2.9f, -3.9f) * Mathf.Max(1f, 1.05f / (4.86f * tanH)));
+                var turn = Ease((open - TurnStart) / (RimAt - TurnStart));
                 var dive = Mathf.Pow(Mathf.Clamp01((open - DiveStart) / (Inside - DiveStart)), 1.8f);
-                var cam = Vector3.Lerp(Vector3.Lerp(cam0, cam1, turn), mouth - nrm * .25f, dive);
-                var look = Vector3.Lerp(look0, mouth, turn);
+                var camR = Vector3.Lerp(cam0, rimCam, turn);
+                var lookR = Vector3.Lerp(look0, rimLook, turn);
+                var cam = Vector3.Lerp(camR, mouth - nrm * .25f, dive);
+                var look = Vector3.Lerp(lookR, mouth, dive);
                 _cam.transform.localPosition = cam;
                 _cam.transform.localRotation = Quaternion.LookRotation((look - cam).sqrMagnitude > 1e-6f ? look - cam : -nrm, Vector3.up);
-                _cam.fieldOfView = Mathf.Lerp(30f, 18f, dive);
+                _cam.fieldOfView = Mathf.Lerp(30f, 20f, dive);
                 var fade = S((open - (Inside - .32f)) / .3f);
                 foreach (var r in _packRenderers) Fade(r, fade);
             }
@@ -609,11 +1039,45 @@ namespace WRLDZ.UI.MenuV6
                 foreach (var r in _insideRenderers) Fade(r, fade);
             }
 
-            var showUi = inside && !Closing ? S((open - Inside - .3f) / .4f) : 0f;
+            // the words and buttons: at the rim (the pockets and the case wait for a tap) and inside the case
+            var rimShow = !inside && _dive0 < 0f && open >= RimAt - .3f ? S((open - RimAt + .3f) / .3f) : 0f;
+            var showUi = Closing ? 0f : Mathf.Max(inside ? S((open - Inside - .3f) / .4f) : 0f, rimShow);
+            if (_sub != null)
+                _sub.text = inside ? "the case · " + Grid.x + " × " + Grid.y + " · tap a thing to read it"
+                    : _pockets.Count > 0 ? "tap the open top to look in the case · tap a pocket to open it"
+                    : "tap the open top to look in the case";
             if (_ui != null && _ui.TryGetComponent<CanvasGroup>(out var cg))
             {
                 cg.alpha = showUi;
                 cg.blocksRaycasts = showUi > .5f;
+            }
+
+            // Q5: the pockets at the rim: a flap under the pointer lights; an open pocket's name (or the wallet's strip) floats
+            // over what rose out of it
+            var rimUi = !inside && !Closing && _dive0 < 0f && open >= RimAt - .3f;
+            foreach (var p in _pockets)
+            {
+                if (p.Flap != null)
+                {
+                    var b = new MaterialPropertyBlock();
+                    p.Flap.GetPropertyBlock(b);
+                    b.SetFloat(HoverId, rimUi && (p == _hoverPocket || p == _selPocket) ? .6f : 0f);
+                    p.Flap.SetPropertyBlock(b);
+                }
+
+                var a = rimUi ? S((p.Shown - .55f) / .45f) : 0f;
+                var at = p.LabelAt;
+                if (p.Label != null)
+                {
+                    p.Label.gameObject.SetActive(a > .01f);
+                    if (a > .01f) Place(p.Label.rectTransform, at, a, p.Label);
+                }
+
+                if (p.Chip != null)
+                {
+                    p.Chip.gameObject.SetActive(a > .01f);
+                    if (a > .01f) Place(p.Chip, at + Vector3.down * .16f, a, null);
+                }
             }
 
             foreach (var th in _things)
@@ -637,6 +1101,23 @@ namespace WRLDZ.UI.MenuV6
                 th.Label.rectTransform.anchoredPosition = new Vector2((vp.x - .5f) * rect.width, (vp.y - .5f) * rect.height);
                 var lc = th == _selected ? WrldzAnimePalette.GoldLit : WrldzAnimePalette.Gyp;
                 th.Label.color = new Color(lc.r, lc.g, lc.b, showUi);
+            }
+        }
+
+        /// <summary>A UI element over a point of the pack (its frame), from the camera; <paramref name="a"/> its alpha.</summary>
+        void Place(RectTransform rt, Vector3 packLocal, float a, Text t)
+        {
+            var vp = _cam.WorldToViewportPoint(_pack.TransformPoint(packLocal));
+            if (vp.z <= 0f) a = 0f;   // behind the camera
+            var rect = _view.rectTransform.rect;
+            var half = Mathf.Max(0f, rect.width * .5f - rt.rect.width * .5f - 8f);
+            rt.anchoredPosition = new Vector2(Mathf.Clamp((vp.x - .5f) * rect.width, -half, half), (vp.y - .5f) * rect.height);
+            if (t != null) t.color = new Color(1f, 1f, 1f, a);
+            else
+            {
+                var cg = rt.GetComponent<CanvasGroup>();
+                if (cg == null) cg = rt.gameObject.AddComponent<CanvasGroup>();
+                cg.alpha = a;
             }
         }
 
@@ -680,14 +1161,103 @@ namespace WRLDZ.UI.MenuV6
         public void OnPointerClick(PointerEventData e)
         {
             if (Closing) return;
+            // a tap during the opening skips to the rim
+            if (_dive0 < 0f && !ClockOverride.HasValue && Now < RimAt - .02f)
+            {
+                _t0 = Time.unscaledTime - RimAt;
+                _lastM = -1f;   // the skipped beats make no sound
+                return;
+            }
+
+            if (_dive0 < 0f)
+            {
+                var (pocket, mouth) = PickRim(e);
+                if (pocket != null)
+                {
+                    FreeUiKit.PlaySelect();
+                    TogglePocket(pocket, !pocket.Open);
+                    ShowPocket(pocket);
+                }
+                else if (mouth) Dive();
+                return;
+            }
+
             var t = Pick(e);
             if (t != null) FreeUiKit.PlaySelect();
             Select(t);
         }
 
-        public void OnPointerMove(PointerEventData e) => _hover = Closing ? null : Pick(e);
+        /// <summary>Q5: at the rim, which pocket's flap (or the open mouth: the case) is under the pointer.</summary>
+        (Pocket, bool) PickRim(PointerEventData e)
+        {
+            if (_cam == null || _pack == null || !_pack.gameObject.activeSelf) return (null, false);
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_view.rectTransform, e.position, e.pressEventCamera, out var lp))
+                return (null, false);
+            var r = _view.rectTransform.rect;
+            var ray = _cam.ViewportPointToRay(new Vector3((lp.x - r.xMin) / r.width, (lp.y - r.yMin) / r.height, 0f));
+            Pocket best = null;
+            var bestD = float.MaxValue;
+            foreach (var p in _pockets)
+            {
+                if (p.Flap == null) continue;
+                var b = p.Flap.bounds;
+                b.Expand(.06f);
+                if (b.IntersectRay(ray, out var d) && d < bestD)
+                {
+                    bestD = d;
+                    best = p;
+                }
+            }
 
-        public void OnPointerExit(PointerEventData e) => _hover = null;
+            // the mouth: a box over the opening, in the pack's frame
+            var mouthW = _pack.TransformPoint(_mouthLocal);
+            var mb = new Bounds(mouthW, Vector3.Scale(new Vector3(1.15f, .35f, .95f), _pack.lossyScale));
+            var mouth = mb.IntersectRay(ray, out var md) && md < bestD;
+            return mouth ? (null, true) : (best, false);
+        }
+
+        public void OnPointerMove(PointerEventData e)
+        {
+            if (Closing)
+            {
+                _hover = null;
+                _hoverPocket = null;
+                return;
+            }
+
+            if (_dive0 < 0f)
+            {
+                var (pocket, mouth) = AtRim ? PickRim(e) : (null, false);
+                _hoverPocket = pocket;
+                _hoverMouth = mouth;
+                return;
+            }
+
+            _hover = Pick(e);
+        }
+
+        Pocket _hoverPocket, _selPocket;
+        bool _hoverMouth;
+
+        /// <summary>A pocket's detail on the plate (what it holds), or nothing.</summary>
+        void SelectPocket(Pocket p)
+        {
+            _selPocket = p;
+            if (_detail == null) return;
+            var plate = _detail.transform.parent.gameObject;
+            plate.SetActive(p != null);
+            if (p == null) return;
+            _detail.text = p.Title;
+            _detailLine.text = p.Line;
+            if (_detailGo != null) _detailGo.gameObject.SetActive(false);
+        }
+
+        public void OnPointerExit(PointerEventData e)
+        {
+            _hover = null;
+            _hoverPocket = null;
+            _hoverMouth = false;
+        }
 
         void Select(Thing t)
         {

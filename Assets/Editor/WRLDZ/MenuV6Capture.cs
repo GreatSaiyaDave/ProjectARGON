@@ -58,6 +58,7 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
+            phase.StartsWith("q5c") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
             phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
@@ -1580,7 +1581,7 @@ namespace WRLDZ.EditorTools
                 bag.Close();
                 for (var i = 0; i <= 54; i++)
                 {
-                    bag.ClockOverride = i / 30f;
+                    bag.ClockOverride = Mathf.Max(0f, 3f * (1f - i / 54f));   // Q5: the master time runs back down after CLOSE
                     yield return null;
                     yield return new WaitForEndOfFrame();
                     if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
@@ -1811,6 +1812,106 @@ namespace WRLDZ.EditorTools
                             _notes.Add("q5b " + lay + " " + id + ": cosmos plates/caps " + painted);
                             Shot("q5b_" + lay + "_" + id.ToString().ToLowerInvariant(), 1);
                         }
+                    }
+
+                // Q5c (owner 2026-11-02, "increase the intricacies of the backpack opening ... to fit the model's design and
+                // pockets"): the pack split along its seams. The opening frame-stepped to the rim (q5c_bag_land/*.jpg), each
+                // pocket opened at the rim, all four, the dive into the case, and CLOSE played back to the end.
+                if (string.CompareOrdinal(_phase, "q5c") >= 0)
+                    foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+                    {
+                        var I5 = CultureInfo.InvariantCulture;
+                        yield return SetSize(w, h);
+                        var menu = Rebuild();
+                        yield return Wait(1.6f);
+                        var bagBtn = Find(menu.MenuCanvas, "Dest_BAG");
+                        if (bagBtn == null)
+                        {
+                            _notes.Add("q5c " + lay + ": no Dest_BAG");
+                            continue;
+                        }
+
+                        Click(bagBtn.gameObject);
+                        yield return null;
+                        var bag = menu.Bag;
+                        if (bag == null)
+                        {
+                            _notes.Add("q5c " + lay + ": BAG did not open the 3D bag");
+                            continue;
+                        }
+
+                        var c0 = Time.realtimeSinceStartup;
+                        while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - c0 < 30f) yield return null;
+                        _notes.Add("q5c " + lay + ": owner pack " + bag.OwnerPack + ", pockets " + bag.PocketCount + ", things " +
+                                   bag.ThingCount);
+                        var dir = Path.Combine(_out, "q5c_bag_" + lay);
+                        var seq = lay == "land";
+                        if (seq) Directory.CreateDirectory(dir);
+                        var n = 0;
+                        for (var i = 0; i <= 69; i++)
+                        {
+                            var u = i / 30f;
+                            bag.ClockOverride = u;
+                            yield return null;
+                            yield return new WaitForEndOfFrame();
+                            if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                            foreach (var k in new[] { .3f, .8f, 1.2f, 1.5f, 1.8f, 2.3f })
+                                if (Mathf.Abs(u - k) < .017f)
+                                    Shot("q5c_" + lay + "_open_t" + k.ToString("0.0", I5), 1);
+                        }
+
+                        bag.ClockOverride = BagStage.RimAt;
+                        yield return Wait(.3f);
+                        _notes.Add("q5c " + lay + ": at the rim " + bag.AtRim);
+                        var pocketNames = new[] { "pocket_fl", "pocket_fr", "pocket_sl", "pocket_sr" };
+                        foreach (var pocket in pocketNames)
+                        {
+                            if (!bag.SetPocket(pocket, true))
+                            {
+                                _notes.Add("q5c " + lay + ": no " + pocket);
+                                continue;
+                            }
+
+                            yield return Wait(.9f);
+                            yield return new WaitForEndOfFrame();   // ScreenCapture mid-frame grabs the Editor window
+                            Shot("q5c_" + lay + "_" + pocket, 1);
+                            bag.SetPocket(pocket, false);
+                            yield return Wait(.6f);
+                        }
+
+                        foreach (var pocket in pocketNames) bag.SetPocket(pocket, true);
+                        yield return Wait(.9f);
+                        yield return new WaitForEndOfFrame();   // ScreenCapture mid-frame grabs the Editor window
+                        Shot("q5c_" + lay + "_pockets_all", 1);
+                        foreach (var pocket in pocketNames) bag.SetPocket(pocket, false);
+                        yield return Wait(.6f);
+
+                        bag.DiveNow();   // as a tap on the open top starts it (the rim UI goes)
+                        for (var i = 0; i <= 45; i++)
+                        {
+                            bag.ClockOverride = Mathf.Min(BagStage.RimAt + i / 30f, BagStage.InsideSettled);
+                            yield return null;
+                            yield return new WaitForEndOfFrame();
+                            if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                            if (i == 18) Shot("q5c_" + lay + "_dive", 1);
+                        }
+
+                        yield return new WaitForEndOfFrame();   // ScreenCapture mid-frame grabs the Editor window
+                        Shot("q5c_" + lay + "_inside", 1);
+                        _notes.Add("q5c " + lay + " labels: " + bag.LabelReport());
+                        bag.Close();
+                        for (var i = 0; i <= 57; i++)
+                        {
+                            bag.ClockOverride = Mathf.Max(0f, BagStage.InsideSettled * (1f - i / 57f));
+                            yield return null;
+                            yield return new WaitForEndOfFrame();
+                            if (seq) Frame(Path.Combine(dir, (n++).ToString("000") + ".jpg"));
+                            if (i == 30) Shot("q5c_" + lay + "_close_mid", 1);
+                        }
+
+                        bag.ClockOverride = null;
+                        yield return Wait(2.2f);
+                        _notes.Add("q5c " + lay + ": after CLOSE the bag is " + (menu.Bag == null ? "gone" : "still open"));
                     }
 
                 Rebuild();

@@ -90,13 +90,14 @@ Shader "WRLDZ/MenuPropLit"
             Cull Front
             ZWrite On
             ZTest LEqual
+            Offset 1, 1   // Q5c: where the ink's hull lies exactly on a surface (an open flap's underside seen from inside), the surface wins
         CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
 
-            struct appdata { float4 vertex : POSITION; float3 smoothN : TEXCOORD1; };
+            struct appdata { float4 vertex : POSITION; float3 smoothN : TEXCOORD1; float4 color : COLOR; };
             struct v2f { float4 pos : SV_POSITION; };
 
             float _OutlinePx, _Fade;
@@ -112,6 +113,10 @@ Shader "WRLDZ/MenuPropLit"
                 nc = l > 1e-6 ? nc / l : float2(0, 0);
                 cp.xy += nc * _OutlinePx * 2.0 / _ScreenParams.xy * cp.w;
                 o.pos = cp;
+                // Q5c: no ink on the lining (vertex alpha 0: the flaps' and the lid's undersides, the cavities). An underside
+                // is its surface's own triangles reversed, so from outside it is a back face: this pass would draw it, nudged
+                // out, as a dark shell over the canvas. Its vertices go behind the near plane (every API clips z < 0 here).
+                if (v.color.a < 0.5) o.pos = float4(0.0, 0.0, -2.0, 1.0);
                 return o;
             }
 

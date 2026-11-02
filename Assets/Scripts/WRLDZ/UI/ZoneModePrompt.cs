@@ -165,7 +165,7 @@ namespace WRLDZ.UI
             var zoneY1 = enterY0 - 0.02f;
             var zoneY0 = zoneY1 - 0.12f;
             var zoneLifetime = parent;
-            var zoneMode = ArcaneButton.Create(host, "ZONE MODE", () =>
+            void OnZoneMode()
             {
                 if (locked)
                 {
@@ -175,9 +175,22 @@ namespace WRLDZ.UI
 
                 FreeUiKit.PlayConfirm();
                 EnterZoneMode(zoneLifetime, zoneId, zoneTitle, kind, onClose, startingLp);
-            }, EldritchTier.Eldritch, titleSize: 18, centerTitle: true);
-            if (zoneMode != null && zoneMode.Rect != null)
-                FloatingPanel.Grid.Full(zoneMode.Rect, zoneY0, zoneY1);
+            }
+
+            // Q5 (owner 2026-11-02: the old menus in the new style): on cosmos glass a cosmos capsule, not the violet slate
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(host))
+            {
+                var zm = HubChrome.Capsule(host, "ZONE MODE", OnZoneMode, MenuCommandButton.Kind.Primary,
+                    centerTitle: true, titleSize: 18);
+                FloatingPanel.Grid.Full(zm.GetComponent<RectTransform>(), zoneY0, zoneY1);
+            }
+            else
+            {
+                var zoneMode = ArcaneButton.Create(host, "ZONE MODE", OnZoneMode, EldritchTier.Eldritch, titleSize: 18,
+                    centerTitle: true);
+                if (zoneMode != null && zoneMode.Rect != null)
+                    FloatingPanel.Grid.Full(zoneMode.Rect, zoneY0, zoneY1);
+            }
 
             if (kind == MapZoneKind.Tear)
             {

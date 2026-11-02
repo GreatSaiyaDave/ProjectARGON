@@ -868,8 +868,8 @@ namespace WRLDZ.UI.MenuV6
             var c = s.MakeContent();
             var q = RJ.D(s.J, "quit");
             var texts = RJ.L(RJ.D(s.J, "texts"), "quit");
-            s.Label(c, "Title", SheetData.Spec(texts, "h"), Title, s.StageRect);
-            s.Label(c, "Body", SheetData.Spec(texts, "txt"), Body, s.StageRect);
+            var title = s.Label(c, "Title", SheetData.Spec(texts, "h"), Title, s.StageRect);
+            var body = s.Label(c, "Body", SheetData.Spec(texts, "txt"), Body, s.StageRect);
             var parts = RJ.D(q, "parts");
             var stay = RJ.D(parts, "stay");
             var fold = RJ.D(parts, "fold");
@@ -879,10 +879,59 @@ namespace WRLDZ.UI.MenuV6
             var bfold = s.PlateButton(c, "Fold", fold, RJ.D(parts, "fold_hover"), RJ.R(fold, "rect"), s.StageRect, null, null, s.OnFold);
             var tfold = SheetDraw.Label(bfold.transform, "Title", SheetData.Spec(texts, "t"), "FOLD", RJ.R(fold, "rect"));
             if (tfold != null) tfold.alignment = TextAnchor.MiddleCenter;
+            // Q5 (owner 2026-11-02: the old menus in the new style): over the universe the door already wears its cosmos dress;
+            // its words take the anime lettering and STAY / FOLD the cosmos plates (gold, carnelian)
+            if (s.Universe())
+            {
+                if (title != null)
+                {
+                    AnimeType.Title(title, s.Lay == MenuLayoutKind.Portrait ? 46 : 38, 2.2f, tracking: 1.6f, upper: false);
+                    title.alignment = TextAnchor.MiddleCenter;
+                }
+
+                if (body != null)
+                {
+                    AnimeType.Sub(body, s.Lay == MenuLayoutKind.Portrait ? 26 : 20);
+                    body.alignment = TextAnchor.UpperCenter;
+                }
+
+                CosmosButton(bstay, tstay, CosmosPlate.Style.Gold);
+                CosmosButton(bfold, tfold, CosmosPlate.Style.Danger);
+            }
             s.BuildLock(RJ.V(RJ.D(q, "geo"), "crest"), RJ.N(RJ.D(q, "geo"), "cs", .5));
             if (!Application.isPlaying) s.ShowAt(10);
             else s.Step();
             return s;
+        }
+
+        /// <summary>Q5: a stone plate button as a cosmos plate (its own sprite cleared, kept as the hit area; no sprite hover).</summary>
+        static void CosmosButton(Button b, Text t, CosmosPlate.Style look)
+        {
+            if (b == null) return;
+            var hov = b.GetComponent<PlateHover>();
+            if (hov != null) Destroy(hov);
+            var img = b.GetComponent<Image>();
+            if (img != null)
+            {
+                img.sprite = UiFoundation.WhiteSprite();
+                img.type = Image.Type.Simple;
+                img.color = new Color(1f, 1f, 1f, 0f);
+            }
+
+            var go = new GameObject("CosmosPlate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            go.transform.SetParent(b.transform, false);
+            go.transform.SetAsFirstSibling();
+            UiTheme.Stretch(go.GetComponent<RectTransform>());
+            var p = go.GetComponent<CosmosPlate>();
+            p.Look = look;
+            p.Chamfer = 10f;
+            p.raycastTarget = false;
+            b.gameObject.AddComponent<CosmosPlateHover>().Plate = p;
+            if (t == null) return;
+            if (look == CosmosPlate.Style.Gold)
+                AnimeType.Title(t, 26, 1.4f, CosmosPaint.InkBands, tracking: 1.4f, keyline: AnimeType.Cream);
+            else AnimeType.Title(t, 26, 1.8f, CosmosPaint.CarnelianBands, tracking: 1.4f);
+            t.alignment = TextAnchor.MiddleCenter;
         }
 
         void OnStay()
