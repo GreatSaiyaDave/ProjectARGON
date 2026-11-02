@@ -1637,6 +1637,70 @@ namespace WRLDZ.EditorTools
                     }
                 }
 
+                // Q4c: VIEW enters Zone Mode with the player's own cards; seat a few and look at the stage
+                if (_phase.StartsWith("q4c") || string.CompareOrdinal(_phase, "q4c") > 0)
+                    foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+                    {
+                        yield return SetSize(w, h);
+                        var menu = Rebuild();
+                        yield return Wait(1.6f);
+                        var b = Find(menu.MenuCanvas, "Tert_VIEW");
+                        if (b == null) continue;
+                        Click(b.gameObject);
+                        yield return Wait(4f);
+                        var s = WRLDZ.UI.Eldritch.ZoneModeSession.Active;
+                        var panel = s != null && s.CanvasRoot != null
+                            ? s.CanvasRoot.GetComponentInChildren<WRLDZ.UI.Eldritch.ZoneViewPanel>(true) : null;
+                        _notes.Add("q4c " + lay + " VIEW: zone " + (s != null ? s.ZoneTitle : "NONE") + ", panel " +
+                                   (panel != null ? "owned " + panel.OwnedCount + ", bound " + panel.Bound : "NONE"));
+                        Shot("q4c_" + lay + "_view_open", 1);
+                        if (panel != null)
+                        {
+                            var db = WRLDZ.Data.CardDatabase.Load();
+                            var inv = WRLDZ.Core.AppSession.Ensure().Account?.inventory;
+                            var n = 0;
+                            var seen = new HashSet<int>();
+                            if (db != null && inv != null && inv.storageBoxes != null)
+                                foreach (var box in inv.storageBoxes)
+                                {
+                                    if (box?.stacks == null) continue;
+                                    foreach (var st in box.stacks)
+                                    {
+                                        if (n >= 4 || st == null || !seen.Add(st.cardId)) continue;
+                                        var d = db.Get(st.cardId);
+                                        if (d == null || !(d.IsMonster || n == 3)) continue;
+                                        panel.Seat(d);
+                                        n++;
+                                    }
+                                }
+
+                            yield return Wait(3f);
+                            _notes.Add("q4c " + lay + " VIEW seated " + panel.Seated + " · last " + panel.LastSeated);
+                            Shot("q4c_" + lay + "_view_seated", 1);
+                        }
+
+                        if (s != null) s.Exit();
+                        yield return Wait(1.5f);
+
+                        // Q4d: a tablet's pull, shown (ten cards from the player's own boxes, as a pull would land)
+                        menu = Rebuild();
+                        yield return Wait(1.2f);
+                        var ids = new List<int>();
+                        var inv2 = WRLDZ.Core.AppSession.Ensure().Account?.inventory;
+                        if (inv2 != null && inv2.storageBoxes != null)
+                            foreach (var box in inv2.storageBoxes)
+                                if (box?.stacks != null)
+                                    foreach (var st in box.stacks)
+                                        if (st != null && ids.Count < 10 && !ids.Contains(st.cardId))
+                                            ids.Add(st.cardId);
+                        var rv = WRLDZ.UI.MenuV6.TabletReveal.Show(menu.MenuCanvas, "LOB", ids);
+                        yield return Wait(2.2f);
+                        _notes.Add("q4d " + lay + " tablet reveal: " + (rv != null ? rv.CardCount + " cards, dealt " + rv.Dealt : "NONE"));
+                        Shot("q4d_" + lay + "_tablet", 1);
+                        if (rv != null) rv.Close();
+                        yield return Wait(.5f);
+                    }
+
                 Rebuild();
             }
             finally

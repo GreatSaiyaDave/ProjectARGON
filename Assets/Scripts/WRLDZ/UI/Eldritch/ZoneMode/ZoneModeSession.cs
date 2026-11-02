@@ -94,6 +94,19 @@ namespace WRLDZ.UI.Eldritch
         public static ZoneModeSession EnterFromHub(Transform lifetimeHost, Action onExit = null) =>
             Enter(lifetimeHost, PreviewZoneId, PreviewZoneTitle, MapZoneKind.Training, onExit);
 
+        public const string ViewZoneId = "hub_view";
+        public const string ViewZoneTitle = "View";   // the chip reads "ZONE MODE · VIEW"
+
+        /// <summary>Q4c (owner: "The view mode is a zone mode for free viewing their cards assets using their spirit dueler in
+        /// zone mode"): Zone Mode with the VIEW panel open (the player's own cards seated on the Spirit Dueler). Digital by
+        /// default, as every Zone Mode stage here; AR is never forced.</summary>
+        public static ZoneModeSession EnterView(Transform lifetimeHost, Action onExit = null)
+        {
+            var s = Enter(lifetimeHost, ViewZoneId, ViewZoneTitle, MapZoneKind.Training, onExit);
+            if (s != null) ZoneViewPanel.Open(s);
+            return s;
+        }
+
         // ───────────────────────── build ─────────────────────────
 
         void Build()

@@ -69,6 +69,11 @@ namespace WRLDZ.UI.MenuV6
         public static readonly string[] Names = { "VS AI", "VS PLAYER", "ZONE MODE" };
         static readonly string[] Caps = { "Referobot · training", "One on one · PvP", "At a Tear · AR or Digital" };
         public const string TitleText = "CHOOSE YOUR DUEL";
+
+        /// <summary>Q4d: the route index of the TOURNEY ROOM plate (beside STAY on the universe; tournament rooms had no way
+        /// in).</summary>
+        public const int TourneyPick = 3;
+        public const string TourneyText = "TOURNEY ROOM";
         public const string SubText = "pick a duel · AR or Digital";
         public const string NoteText = "◇ stand-in · VS AI street backdrop: our drawing · ZONE MODE: the game’s own Tear art";
 
@@ -108,7 +113,7 @@ namespace WRLDZ.UI.MenuV6
         float _beginsSize = 21f;
         readonly Card[] _cards = new Card[3];
         readonly Text[] _caps = new Text[3];
-        CanvasGroup _armed, _sig, _note;
+        CanvasGroup _armed, _sig, _note, _tourney;
         Image _stayPlate;
         Sprite _stayRest, _stayHover, _stayPress;
         Rect _stayRect, _stayHoverRect, _stayPressRect;
@@ -624,6 +629,8 @@ namespace WRLDZ.UI.MenuV6
             Live.Add(btn);
             var t = SheetDraw.Label(go.transform, "Title", SheetData.Spec(texts, "stay"), "STAY", _stayRect);
             if (t != null) t.alignment = TextAnchor.MiddleCenter;
+            // below the frame, so on the unclipped stage (the false door clips its content): it fades with the YOU · STAY · OPP row
+            if (Universe()) BuildTourney(Space);
             if (t != null && Universe())
             {
                 AnimeType.Title(t, Lay == MenuLayoutKind.Portrait ? 34 : 28, 1.4f, tracking: 2f, keyline: AnimeType.Cream,
@@ -631,6 +638,57 @@ namespace WRLDZ.UI.MenuV6
                         { (new Color(.30f, .14f, .04f, 1f), 0f, .52f), (new Color(.16f, .07f, .02f, 1f), .52f, 1f) });
                 TextFx.FitWidth(t, Mathf.Max(10f, _stayRect.width - 16f), 16);
             }
+        }
+
+        /// <summary>Q4d: TOURNEY ROOM, a glass plate centred under the sheet's frame (clear of the YOU · STAY · OPP row): the
+        /// sheet closes and the tournament room screen opens (custom rooms: host 4 / 8, fill with AI, join).</summary>
+        void BuildTourney(RectTransform space)
+        {
+            var c = SheetDraw.Stretch(space, "Tourney");
+            _tourney = SheetDraw.Group(c.gameObject);
+            _tourney.alpha = 0f;
+            _tourney.blocksRaycasts = false;
+            var w = _stayRect.width * 1.9f;
+            var r = new Rect(_F.center.x - w * .5f, _F.yMax + 14f, w, _stayRect.height);
+            var go = new GameObject("TourneyButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(c, false);
+            var hit = go.GetComponent<Image>();
+            hit.sprite = UiFoundation.WhiteSprite();
+            hit.color = new Color(0, 0, 0, 0);
+            hit.raycastTarget = true;
+            MenuV6Layout.Place(hit.rectTransform, r, StageRect);
+            var plate = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            plate.transform.SetParent(go.transform, false);
+            UiTheme.Stretch(plate.GetComponent<RectTransform>());
+            var p = plate.GetComponent<CosmosPlate>();
+            p.Chamfer = 10f;
+            p.raycastTarget = false;
+            go.AddComponent<CosmosPlateHover>().Plate = p;
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = hit;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(() =>
+            {
+                if (Closing || _pick >= 0) return;
+                FreeUiKit.PlayConfirm();
+                _routed = true;
+                // routed at the same close beat as a picked card (v 1.3), after the contract's sink
+                Close(() =>
+                {
+                    try { _route?.Invoke(TourneyPick); }
+                    catch (Exception ex) { Debug.LogWarning("[WRLDZ MenuV6] TOURNEY ROOM route: " + ex.Message); }
+                }, 1.3);
+            });
+            Live.Add(btn);
+            var lgo = new GameObject("Title", typeof(RectTransform), typeof(Text));
+            lgo.transform.SetParent(go.transform, false);
+            var t = lgo.GetComponent<Text>();
+            UiTheme.Stretch(t.rectTransform);
+            t.text = TourneyText;
+            t.alignment = TextAnchor.MiddleCenter;
+            t.raycastTarget = false;
+            AnimeType.Title(t, Lay == MenuLayoutKind.Portrait ? 30 : 24, 2f, tracking: 1.5f);
+            TextFx.FitWidth(t, Mathf.Max(10f, w - 20f), 14);
         }
 
         // ------------------------------------------------------------------ input
@@ -774,6 +832,13 @@ namespace WRLDZ.UI.MenuV6
             SheetDraw.SetA(_armed, ar);
             SheetDraw.SetA(_sig, ar);
             SheetDraw.SetA(_note, ar);
+            if (_tourney != null)
+            {
+                // outside the frame's content: it also takes the content's own fade and tap gate
+                var cg = ContentGroup;
+                SheetDraw.SetA(_tourney, ar * (cg != null ? cg.alpha : 1f));
+                _tourney.blocksRaycasts = ar > .5 && (cg == null || cg.blocksRaycasts);
+            }
             // STAY's plate: hover / press (the page's CSS states)
             if (_stayPlate != null && _stayRest != null)
             {

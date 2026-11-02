@@ -12,6 +12,55 @@ namespace WRLDZ.UI.MenuV6
     public static class SheetCredits
     {
         public const string RowLabel = "Credits";
+
+        /// <summary>Q4d: sign-out lives here (Pokemon GO style), not on the home screen: "Sign out · fold the disk", a second
+        /// tap within 3 s confirms. The menu sets <see cref="SignOut"/> to its own fold (its STAY / FOLD sheet); anywhere else
+        /// it logs out and returns to Boot.</summary>
+        public const string SignOutLabel = "Sign out  ·  fold the disk";
+
+        public const string SignOutConfirm = "Tap again to sign out";
+
+        public static System.Action SignOut;
+
+        static System.Collections.IEnumerator Disarm(Text txt)
+        {
+            yield return new WaitForSecondsRealtime(3f);
+            if (txt != null) txt.text = SignOutLabel;
+        }
+
+        static void AddSignOut(Transform host)
+        {
+            Button row = null;
+            var armed = -10f;
+            row = HubChrome.ListRow(host, SignOutLabel, () =>
+            {
+                var t = row != null ? row.transform.Find("Title") : null;
+                var txt = t != null ? t.GetComponent<Text>() : null;
+                // the menu confirms on its own STAY / FOLD sheet; elsewhere a second tap within 3 s confirms
+                if (SignOut == null && Time.unscaledTime - armed > 3f)
+                {
+                    armed = Time.unscaledTime;
+                    FreeUiKit.PlayClick();
+                    if (txt != null)
+                    {
+                        txt.text = SignOutConfirm;
+                        row.StartCoroutine(Disarm(txt));
+                    }
+
+                    return;
+                }
+
+                FreeUiKit.PlaySelect();
+                if (SignOut != null) SignOut();
+                else
+                {
+                    var s = WRLDZ.Core.AppSession.Ensure();
+                    s.Logout();
+                    s.GoBoot();
+                }
+            });
+            if (row != null) row.name = "SignOut";
+        }
         public const string Title = "CREDITS";
         public const string Subtitle = "Project ARGON · Great SaiyaDave";
 
@@ -31,6 +80,7 @@ namespace WRLDZ.UI.MenuV6
             {
                 HubChrome.ListHead(list, "ABOUT");
                 HubChrome.ListRow(list, RowLabel, () => Open(modalHost));
+                AddSignOut(list);
                 return true;
             }
 
@@ -58,6 +108,7 @@ namespace WRLDZ.UI.MenuV6
                 FreeUiKit.PlaySelect();
                 Open(modalHost);
             });
+            AddSignOut(foot.transform);
             LayoutRebuilder.ForceRebuildLayoutImmediate(frt);
             var footH = LayoutUtility.GetPreferredHeight(frt);
 

@@ -107,6 +107,7 @@ namespace WRLDZ.UI
 
         void OnDestroy()
         {
+            if (SheetCredits.SignOut == (System.Action)SignOutFromSettings) SheetCredits.SignOut = null;
             if (_bag != null) Destroy(_bag.transform.root.gameObject);   // Q2: the bag's own canvas goes with the menu
             if (_hubDisk != null)
                 Destroy(_hubDisk.gameObject);
@@ -146,6 +147,7 @@ namespace WRLDZ.UI
 
         void BuildVisualsV6(MenuLayoutKind kind)
         {
+            SheetCredits.SignOut = SignOutFromSettings;   // Q4d: SETTINGS' sign-out folds through this menu
             var canvas = WrldzTheme.Canvas("DiskMenuCanvas", 50, aspect: true);
             _v6Canvas = canvas.gameObject;
             MenuCanvas = canvas;
@@ -159,7 +161,7 @@ namespace WRLDZ.UI
                 ShowInventory = OpenBag,   // Q2: the 3D bag on the universe; the BAG ledger sheet on the Stone
                 OpenStory = () => OneTap("story", OpenStory),
                 OpenBazaar = () => OneTap("bazaar", OpenBazaar),
-                OpenFreeView = () => OneTap("view", OpenFreeView),
+                OpenFreeView = () => OneTap("view", OpenZoneView),
                 OpenSettings = OpenSettings,
                 OpenDuelChoice = OpenDuelChoice,
                 GoOverworld = OpenWorldMap,
@@ -635,6 +637,10 @@ namespace WRLDZ.UI
                     FreeUiKit.PlayConfirm();
                     ZoneModeSession.EnterFromHub(transform);
                     break;
+                case ModeCards.TourneyPick:
+                    // Q4d: tournaments are rooms hosted from the menu (wrldz-overworld SKILL: "Host from Eye TOURNEY")
+                    OpenHubOverlay(MenuId.Tournament);
+                    break;
             }
         }
 
@@ -842,6 +848,23 @@ namespace WRLDZ.UI
 
         void OpenFreeView() => OpenHubOverlay(MenuId.FreeView);
 
+        /// <summary>Q4c: on the universe VIEW is Zone Mode with the player's own cards on the Spirit Dueler (through the puzzle);
+        /// the Stone keeps the hub's Free View.</summary>
+        void OpenZoneView()
+        {
+            if (_v6 == null || _v6.Puzzle == null)
+            {
+                OpenFreeView();
+                return;
+            }
+
+            FreeUiKit.PlaySelect();
+            var rig = _v6.Puzzle;
+            if (rig.CanTransition && !MenuV6Clock.Frozen)
+                rig.Transition(() => ZoneModeSession.EnterView(transform), PuzzleRig.Mode.Away);
+            else ZoneModeSession.EnterView(transform);
+        }
+
         void OpenDeckHub() => OpenHubOverlay(MenuId.DeckCollection);
 
         void OpenBazaar() => OpenHubOverlay(MenuId.Bazaar);
@@ -875,6 +898,14 @@ namespace WRLDZ.UI
 
         /// <summary>The overlay shell the hub opened its screens in (null before the first), for tests.</summary>
         public MenuShell HubShell => _hubShell;
+
+        /// <summary>Q4d: SETTINGS' sign-out row folds the disk through this menu's own STAY / FOLD sheet (after the settings
+        /// screen closes).</summary>
+        void SignOutFromSettings()
+        {
+            if (_hubShell != null) _hubShell.ClearOverlays();
+            OpenQuitConfirm();
+        }
 
         /// <summary>Q4b: the hub shell's screens wear the universe's look while the puzzle menu is up, the Stone's on the Stone.</summary>
         SanctuaryHost HubHost() =>

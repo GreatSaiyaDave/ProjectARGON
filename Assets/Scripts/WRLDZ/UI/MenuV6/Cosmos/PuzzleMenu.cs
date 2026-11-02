@@ -192,6 +192,9 @@ namespace WRLDZ.UI.MenuV6
                     }
                 }
 
+                // Q4c: the sub-lines say what the pieces do now (owner: VIEW is Zone Mode; Story is reached at Story zones)
+                if (btn.Blurb != null && row.id == "view") btn.Blurb.text = "Zone Mode";
+                if (btn.Blurb != null && row.id == "story") btn.Blurb.text = "Story zones";
                 var slot = rig.AddSlot(row.id, row.piece, centre, rec.R * row.k * st.k, btn.Button);
                 slot.Tilt = new Vector2(st.tx, st.tz);
                 slot.Spin = st.spin;
@@ -201,6 +204,12 @@ namespace WRLDZ.UI.MenuV6
 
             // Q4a: the slate buttons' words in the same lettering (their rects and sub-lines stay); QUIT keeps its carnelian
             AnimeType.Slate.Buttons(parts, kind == MenuLayoutKind.Portrait);
+
+            // Q4d: sign-out moved into SETTINGS (Pokemon GO keeps it there), and the slates' news / event lines are links
+            if (parts.Quit != null) hidden.Add(parts.Quit.gameObject);
+            SlateLink.Make(parts.Stage, new[] { "News1", "News1Sub", "icon_tear" }, parts.MapBack);
+            if (parts.Recess.TryGetValue("bazaar", out var bz)) SlateLink.Make(parts.Stage, new[] { "News2", "News2Sub", "icon_tablet" }, bz);
+            if (parts.Recess.TryGetValue("story", out var sy)) SlateLink.Make(parts.Stage, new[] { "Event", "EventSub", "icon_tower" }, sy);
             // the Stone's label hover rig re-applies its own rest tracking and colours to the titles: the universe's labels
             // light through their pieces instead
             if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "recessLabels");
@@ -559,6 +568,126 @@ namespace WRLDZ.UI.MenuV6
         void OnDestroy()
         {
             if (_img != null) Destroy(_img.gameObject);
+        }
+    }
+
+    /// <summary>
+    /// Q4d: a slate line made a link (the NEWS "Tears open" line to the WORLD MAP, the Bazaar line to the BAZAAR, the day's
+    /// task to STORY): an invisible button over the line's texts and icon that presses the target control (its own handler and
+    /// transition), with a gold underline while the pointer is on it.
+    /// </summary>
+    public sealed class SlateLink : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler,
+        UnityEngine.EventSystems.IPointerExitHandler
+    {
+        Image _line;
+        readonly List<RectTransform> _targets = new();
+        static readonly Vector3[] W = new Vector3[4];
+        static readonly Vector2 Pad = new(4f, 3f);
+
+        /// <summary>The union of the covered lines' rects in the link's parent, padded (they rise into place during the
+        /// menu's entrance, after the link was made: the link follows them).</summary>
+        void Follow()
+        {
+            var parent = transform.parent as RectTransform;
+            if (parent == null || _targets.Count == 0) return;
+            var min = new Vector2(float.MaxValue, float.MaxValue);
+            var max = new Vector2(float.MinValue, float.MinValue);
+            foreach (var t in _targets)
+            {
+                if (t == null) continue;
+                t.GetWorldCorners(W);
+                var a = (Vector2)parent.InverseTransformPoint(W[0]);
+                var b = (Vector2)parent.InverseTransformPoint(W[2]);
+                min = Vector2.Min(min, Vector2.Min(a, b));
+                max = Vector2.Max(max, Vector2.Max(a, b));
+            }
+
+            if (min.x > max.x) return;
+            var rt = (RectTransform)transform;
+            var size = max - min + Pad * 2f;
+            var pos = (min + max) * .5f - parent.rect.center;
+            if ((rt.sizeDelta - size).sqrMagnitude > .01f) rt.sizeDelta = size;
+            if ((rt.anchoredPosition - pos).sqrMagnitude > .01f) rt.anchoredPosition = pos;
+        }
+
+        void LateUpdate() => Follow();
+
+        internal static SlateLink Make(RectTransform stage, string[] names, ArcaneButton target)
+        {
+            if (stage == null || target == null || names == null) return null;
+            RectTransform first = null;
+            var min = new Vector2(float.MaxValue, float.MaxValue);
+            var max = new Vector2(float.MinValue, float.MinValue);
+            var w = new Vector3[4];
+            foreach (var n in names)
+            {
+                RectTransform hit = null;
+                foreach (var t in stage.GetComponentsInChildren<RectTransform>(true))
+                    if (t != null && t.name == n)
+                    {
+                        hit = t;
+                        break;
+                    }
+
+                if (hit == null || !hit.gameObject.activeInHierarchy) continue;
+                if (first == null) first = hit;
+                hit.GetWorldCorners(w);
+                min = Vector2.Min(min, w[0]);
+                max = Vector2.Max(max, w[2]);
+            }
+
+            if (first == null || first.parent == null) return null;
+            var parent = first.parent as RectTransform;
+            var go = new GameObject("Link_" + names[0], typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f);
+            rt.pivot = new Vector2(.5f, .5f);
+            var pad = Pad;
+            var img = go.GetComponent<Image>();
+            img.sprite = UiFoundation.WhiteSprite();
+            img.color = new Color(1f, 1f, 1f, 0f);
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
+            var tb = target.Button as Button;
+            btn.onClick.AddListener(() =>
+            {
+                if (tb != null && tb.interactable) tb.onClick.Invoke();
+            });
+            var link = go.AddComponent<SlateLink>();
+            var line = new GameObject("Underline", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            line.transform.SetParent(go.transform, false);
+            line.sprite = UiFoundation.WhiteSprite();
+            line.color = new Color(CosmosPaint.Rim.r, CosmosPaint.Rim.g, CosmosPaint.Rim.b, .9f);
+            line.raycastTarget = false;
+            var lr = line.rectTransform;
+            lr.anchorMin = new Vector2(0f, 0f);
+            lr.anchorMax = new Vector2(1f, 0f);
+            lr.sizeDelta = new Vector2(-pad.x * 2f, 2f);
+            lr.anchoredPosition = new Vector2(0f, 2f);
+            line.enabled = false;
+            link._line = line;
+            foreach (var n in names)
+                foreach (var t in stage.GetComponentsInChildren<RectTransform>(true))
+                    if (t != null && t.name == n && t.gameObject.activeInHierarchy)
+                    {
+                        link._targets.Add(t);
+                        break;
+                    }
+
+            link.Follow();
+            return link;
+        }
+
+        public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e)
+        {
+            if (_line != null) _line.enabled = true;
+        }
+
+        public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
+        {
+            if (_line != null) _line.enabled = false;
         }
     }
 

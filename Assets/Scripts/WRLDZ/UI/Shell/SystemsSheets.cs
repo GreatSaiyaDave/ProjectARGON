@@ -208,6 +208,21 @@ namespace WRLDZ.UI.Shell
                         : "Opens at level 10.", null);
                 }
 
+                // Q4c (owner, 2026-11-01: "Story is accessed via Story zones on the overworld"): with the map's location live,
+                // a stage is played at a Story zone (this sheet is its journal, FIND ON MAP walks there); with no GPS (Desktop
+                // Lab, the Editor, location off) the GDD's digital path keeps a PLAY HERE row (GDD:33, :435)
+                var onMap = StoryOnMap() && force != UiPresentation.ArDiskHolo;   // the AR companion never leaves a live duel
+                if (onMap)
+                {
+                    Head(list, "STORY ZONES");
+                    Row(list, "FIND ON MAP  ·  Story zones open the next stage", () =>
+                    {
+                        FreeUiKit.PlayConfirm();
+                        onClose?.Invoke();
+                        AppSession.Ensure().GoOverworld();
+                    });
+                }
+
                 var gates = StoryCampaignService.Gates();
                 for (var g = 0; g < gates.Count; g++)
                 {
@@ -231,8 +246,8 @@ namespace WRLDZ.UI.Shell
                         var line = stage.opponentName + "  ·  " + stage.startingLp + " LP  ·  " + pip
                                    + "  ·  " + mark;
                         if (!cleared && !locked)
-                            line += "\n" + stage.blurb;
-                        var playable = !locked;
+                            line += "\n" + stage.blurb + (onMap ? "  ·  at a Story zone" : "  ·  PLAY HERE · no GPS");
+                        var playable = !locked && !onMap;
                         var stageId = stage.id;
                         Row(list, line, playable
                             ? () =>
@@ -502,11 +517,13 @@ namespace WRLDZ.UI.Shell
                         var a = AppSession.Ensure().Account;
                         a?.EnsureProgress();
                         a?.EnsureInventory();
-                        if (StoneTabletService.TryOpen(a?.progress, a?.inventory, setId, out _, out var err))
+                        if (StoneTabletService.TryOpen(a?.progress, a?.inventory, setId, out var pulled, out var err))
                         {
                             FreeUiKit.PlayConfirm();
                             ProgressionService.Persist(a);
                             refresh?.Invoke();
+                            // Q4d: the pull is shown (it used to be thrown away)
+                            MenuV6.TabletReveal.Show(list, setId, pulled);
                         }
                         else
                         {
@@ -657,6 +674,22 @@ namespace WRLDZ.UI.Shell
         }
 
         static void Head(Transform host, string text) => HubChrome.ListHead(host, text);
+
+        /// <summary>Q4c: story stages are played at the map's Story zones when the device has location (a phone with
+        /// location on); otherwise the menu plays them (the digital path).</summary>
+        static bool StoryOnMap()
+        {
+            try
+            {
+                if (!Application.isMobilePlatform || !WrldzInput.LocationSupported || !WrldzLab.HasLocationPermission) return false;
+                var env = MapEnvironment.Instance;
+                return env == null || env.UsingRealGps;   // the map is following the player for real
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         static void Row(Transform host, string text, Action onClick) =>
             HubChrome.ListRow(host, text, onClick);
