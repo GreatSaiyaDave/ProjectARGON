@@ -101,6 +101,7 @@ namespace WRLDZ.UI.Shell
         public static void LiftPlate(Image face, Color edge)
         {
             if (face == null) return;
+            if (MenuV6.CosmosPaint.On(face.transform)) return;   // Q5: cosmos glass carries its own rim
             // Outline/Shadow duplicate the quad; on the rect-space shaders that draws the whole
             // effect a second time, offset. Eldritch surfaces glow from the shader instead.
             if (face.GetComponent<ArcaneButton>() != null || face.GetComponent<SolidVisionSlate>() != null)
@@ -192,6 +193,7 @@ namespace WRLDZ.UI.Shell
         public static void RiftWash(Transform parent)
         {
             if (parent == null) return;
+            if (MenuV6.CosmosPaint.On(parent)) return;   // Q5: no violet Umbrax wash on cosmos glass
             var t = parent.Find("RiftWash");
             Image img;
             if (t == null)
@@ -239,6 +241,13 @@ namespace WRLDZ.UI.Shell
         public static Text SectionCap(Transform parent, string name, string text, Color color,
             float x0, float y0, float x1, float y1)
         {
+            // Q5 (owner 2026-11-02: the old menus in the new style): a cosmos cap, no hieroglyph strip
+            if (MenuV6.CosmosPaint.On(parent))
+            {
+                var cosmos = MenuV6.CosmosPaint.SectionCap(parent, name, text, x0, y0, x1, y1);
+                if (cosmos != null) return cosmos;
+            }
+
             var warm = color.r > 0.75f && color.g > 0.55f && color.b < 0.55f;
             var ink = warm ? EldritchPalette.GoldHot : EldritchPalette.MillenniumGold;
 
@@ -320,6 +329,13 @@ namespace WRLDZ.UI.Shell
         public static void PaintPlate(Image img, Color edge, bool gold = false, bool sliced = true)
         {
             if (img == null) return;
+            // Q5: under the cosmos look a glass (or gold) plate, not carved sandstone over lapis
+            if (img.GetComponent<ArcaneButton>() == null && MenuV6.CosmosPaint.On(img.transform))
+            {
+                MenuV6.CosmosPaint.PlatePaint(img, gold);
+                return;
+            }
+
             HideFilament(img.transform);
             var ol = img.GetComponent<Outline>();
             if (ol != null) ol.enabled = false;

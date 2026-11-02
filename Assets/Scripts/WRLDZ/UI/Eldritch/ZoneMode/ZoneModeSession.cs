@@ -148,6 +148,26 @@ namespace WRLDZ.UI.Eldritch
 
         void BuildChrome()
         {
+            // Q5 (owner 2026-11-02: "change any remnants of the old menus to match the new style"): with the universe menu on,
+            // Zone Mode's chip and LEAVE wear its cosmos glass and anime lettering instead of the violet Eldritch slates
+            if (WRLDZ.UI.MenuV6.CosmosPaint.UniverseOn)
+            {
+                try
+                {
+                    BuildCosmosChrome();
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[WRLDZ Eldritch] Zone Mode cosmos chrome fell back: " + ex.Message);
+                    foreach (var n in new[] { "ZoneChip", "Hint", "LEAVE" })
+                    {
+                        var left = CanvasRoot.Find(n);
+                        if (left != null) Destroy(left.gameObject);
+                    }
+                }
+            }
+
             // ZONE MODE · {zone} chip — Eldritch slate, top-left
             RectTransform chipRect = null;
             SolidVisionSlate chipSlate = null;
@@ -211,6 +231,64 @@ namespace WRLDZ.UI.Eldritch
             }
 
             FloatingPanel.Place(leaveRect, 0.74f, 0.925f, 0.96f, 0.975f);
+        }
+
+        /// <summary>Q5: the chip (a glass plate with a gold rim, "ZONE MODE · …" in the anime lettering), the hint in the
+        /// caption face, and LEAVE as a carnelian danger plate — the same places and names as the Eldritch chrome.</summary>
+        void BuildCosmosChrome()
+        {
+            var k = Mathf.Max(.5f, WRLDZ.UI.MenuV6.SheetDraw.CanvasK(CanvasRoot));
+            var chip = new GameObject("ZoneChip", typeof(RectTransform)).GetComponent<RectTransform>();
+            chip.SetParent(CanvasRoot, false);
+            FloatingPanel.Place(chip, 0.04f, 0.925f, 0.70f, 0.975f);
+            Plate(chip, WRLDZ.UI.MenuV6.CosmosPlate.Style.Glass, 12f * k);
+            var chipLabel = Label(chip, "Label", "ZONE MODE · " + ZoneTitle, 15, Color.white, TextAnchor.MiddleLeft, true);
+            FloatingPanel.Stretch(chipLabel.rectTransform);
+            chipLabel.rectTransform.offsetMin = new Vector2(22f * k, 0f);
+            chipLabel.rectTransform.offsetMax = new Vector2(-12f * k, 0f);
+            WRLDZ.UI.MenuV6.AnimeType.Title(chipLabel, Mathf.RoundToInt(24f * k), 1.6f * k, tracking: 1.2f * k);
+            chipLabel.alignment = TextAnchor.MiddleLeft;
+
+            var hint = Label(CanvasRoot, "Hint", "Tap your Duel Disk", 13, Color.white, TextAnchor.MiddleLeft, false);
+            FloatingPanel.Place(hint.rectTransform, 0.06f, 0.885f, 0.70f, 0.920f);
+            WRLDZ.UI.MenuV6.AnimeType.Sub(hint, Mathf.RoundToInt(18f * k));
+            hint.alignment = TextAnchor.MiddleLeft;
+            _hintGroup = MenuMotion.EnsureGroup(hint.gameObject);
+            _hintGroup.blocksRaycasts = false;
+            if (Space == null)
+                hint.text = "Solid Vision stage offline";
+
+            var go = new GameObject("LEAVE", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(CanvasRoot, false);
+            var hit = go.GetComponent<Image>();
+            hit.sprite = UiFoundation.WhiteSprite();
+            hit.color = new Color(1f, 1f, 1f, 0f);
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = hit;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(Exit);
+            var lr = go.GetComponent<RectTransform>();
+            FloatingPanel.Place(lr, 0.74f, 0.925f, 0.96f, 0.975f);
+            var plate = Plate(lr, WRLDZ.UI.MenuV6.CosmosPlate.Style.Danger, 12f * k);
+            go.AddComponent<WRLDZ.UI.MenuV6.CosmosPlateHover>().Plate = plate;
+            var title = Label(lr, "Title", "LEAVE", 16, Color.white, TextAnchor.MiddleCenter, true);
+            FloatingPanel.Stretch(title.rectTransform);
+            WRLDZ.UI.MenuV6.AnimeType.Title(title, Mathf.RoundToInt(24f * k), 1.8f * k,
+                WRLDZ.UI.MenuV6.CosmosPaint.CarnelianBands, tracking: 1.2f * k);
+            title.alignment = TextAnchor.MiddleCenter;
+        }
+
+        static WRLDZ.UI.MenuV6.CosmosPlate Plate(RectTransform host, WRLDZ.UI.MenuV6.CosmosPlate.Style look, float chamfer)
+        {
+            var go = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(WRLDZ.UI.MenuV6.CosmosPlate));
+            go.transform.SetParent(host, false);
+            go.transform.SetAsFirstSibling();
+            FloatingPanel.Stretch(go.GetComponent<RectTransform>());
+            var p = go.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+            p.Look = look;
+            p.Chamfer = chamfer;
+            p.raycastTarget = false;
+            return p;
         }
 
         static Text Label(Transform parent, string name, string text, int size, Color color, TextAnchor align,

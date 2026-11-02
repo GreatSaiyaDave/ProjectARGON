@@ -58,7 +58,7 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q3") || phase.StartsWith("q4") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
+            phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
         static MenuV6Capture()
@@ -493,15 +493,15 @@ namespace WRLDZ.EditorTools
             // assemble-and-flash frame-stepped out and back (q1_trans_land/*.jpg, 30 fps), the DUEL choice opened through the
             // puzzle and the way back, both plans
             if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2") || _phase.StartsWith("q3") ||
-                                                  _phase.StartsWith("q4")))
+                                                  _phase.StartsWith("q4") || _phase.StartsWith("q5")))
                 yield return Q1Shots();
             // Q3 (2026-11-01, the Tesla cracks, the constellation lanes, the staggered turning pieces with floating titles, the
             // aura, the bag's fade, the eye flash): stills, a 14 s idle sequence (q3_idle_land/*.jpg, 15 fps), every piece lit,
             // the transition out and back (q3_trans_land/*.jpg, 30 fps) with the flash's centre and the bag / label alphas
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q3") || _phase.StartsWith("q4")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q3") || _phase.StartsWith("q4") || _phase.StartsWith("q5")))
                 yield return Q3Shots();
             // Q4a: each piece opens its screen in one tap (a still 2.2 s after the tap: past the flash)
-            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q4"))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q4") || _phase.StartsWith("q5")))
                 yield return Q4Shots();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
@@ -1786,6 +1786,31 @@ namespace WRLDZ.EditorTools
                         var door = menu.MenuCanvas.GetComponentInChildren<WRLDZ.UI.MenuV6.FalseDoorFrame>(true);
                         _notes.Add("q5a " + lay + " FOLD: " + (door != null ? "cosmos dress " + door.Cosmos : "no door"));
                         Shot("q5a_" + lay + "_fold", 1);
+                    }
+
+                // Q5b: the hub's BAG list and ARTIFACTS (their tabs / chips / caps through the cosmos painters), and a toast
+                if (string.CompareOrdinal(_phase, "q5b") >= 0)
+                    foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+                    {
+                        yield return SetSize(w, h);
+                        foreach (var id in new[] { WRLDZ.UI.Shell.MenuId.Inventory, WRLDZ.UI.Shell.MenuId.Artifacts })
+                        {
+                            var menu = Rebuild();
+                            yield return Wait(2.4f);
+                            var open = typeof(DuelDiskMenuUI).GetMethod("OpenHubOverlay",
+                                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                            if (open != null) open.Invoke(menu, new object[] { id });
+                            yield return Wait(2.6f);
+                            var shell = menu.HubShell;
+                            var painted = 0;
+                            if (shell != null && shell.ModalHost != null)
+                                foreach (var sp in shell.ModalHost.GetComponentsInChildren<WRLDZ.UI.MenuV6.SanctuaryPainted>(true))
+                                    if (sp != null && (sp.Painter == "CosmosPlatePaint" || sp.Painter == "SectionCap")) painted++;
+                            if (shell != null && id == WRLDZ.UI.Shell.MenuId.Artifacts) shell.Toast("Q5b toast · cosmos glass");
+                            yield return Wait(.6f);
+                            _notes.Add("q5b " + lay + " " + id + ": cosmos plates/caps " + painted);
+                            Shot("q5b_" + lay + "_" + id.ToString().ToLowerInvariant(), 1);
+                        }
                     }
 
                 Rebuild();

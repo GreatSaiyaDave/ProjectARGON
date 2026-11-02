@@ -92,9 +92,15 @@ namespace WRLDZ.UI.MenuV6
             hall.Root = root;
             hall.T0 = MenuV6Clock.Now;
             var hallD = spec.D("hall");
+            // Q5 (owner 2026-11-02: "change any remnants of the old menus to match the new style. Millennium items, stars,
+            // constellations, cracked portals"): with the universe menu on, the hall is the universe — its sky (stars, the
+            // turning constellations) and Tesla cracks instead of the stone room, Nut, the wall, the Stone fractures and the gold
+            // motes. The deck builder's widgets, layout and logic are the same.
+            var cosmos = CosmosPaint.UniverseOn;
+            if (cosmos) bg.color = new Color(0.010f, 0.012f, 0.035f, 1f);
 
             // the wall behind a non-16:9 hall (cover, so its bricks are never squashed)
-            var wallSp = spec.Sprite(RJ.D(hallD, "wall"));
+            var wallSp = cosmos ? null : spec.Sprite(RJ.D(hallD, "wall"));
             if (wallSp != null)
             {
                 var wall = new GameObject("Wall", typeof(RectTransform), typeof(Image), typeof(AspectRatioFitter));
@@ -109,10 +115,14 @@ namespace WRLDZ.UI.MenuV6
 
             hall.Stage = StageNode(root, "Stage", spec.Stage);
             hall.Fit();
-            SheetDraw.Img(hall.Stage, "Room", spec.Sprite(RJ.D(hallD, "room")), stageRect, stageRect);
-            SheetDraw.Img(hall.Stage, "Nut", spec.Sprite(RJ.D(hallD, "nut")), stageRect, stageRect);
-            hall.BuildCracks();
-            hall.BuildMotes(RJ.L(RJ.D(hallD, "motes"), "list"));
+            if (cosmos && hall.BuildCosmos(stageRect, spec.Land ? MenuLayoutKind.Landscape : MenuLayoutKind.Portrait)) { }
+            else
+            {
+                SheetDraw.Img(hall.Stage, "Room", spec.Sprite(RJ.D(hallD, "room")), stageRect, stageRect);
+                SheetDraw.Img(hall.Stage, "Nut", spec.Sprite(RJ.D(hallD, "nut")), stageRect, stageRect);
+                hall.BuildCracks();
+                hall.BuildMotes(RJ.L(RJ.D(hallD, "motes"), "list"));
+            }
 
             hall.BodyWell = StageNode(root, "BodyWell", spec.Stage);
             hall.BodyWell.gameObject.AddComponent<StageFollow>().Source = hall.Stage;
@@ -142,6 +152,26 @@ namespace WRLDZ.UI.MenuV6
             n.sizeDelta = size;
             n.anchoredPosition = Vector2.zero;
             return n;
+        }
+
+        /// <summary>Q5: the hall as the universe: the sky (CosmosSky: nebula, stars, two constellation lanes) and the menu's
+        /// Tesla cracks over the hall's stage. False when the cosmos shaders are missing (the stone hall builds instead).</summary>
+        bool BuildCosmos(Rect stageRect, MenuLayoutKind lay)
+        {
+            try
+            {
+                if (CosmosShaders.Get(CosmosSky.StarShaderName) == null) return false;
+                CosmosSky.Build(Stage, stageRect, lay);
+                var sh = CosmosShaders.Get(TeslaCracks.ShaderName);
+                if (sh != null) TeslaCracks.Create(Stage, sh, stageRect, lay, !WrldzTheme.BatterySaver);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ MenuV6] deck hall cosmos fell back to the stone hall: " + ex.Message);
+                for (var i = Stage.childCount - 1; i >= 0; i--) Destroy(Stage.GetChild(i).gameObject);
+                return false;
+            }
         }
 
         void BuildCracks()

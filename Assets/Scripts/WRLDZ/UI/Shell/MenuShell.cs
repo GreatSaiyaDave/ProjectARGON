@@ -208,9 +208,29 @@ namespace WRLDZ.UI.Shell
         public void Toast(string msg)
         {
             if (_toastText == null || ToastHost == null) return;
+            if (!_toastCosmos && _host == SanctuaryHost.Cosmos && MenuV6.CosmosPaint.UniverseOn) CosmosToast();
             _toastText.text = msg ?? "";
             ToastHost.gameObject.SetActive(true);
             _toastUntil = Time.unscaledTime + 2.2f;
+        }
+
+        bool _toastCosmos;
+
+        /// <summary>Q5: the toast as a cosmos glass strip with its line in the caption face (once, when the shell is cosmos).</summary>
+        void CosmosToast()
+        {
+            _toastCosmos = true;
+            var bg = ToastHost.GetComponent<Image>();
+            if (bg != null) bg.color = new Color(0f, 0f, 0f, 0f);
+            var go = new GameObject("CosmosToast", typeof(RectTransform), typeof(CanvasRenderer), typeof(MenuV6.CosmosPlate));
+            go.transform.SetParent(ToastHost, false);
+            go.transform.SetAsFirstSibling();
+            FloatingPanel.Stretch(go.GetComponent<RectTransform>());
+            var p = go.GetComponent<MenuV6.CosmosPlate>();
+            p.Chamfer = 12f;
+            p.raycastTarget = false;
+            MenuV6.AnimeType.Sub(_toastText, 20);
+            _toastText.alignment = TextAnchor.MiddleCenter;
         }
 
         void Update()

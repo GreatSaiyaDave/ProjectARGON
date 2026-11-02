@@ -194,10 +194,10 @@ namespace WRLDZ.UI.MenuV6
             SanctuaryPainted.Tag(btn, row ? "ListRow" : "Capsule");
         }
 
-        static readonly List<(Color, float, float)> InkBands = new()
+        internal static readonly List<(Color, float, float)> InkBands = new()
             { (new Color(.30f, .14f, .04f, 1f), 0f, .52f), (new Color(.16f, .07f, .02f, 1f), .52f, 1f) };
 
-        static readonly List<(Color, float, float)> CarnelianBands = new()
+        internal static readonly List<(Color, float, float)> CarnelianBands = new()
             { (new Color(1f, .87f, .80f, 1f), 0f, .52f), (Carnelian, .52f, 1f) };
 
         static readonly List<(Color, float, float)> GoldBands = new()
@@ -246,6 +246,69 @@ namespace WRLDZ.UI.MenuV6
             r.sizeDelta = new Vector2(0f, Mathf.Max(1f, 2f * k));
             SanctuaryPainted.Tag(t, "ListHead");
             return go.GetComponent<RectTransform>();
+        }
+
+        /// <summary>Q5: HubChrome.PaintPlate under the cosmos look (tabs, chips, dest plates): the face goes clear and a glass
+        /// plate (gold when <paramref name="gold"/>) sits under it; re-calls (a toggle flipping gold) restyle the same plate.</summary>
+        public static void PlatePaint(Image img, bool gold)
+        {
+            if (img == null) return;
+            var k = K(img.transform);
+            var old = img.transform.Find("CosmosFace");
+            CosmosPlate p;
+            if (old != null) p = old.GetComponent<CosmosPlate>();
+            else
+            {
+                var go = new GameObject("CosmosFace", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate),
+                    typeof(LayoutElement));
+                go.transform.SetParent(img.transform, false);
+                go.transform.SetAsFirstSibling();
+                go.GetComponent<LayoutElement>().ignoreLayout = true;
+                UiTheme.Stretch(go.GetComponent<RectTransform>());
+                p = go.GetComponent<CosmosPlate>();
+                p.raycastTarget = false;
+            }
+
+            if (p == null) return;
+            p.Look = gold ? CosmosPlate.Style.Gold : CosmosPlate.Style.Glass;
+            p.Chamfer = 10f * k;
+            p.SetVerticesDirty();
+            var c = img.color;
+            img.color = new Color(c.r, c.g, c.b, 0f);   // the face stays only as the hit area
+            SanctuaryPainted.Tag(img, "CosmosPlatePaint");
+        }
+
+        /// <summary>Q5: HubChrome.SectionCap under the cosmos look: the cap in the caption face, gold, with a short gold rule (no
+        /// hieroglyph strip, no sandstone tick).</summary>
+        public static Text SectionCap(Transform parent, string name, string text, float x0, float y0, float x1, float y1)
+        {
+            if (parent == null) return null;
+            var k = K(parent);
+            var t = new GameObject(name, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+            t.transform.SetParent(parent, false);
+            t.text = (text ?? "").ToUpperInvariant();
+            AnimeType.Sub(t, Mathf.RoundToInt(CapSize(Port(parent)) * k));
+            t.color = new Color(.92f, .78f, .42f, 1f);
+            t.alignment = TextAnchor.MiddleLeft;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.raycastTarget = false;
+            var ls = t.gameObject.AddComponent<LetterSpacingEffect>();
+            ls.Spacing = 3f * k;
+            var rt = t.rectTransform;
+            rt.anchorMin = new Vector2(x0, y0);
+            rt.anchorMax = new Vector2(x1, y1);
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var rule = new GameObject(name + "Tick", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            rule.transform.SetParent(parent, false);
+            rule.sprite = UiFoundation.WhiteSprite();
+            rule.color = new Color(Rim.r, Rim.g, Rim.b, .75f);
+            rule.raycastTarget = false;
+            var r = rule.rectTransform;
+            r.anchorMin = new Vector2(x0, y0);
+            r.anchorMax = new Vector2(Mathf.Lerp(x0, x1, .3f), y0);
+            r.sizeDelta = new Vector2(0f, Mathf.Max(1f, 2f * k));
+            SanctuaryPainted.Tag(t, "SectionCap");
+            return t;
         }
 
         /// <summary>A sheet's status line on a glass strip, in the caption face.</summary>

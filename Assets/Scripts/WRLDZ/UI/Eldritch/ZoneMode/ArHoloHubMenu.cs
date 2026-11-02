@@ -75,12 +75,23 @@ namespace WRLDZ.UI.Eldritch
             FloatingPanel.Place(Panel.Root, x0 + inset, y0, x1 - inset, y1);
 
             var body = Panel.Body != null ? Panel.Body : Panel.Root;
+            // Q5 (owner 2026-11-02: the old menus in the new style): with the universe menu on, the hub wears its cosmos glass
+            // (no hieroglyph slate, ring or cartouche) and its rows are cosmos plates in the anime lettering
+            _cosmos = WRLDZ.UI.MenuV6.CosmosPaint.UniverseOn;
+            if (_cosmos) CosmosDress(Panel);
+            // ... and without lenses (no phone AR, owner 2026-11-02) its DECK / BAG / ARTIFACTS / TOME open as phone sheets
+            var pres = _cosmos && !WRLDZ.Presentation.ArPresentationTarget.IsWearable ? UiPresentation.NonArPortrait : UiPresentation.ArDiskHolo;
 
             // Q4e: VIEW is a viewer — no duel from its hub, and its zone line names the mode
             var view = Session != null && Session.ZoneId == ZoneModeSession.ViewZoneId;
             var zone = Session != null ? (view ? "Zone Mode · " + Session.ZoneTitle : Session.ZoneTitle) : "Preview";
             var sub = Label(body, "Zone", zone, 13, EldritchPalette.TextMuted, TextAnchor.MiddleCenter, false);
             FloatingPanel.Place(sub.rectTransform, 0.04f, 0.905f, 0.96f, 0.975f);
+            if (_cosmos)
+            {
+                WRLDZ.UI.MenuV6.AnimeType.Sub(sub, Mathf.RoundToInt(CosmosSizes.Zone * Mathf.Max(.5f, WRLDZ.UI.MenuV6.SheetDraw.CanvasK(body))));
+                sub.alignment = TextAnchor.MiddleCenter;
+            }
 
             // 7 rows, top → bottom, ≥ 56 design px each at the compact AR window.
             const int rows = 7;
@@ -91,10 +102,10 @@ namespace WRLDZ.UI.Eldritch
             var i = 0;
             if (view) Row(body, i++, pitch, rowH, top, "VIEW", "Your cards on your field", OnViewCards);
             else Row(body, i++, pitch, rowH, top, DuelHereLabel, "Solid Vision · this zone", OnDuelHere);
-            Row(body, i++, pitch, rowH, top, "DECK", null, () => OpenModal(h => DeckCollectionScreen.Build(h, CloseModal, UiPresentation.ArDiskHolo)));
-            Row(body, i++, pitch, rowH, top, "BAG", null, () => OpenModal(h => InventoryScreen.Build(h, CloseModal, UiPresentation.ArDiskHolo)));
-            Row(body, i++, pitch, rowH, top, "ARTIFACTS", null, () => OpenModal(h => ArtifactBoxScreen.Build(h, CloseModal, UiPresentation.ArDiskHolo)));
-            Row(body, i++, pitch, rowH, top, "TOME", null, () => OpenModal(h => SystemsSheets.BuildTome(h, CloseModal, UiPresentation.ArDiskHolo)));
+            Row(body, i++, pitch, rowH, top, "DECK", null, () => OpenModal(h => DeckCollectionScreen.Build(h, CloseModal, pres)));
+            Row(body, i++, pitch, rowH, top, "BAG", null, () => OpenModal(h => InventoryScreen.Build(h, CloseModal, pres)));
+            Row(body, i++, pitch, rowH, top, "ARTIFACTS", null, () => OpenModal(h => ArtifactBoxScreen.Build(h, CloseModal, pres)));
+            Row(body, i++, pitch, rowH, top, "TOME", null, () => OpenModal(h => SystemsSheets.BuildTome(h, CloseModal, pres)));
             Row(body, i++, pitch, rowH, top, "SETTINGS", null, () => OpenModal(h => SettingsScreen.Build(h, null, CloseModal)));
             Row(body, i, pitch, rowH, top, LeaveLabel, null, OnLeave);
 
@@ -103,6 +114,8 @@ namespace WRLDZ.UI.Eldritch
             ModalHost = modal.GetComponent<RectTransform>();
             FloatingPanel.Stretch(ModalHost);
             ModalHost.SetAsLastSibling();
+            if (pres == UiPresentation.NonArPortrait)
+                WRLDZ.UI.MenuV6.SanctuaryChrome.Mark(modal, true, WRLDZ.UI.MenuV6.SanctuaryHost.Cosmos, ownSky: true);
 
             var cam = Session != null && Session.Space != null ? Session.Space.StageCamera : null;
             var disk = Session != null ? Session.PlayerDisk : null;
@@ -120,16 +133,106 @@ namespace WRLDZ.UI.Eldritch
             FreeUiKit.PlaySelect();
         }
 
-        static void Row(Transform body, int index, float pitch, float rowH, float top, string title, string blurb,
+        bool _cosmos;
+
+        /// <summary>Q5: the hub's cosmos lettering (stage px, times the canvas scale).</summary>
+        static class CosmosSizes
+        {
+            public const float Title = 34f, Row = 26f, Blurb = 17f, Zone = 17f;
+        }
+
+        /// <summary>Q5: the cosmos dress — the slate's own image off, its ring / corners / cartouche hidden, a glass plate with a
+        /// gold rim (it blocks taps as the slate did) and the title in the anime lettering where the cartouche was.</summary>
+        static void CosmosDress(HieroglyphPanel p)
+        {
+            if (p == null || p.Root == null) return;
+            var root = p.Root;
+            var face = root.GetComponent<Image>();
+            if (face != null) face.enabled = false;
+            p.EmbersOnOpen = false;
+            foreach (Transform c in root)
+                if (c != p.Body) c.gameObject.SetActive(false);
+            var k = Mathf.Max(.5f, WRLDZ.UI.MenuV6.SheetDraw.CanvasK(root));
+            var go = new GameObject("CosmosPlate", typeof(RectTransform), typeof(CanvasRenderer), typeof(WRLDZ.UI.MenuV6.CosmosPlate));
+            go.transform.SetParent(root, false);
+            go.transform.SetAsFirstSibling();
+            FloatingPanel.Stretch(go.GetComponent<RectTransform>());
+            var plate = go.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+            plate.Chamfer = 22f * k;
+            plate.RimPx = Mathf.Max(1.5f, 2.2f * k);
+            plate.raycastTarget = true;
+            var title = Label(root, "CosmosTitle", PanelTitle, 22, Color.white, TextAnchor.MiddleCenter, true);
+            var tr = title.rectTransform;
+            tr.anchorMin = new Vector2(.06f, 1f);
+            tr.anchorMax = new Vector2(.94f, 1f);
+            tr.pivot = new Vector2(.5f, 1f);
+            tr.sizeDelta = new Vector2(0f, 64f);
+            tr.anchoredPosition = new Vector2(0f, -14f);
+            WRLDZ.UI.MenuV6.AnimeType.Title(title, Mathf.RoundToInt(CosmosSizes.Title * k), 2.2f * k, tracking: 1.6f * k);
+        }
+
+        void Row(Transform body, int index, float pitch, float rowH, float top, string title, string blurb,
             Action onClick)
         {
             var y1 = top - index * pitch;
             var y0 = y1 - rowH;
+            if (_cosmos)
+            {
+                CosmosRow(body, y0, y1, title, blurb, onClick);
+                return;
+            }
+
             // contract note: §7 lists every row as Secondary; the CTA reads through its blurb, not tier.
             var btn = ArcaneButton.Create(body, title, onClick, EldritchTier.Secondary, blurb,
                 titleSize: 18, centerTitle: string.IsNullOrEmpty(blurb));
             if (btn != null && btn.Rect != null)
                 FloatingPanel.Place(btn.Rect, 0.02f, y0, 0.98f, y1);
+        }
+
+        /// <summary>Q5: a hub row as a cosmos plate — a glass capsule (gold for LEAVE ZONE's danger: carnelian), its title in the
+        /// anime lettering, its blurb in the caption face; the whole row is the tap target.</summary>
+        static void CosmosRow(Transform body, float y0, float y1, string title, string blurb, Action onClick)
+        {
+            var k = Mathf.Max(.5f, WRLDZ.UI.MenuV6.SheetDraw.CanvasK(body));
+            var go = new GameObject(title, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(body, false);
+            var hit = go.GetComponent<Image>();
+            hit.sprite = UiFoundation.WhiteSprite();
+            hit.color = new Color(1f, 1f, 1f, 0f);
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = hit;
+            btn.transition = Selectable.Transition.None;
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            var rt = go.GetComponent<RectTransform>();
+            FloatingPanel.Place(rt, 0.02f, y0, 0.98f, y1);
+            var danger = title == LeaveLabel;
+            var pg = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(WRLDZ.UI.MenuV6.CosmosPlate));
+            pg.transform.SetParent(rt, false);
+            FloatingPanel.Stretch(pg.GetComponent<RectTransform>());
+            var plate = pg.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+            plate.Look = danger ? WRLDZ.UI.MenuV6.CosmosPlate.Style.Danger : WRLDZ.UI.MenuV6.CosmosPlate.Style.Glass;
+            plate.Chamfer = 12f * k;
+            plate.raycastTarget = false;
+            go.AddComponent<WRLDZ.UI.MenuV6.CosmosPlateHover>().Plate = plate;
+            var hasBlurb = !string.IsNullOrEmpty(blurb);
+            var t = Label(rt, "Title", title, 18, Color.white, hasBlurb ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, true);
+            var trt = t.rectTransform;
+            trt.anchorMin = new Vector2(.06f, hasBlurb ? .46f : .08f);
+            trt.anchorMax = new Vector2(.94f, .92f);
+            trt.offsetMin = trt.offsetMax = Vector2.zero;
+            if (danger)
+                WRLDZ.UI.MenuV6.AnimeType.Title(t, Mathf.RoundToInt(CosmosSizes.Row * k), 1.8f * k, WRLDZ.UI.MenuV6.CosmosPaint.CarnelianBands,
+                    tracking: 1.2f * k);
+            else WRLDZ.UI.MenuV6.AnimeType.Title(t, Mathf.RoundToInt(CosmosSizes.Row * k), 1.8f * k, tracking: 1.2f * k);
+            t.alignment = hasBlurb ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+            if (!hasBlurb) return;
+            var b = Label(rt, "Blurb", blurb, 13, Color.white, TextAnchor.MiddleLeft, false);
+            var brt = b.rectTransform;
+            brt.anchorMin = new Vector2(.06f, .08f);
+            brt.anchorMax = new Vector2(.94f, .46f);
+            brt.offsetMin = brt.offsetMax = Vector2.zero;
+            WRLDZ.UI.MenuV6.AnimeType.Sub(b, Mathf.RoundToInt(CosmosSizes.Blurb * k));
+            b.alignment = TextAnchor.MiddleLeft;
         }
 
         static Text Label(Transform parent, string name, string text, int size, Color color, TextAnchor align,
