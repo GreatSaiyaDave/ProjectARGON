@@ -111,6 +111,8 @@ namespace WRLDZ.UI.MenuV6
                 tt.horizontalOverflow = row ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
                 // fitted once its button has its real width (at paint time it still has the default 100 x 100 rect)
                 if (!row) AnimeFit.Attach(tt, size, Mathf.RoundToInt(size * .6f));
+                // Q4f: a row grows to its wrapped words (a story stage's blurb ran two lines into a one-line row and was cut)
+                else CosmosRowFit.Attach(btn, tt, RowMin(port) * k, 10f * k);
             }
 
             var blurb = t.Find("Blurb");
@@ -409,6 +411,64 @@ namespace WRLDZ.UI.MenuV6
         public void OnDeselect(BaseEventData e)
         {
             if (Plate != null) Plate.Lit = _keep;
+        }
+    }
+
+    /// <summary>
+    /// Q4f: a cosmos list row as tall as its words. The row's title wraps at the row's width and is cut to its rect
+    /// (HubChrome.ListRow truncates it after the painter ran), so a long line — a story stage's name and blurb — lost its
+    /// second line in a fixed 64 / 76 px row. This layout element (above the row's own LayoutElement) asks for the title's
+    /// wrapped height over the title's share of the row, plus a margin, and never less than the row's own height.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class CosmosRowFit : UIBehaviour, ILayoutElement
+    {
+        Text _title;
+        float _min, _pad, _need = -1f, _lastW = -1f;
+
+        public static CosmosRowFit Attach(Component row, Text title, float min, float pad)
+        {
+            if (row == null || title == null) return null;
+            if (!row.TryGetComponent(out CosmosRowFit f)) f = row.gameObject.AddComponent<CosmosRowFit>();
+            f._title = title;
+            f._min = min;
+            f._pad = pad;
+            f._need = -1f;
+            return f;
+        }
+
+        public float minWidth => -1f;
+        public float preferredWidth => -1f;
+        public float flexibleWidth => -1f;
+        public float minHeight => Need();
+        public float preferredHeight => Need();
+        public float flexibleHeight => -1f;
+        public int layoutPriority => 2;   // over the row's LayoutElement (1)
+
+        public void CalculateLayoutInputHorizontal() { }
+
+        public void CalculateLayoutInputVertical() => _need = -1f;
+
+        float Need()
+        {
+            if (_need >= 0f) return _need;
+            var floor = _min;
+            if (TryGetComponent(out LayoutElement le)) floor = Mathf.Max(floor, Mathf.Max(le.minHeight, le.preferredHeight));
+            if (_title == null) return _need = floor;
+            var tr = _title.rectTransform;
+            if (tr.rect.width <= 1f) return _need = floor;   // not laid out yet: the row's own height
+            var share = Mathf.Max(.2f, tr.anchorMax.y - tr.anchorMin.y);
+            return _need = Mathf.Max(floor, Mathf.Ceil(_title.preferredHeight / share + _pad));
+        }
+
+        protected override void OnRectTransformDimensionsChange()
+        {
+            if (!IsActive()) return;
+            var w = ((RectTransform)transform).rect.width;
+            if (Mathf.Abs(w - _lastW) < .5f) return;   // only a new width re-wraps the words
+            _lastW = w;
+            _need = -1f;
+            LayoutRebuilder.MarkLayoutForRebuild((RectTransform)transform);
         }
     }
 
