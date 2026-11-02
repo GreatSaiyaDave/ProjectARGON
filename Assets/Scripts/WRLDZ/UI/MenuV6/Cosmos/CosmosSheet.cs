@@ -459,19 +459,23 @@ namespace WRLDZ.UI.MenuV6
             if (_title == null) return _need = floor;
             var tr = _title.rectTransform;
             if (tr.rect.width <= 1f) return _need = floor;   // not laid out yet: the row's own height
-            if (Lines.Count(_title, tr.rect.width) <= 1) return _need = floor;   // one line: the row's own height
+            if (WrapLines.Count(_title, tr.rect.width) <= 1) return _need = floor;   // one line: the row's own height
             var share = Mathf.Max(.2f, tr.anchorMax.y - tr.anchorMin.y);
             return _need = Mathf.Max(floor, Mathf.Ceil(_title.preferredHeight / share + _pad));
         }
 
-        /// <summary>How many lines a Text's words take at a width (explicit breaks and wrapping).</summary>
-        static class Lines
+        /// <summary>How many lines a Text's words take at a width (explicit breaks and wrapping). Counted with vertical
+        /// overflow on: the row title truncates (HubChrome.ListRow), and a truncating generator over a zero height lays
+        /// out no lines at all (q4g's counter returned 0, so no row ever grew; measured in the Editor 2026-11-01: 0 vs 4).</summary>
+        static class WrapLines
         {
             public static int Count(Text t, float width)
             {
                 if (t == null || string.IsNullOrEmpty(t.text)) return 0;
                 var gen = t.cachedTextGeneratorForLayout;
-                gen.Populate(t.text, t.GetGenerationSettings(new Vector2(width, 0f)));
+                var settings = t.GetGenerationSettings(new Vector2(width, 0f));
+                settings.verticalOverflow = VerticalWrapMode.Overflow;
+                gen.Populate(t.text, settings);
                 return gen.lineCount;
             }
         }
