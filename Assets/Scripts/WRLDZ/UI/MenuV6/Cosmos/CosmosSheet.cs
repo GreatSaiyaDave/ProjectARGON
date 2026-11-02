@@ -418,7 +418,9 @@ namespace WRLDZ.UI.MenuV6
     /// Q4f: a cosmos list row as tall as its words. The row's title wraps at the row's width and is cut to its rect
     /// (HubChrome.ListRow truncates it after the painter ran), so a long line — a story stage's name and blurb — lost its
     /// second line in a fixed 64 / 76 px row. This layout element (above the row's own LayoutElement) asks for the title's
-    /// wrapped height over the title's share of the row, plus a margin, and never less than the row's own height.
+    /// wrapped height over the title's share of the row, plus a margin, and never less than the row's own height — and only
+    /// for words that run to two lines or more: a one-line row keeps its own height (q4g: the display face's tall line box
+    /// made every one-line row ~10 % taller, and SETTINGS' last DUEL row slid under ABOUT).
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class CosmosRowFit : UIBehaviour, ILayoutElement
@@ -457,8 +459,21 @@ namespace WRLDZ.UI.MenuV6
             if (_title == null) return _need = floor;
             var tr = _title.rectTransform;
             if (tr.rect.width <= 1f) return _need = floor;   // not laid out yet: the row's own height
+            if (Lines.Count(_title, tr.rect.width) <= 1) return _need = floor;   // one line: the row's own height
             var share = Mathf.Max(.2f, tr.anchorMax.y - tr.anchorMin.y);
             return _need = Mathf.Max(floor, Mathf.Ceil(_title.preferredHeight / share + _pad));
+        }
+
+        /// <summary>How many lines a Text's words take at a width (explicit breaks and wrapping).</summary>
+        static class Lines
+        {
+            public static int Count(Text t, float width)
+            {
+                if (t == null || string.IsNullOrEmpty(t.text)) return 0;
+                var gen = t.cachedTextGeneratorForLayout;
+                gen.Populate(t.text, t.GetGenerationSettings(new Vector2(width, 0f)));
+                return gen.lineCount;
+            }
         }
 
         protected override void OnRectTransformDimensionsChange()
