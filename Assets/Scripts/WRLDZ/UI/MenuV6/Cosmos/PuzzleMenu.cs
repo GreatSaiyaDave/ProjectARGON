@@ -209,7 +209,10 @@ namespace WRLDZ.UI.MenuV6
             if (parts.Quit != null) hidden.Add(parts.Quit.gameObject);
             SlateLink.Make(parts.Stage, new[] { "News1", "News1Sub", "icon_tear" }, parts.MapBack);
             if (parts.Recess.TryGetValue("bazaar", out var bz)) SlateLink.Make(parts.Stage, new[] { "News2", "News2Sub", "icon_tablet" }, bz);
-            if (parts.Recess.TryGetValue("story", out var sy)) SlateLink.Make(parts.Stage, new[] { "Event", "EventSub", "icon_tower" }, sy);
+            // Q4e: the day's task opens Mr. Referobot's CHALLENGES board (its progress and reward); STORY without that route
+            var openChallenges = stage.Hooks?.OpenChallenges;
+            if (openChallenges != null) SlateLink.Make(parts.Stage, new[] { "Event", "EventSub", "icon_tower" }, openChallenges);
+            else if (parts.Recess.TryGetValue("story", out var sy)) SlateLink.Make(parts.Stage, new[] { "Event", "EventSub", "icon_tower" }, sy);
             // the Stone's label hover rig re-applies its own rest tracking and colours to the titles: the universe's labels
             // light through their pieces instead
             if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "recessLabels");
@@ -614,7 +617,18 @@ namespace WRLDZ.UI.MenuV6
 
         internal static SlateLink Make(RectTransform stage, string[] names, ArcaneButton target)
         {
-            if (stage == null || target == null || names == null) return null;
+            if (target == null) return null;
+            var tb = target.Button as Button;
+            return Make(stage, names, () =>
+            {
+                if (tb != null && tb.interactable) tb.onClick.Invoke();
+            });
+        }
+
+        /// <summary>Q4e: a slate line linked to a route (no control on the stage to press).</summary>
+        internal static SlateLink Make(RectTransform stage, string[] names, Action tap)
+        {
+            if (stage == null || tap == null || names == null) return null;
             RectTransform first = null;
             var min = new Vector2(float.MaxValue, float.MaxValue);
             var max = new Vector2(float.MinValue, float.MinValue);
@@ -650,11 +664,7 @@ namespace WRLDZ.UI.MenuV6
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
             btn.transition = Selectable.Transition.None;
-            var tb = target.Button as Button;
-            btn.onClick.AddListener(() =>
-            {
-                if (tb != null && tb.interactable) tb.onClick.Invoke();
-            });
+            btn.onClick.AddListener(() => tap());
             var link = go.AddComponent<SlateLink>();
             var line = new GameObject("Underline", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
             line.transform.SetParent(go.transform, false);

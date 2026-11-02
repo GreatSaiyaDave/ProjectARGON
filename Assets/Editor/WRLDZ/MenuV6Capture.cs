@@ -1635,6 +1635,33 @@ namespace WRLDZ.EditorTools
                                    (sheet != null && sheet.gameObject.activeInHierarchy ? "the LEDGER sheet (two taps)" : "its screen") + "; frame " + frame);
                         Shot("q4_" + lay + "_tap_" + ctl, 1);
                     }
+
+                    // Q4e: the slate's EVENTS line opens Mr. Referobot's CHALLENGES board
+                    if (string.CompareOrdinal(_phase, "q4e") >= 0)
+                    {
+                        var menu = Rebuild();
+                        yield return Wait(2.4f);
+                        var link = Find(menu.MenuCanvas, "Link_Event");
+                        if (link == null) _notes.Add("q4e " + lay + ": no Link_Event");
+                        else
+                        {
+                            var lb = link.GetComponent<Button>();
+                            if (lb != null) lb.onClick.Invoke();
+                            yield return Wait(2.6f);
+                            var open = "?";
+                            foreach (var shell in FindObjectsByType<WRLDZ.UI.Shell.MenuShell>(FindObjectsSortMode.None))
+                                if (shell != null && shell.OverlayOnly)
+                                    foreach (var pm in shell.GetComponentsInChildren<RectTransform>(false))
+                                        if (pm.name.StartsWith("PhoneMenu_"))
+                                        {
+                                            open = pm.name;
+                                            break;
+                                        }
+
+                            _notes.Add("q4e " + lay + " EVENTS line -> " + open);
+                            Shot("q4e_" + lay + "_challenges", 1);
+                        }
+                    }
                 }
 
                 // Q4c: VIEW enters Zone Mode with the player's own cards; seat a few and look at the stage
@@ -1677,6 +1704,22 @@ namespace WRLDZ.EditorTools
                             yield return Wait(3f);
                             _notes.Add("q4c " + lay + " VIEW seated " + panel.Seated + " · last " + panel.LastSeated);
                             Shot("q4c_" + lay + "_view_seated", 1);
+
+                            // Q4e: the wrist hub in VIEW: a VIEW row (no DUEL HERE) and the zone line "Zone Mode · View"
+                            if (string.CompareOrdinal(_phase, "q4e") >= 0 && s != null)
+                            {
+                                s.OnHubTapped();
+                                yield return Wait(1.6f);
+                                var hub = s.HubMenu;
+                                var rows = new List<string>();
+                                if (hub != null)
+                                    foreach (var tx in hub.GetComponentsInChildren<Text>(false))
+                                        if (tx != null && !string.IsNullOrEmpty(tx.text) && tx.text.Length < 40) rows.Add(tx.text);
+                                _notes.Add("q4e " + lay + " VIEW hub: " + (hub != null ? string.Join(" | ", rows) : "NONE"));
+                                Shot("q4e_" + lay + "_view_hub", 1);
+                                if (s.HubMenu != null) s.OnHubTapped();
+                                yield return Wait(.6f);
+                            }
                         }
 
                         if (s != null) s.Exit();

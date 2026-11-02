@@ -161,6 +161,13 @@ namespace WRLDZ.UI.Eldritch
             StartCoroutine(BindWhenReady());
         }
 
+        /// <summary>Q4e: open the session's VIEW panel (the hub's VIEW row).</summary>
+        public static void Reveal(ZoneModeSession s)
+        {
+            var p = s != null && s.CanvasRoot != null ? s.CanvasRoot.GetComponentInChildren<ZoneViewPanel>(true) : null;
+            if (p != null) p.SetOpen(true);
+        }
+
         void SetOpen(bool open)
         {
             FreeUiKit.PlaySelect();
@@ -383,6 +390,7 @@ namespace WRLDZ.UI.Eldritch
                 if (_s.PlayerDisk != null)
                     foreach (var b in _s.PlayerDisk.GetComponentsInChildren<ArDiskDuelButton>(true))
                         if (b != null) b.gameObject.SetActive(false);   // a tap on the disk views, it never starts a duel here
+                if (_s.TapRouter != null) _s.TapRouter.OnDuelMode = null;   // Q4e: nor does the disk's DUEL gesture
                 sys.SetHandVolumeVisible(false);
                 if (sys.OppDisk != null) sys.OppDisk.gameObject.SetActive(false);
                 sys.DeployForDuelOnly(0f);

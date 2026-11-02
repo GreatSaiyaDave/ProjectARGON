@@ -28,7 +28,9 @@ namespace WRLDZ.UI.Shell
         /// <summary>Sandbox: seat cards on the Spirit Dueler to preview models.</summary>
         FreeView,
         /// <summary>Host / join tournament rooms (not a map pin).</summary>
-        Tournament
+        Tournament,
+        /// <summary>Q4e: Mr. Referobot's challenge board (dailies, weekly, breakthrough, quiz). Appended: ids are ints.</summary>
+        Challenges
     }
 
     /// <summary>How a menu is presented (dual UI rule).</summary>

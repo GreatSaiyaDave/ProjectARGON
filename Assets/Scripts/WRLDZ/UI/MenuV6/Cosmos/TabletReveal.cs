@@ -36,7 +36,9 @@ namespace WRLDZ.UI.MenuV6
             UiTheme.Stretch(rt);
             var dim = go.GetComponent<Image>();
             dim.sprite = UiFoundation.WhiteSprite();
-            dim.color = new Color(CosmosPaint.DimInk.r, CosmosPaint.DimInk.g, CosmosPaint.DimInk.b, .82f);
+            // nearly opaque: UI blends in linear space here, so .82 left a white label at about 46 % brightness (18 % linear),
+            // crossing the card names; .95 leaves it near 25 % (5 % linear) and the pull stands alone over a faint universe
+            dim.color = new Color(CosmosPaint.DimInk.r, CosmosPaint.DimInk.g, CosmosPaint.DimInk.b, .95f);
             var r = go.AddComponent<TabletReveal>();
             go.GetComponent<Button>().onClick.AddListener(() =>
             {

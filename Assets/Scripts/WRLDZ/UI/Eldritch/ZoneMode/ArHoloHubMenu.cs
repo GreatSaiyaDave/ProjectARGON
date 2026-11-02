@@ -76,7 +76,9 @@ namespace WRLDZ.UI.Eldritch
 
             var body = Panel.Body != null ? Panel.Body : Panel.Root;
 
-            var zone = Session != null ? Session.ZoneTitle : "Preview";
+            // Q4e: VIEW is a viewer — no duel from its hub, and its zone line names the mode
+            var view = Session != null && Session.ZoneId == ZoneModeSession.ViewZoneId;
+            var zone = Session != null ? (view ? "Zone Mode · " + Session.ZoneTitle : Session.ZoneTitle) : "Preview";
             var sub = Label(body, "Zone", zone, 13, EldritchPalette.TextMuted, TextAnchor.MiddleCenter, false);
             FloatingPanel.Place(sub.rectTransform, 0.04f, 0.905f, 0.96f, 0.975f);
 
@@ -87,7 +89,8 @@ namespace WRLDZ.UI.Eldritch
             var pitch = (top - bottom) / rows;
             var rowH = pitch * 0.88f;
             var i = 0;
-            Row(body, i++, pitch, rowH, top, DuelHereLabel, "Solid Vision · this zone", OnDuelHere);
+            if (view) Row(body, i++, pitch, rowH, top, "VIEW", "Your cards on your field", OnViewCards);
+            else Row(body, i++, pitch, rowH, top, DuelHereLabel, "Solid Vision · this zone", OnDuelHere);
             Row(body, i++, pitch, rowH, top, "DECK", null, () => OpenModal(h => DeckCollectionScreen.Build(h, CloseModal, UiPresentation.ArDiskHolo)));
             Row(body, i++, pitch, rowH, top, "BAG", null, () => OpenModal(h => InventoryScreen.Build(h, CloseModal, UiPresentation.ArDiskHolo)));
             Row(body, i++, pitch, rowH, top, "ARTIFACTS", null, () => OpenModal(h => ArtifactBoxScreen.Build(h, CloseModal, UiPresentation.ArDiskHolo)));
@@ -143,6 +146,16 @@ namespace WRLDZ.UI.Eldritch
             t.verticalOverflow = VerticalWrapMode.Overflow;
             t.raycastTarget = false;
             return t;
+        }
+
+        /// <summary>Q4e: VIEW's first row — the hub folds away and the VIEW panel opens.</summary>
+        void OnViewCards()
+        {
+            var s = Session;
+            if (s == null) return;
+            // the session's toggle closes this hub; on lenses nothing could reopen it (no tap surface), so it stays
+            if (s.HubMenu == this && !WRLDZ.Presentation.ArPresentationTarget.IsWearable) s.OnHubTapped();
+            ZoneViewPanel.Reveal(s);
         }
 
         void OnDuelHere()

@@ -233,8 +233,12 @@ namespace WRLDZ.UI.Shell
         }
 
         /// <summary>Show a real screen for a menu id (PvAI create / formats mount full UIs).</summary>
+        /// <summary>Q4e: CHALLENGES was opened from STORY's row (its BACK goes back to STORY); cleared on use.</summary>
+        bool _challengesBackToStory;
+
         public void ShowOverlay(MenuId id)
         {
+            if (id != MenuId.Challenges) _challengesBackToStory = false;
             DualMenuPresenter.HideTransientMenus();
             // the deck builder paints itself (P4: the offering hall), never through the Sanctuary painters; every other sheet is
             // a v6.3 sheet
@@ -371,8 +375,23 @@ namespace WRLDZ.UI.Shell
 
             if (id == MenuId.StorySeason)
             {
-                var story = SystemsSheets.BuildStory(ModalHost, CloseCurrent);
+                var story = SystemsSheets.BuildStory(ModalHost, CloseCurrent, openChallenges: () =>
+                {
+                    _challengesBackToStory = true;   // its BACK returns here, not home
+                    ShowOverlay(MenuId.Challenges);
+                });
                 _overlays[id] = story.gameObject;
+                PresentMounted();
+                return;
+            }
+
+            if (id == MenuId.Challenges)
+            {
+                var toStory = _challengesBackToStory;
+                _challengesBackToStory = false;
+                var challenges = SystemsSheets.BuildChallenges(ModalHost,
+                    toStory ? () => ShowOverlay(MenuId.StorySeason) : CloseCurrent);
+                _overlays[id] = challenges.gameObject;
                 PresentMounted();
                 return;
             }
@@ -521,6 +540,7 @@ namespace WRLDZ.UI.Shell
             MenuId.Trade => "TRADE",
             MenuId.ZonePrompt => "ZONE MODE",
             MenuId.Tournament => "TOURNAMENT",
+            MenuId.Challenges => "CHALLENGES",
             _ => id.ToString().ToUpperInvariant()
         };
 

@@ -34,6 +34,9 @@ namespace WRLDZ.UI.MenuV6
         {
             public Action OpenDeckHub, ShowInventory, OpenStory, OpenBazaar, OpenFreeView, OpenSettings;
             public Action OpenDuelChoice, GoOverworld, OpenQuitConfirm, OpenAvatarMenus;
+
+            /// <summary>Q4e: the CHALLENGES sheet (the slate's EVENTS line links to it).</summary>
+            public Action OpenChallenges;
         }
 
         // The six recesses: layout id, the old hub's control name, the label and sub-line (the approved copy,
@@ -127,6 +130,9 @@ namespace WRLDZ.UI.MenuV6
         public Text NameLabel { get; private set; }
 
         Handlers _h;
+
+        /// <summary>Q4e: the handler table this stage was built with (the universe's slate links route through it).</summary>
+        internal Handlers Hooks => _h;
         Rect _stageRect;
         Vector2 _lastRootSize;
         bool Land => Kind == MenuLayoutKind.Landscape;

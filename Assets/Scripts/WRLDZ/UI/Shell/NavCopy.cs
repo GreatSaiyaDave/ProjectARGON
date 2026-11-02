@@ -34,6 +34,7 @@ namespace WRLDZ.UI.Shell
             MenuId.FreeView => "FREE VIEW",
             MenuId.Tournament => "TOURNEY",
             MenuId.Trade => "TRADE",
+            MenuId.Challenges => "CHALLENGES",
             _ => id.ToString().ToUpperInvariant()
         };
 
@@ -52,6 +53,7 @@ namespace WRLDZ.UI.Shell
             MenuId.FreeView => "Place cards · view models",
             MenuId.Tournament => "Host a room · start when enough join",
             MenuId.Trade => "Move cards · transport",
+            MenuId.Challenges => "Mr. Referobot's dailies",
             _ => ""
         };
 

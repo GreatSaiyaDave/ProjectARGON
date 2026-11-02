@@ -166,7 +166,8 @@ namespace WRLDZ.UI
                 OpenDuelChoice = OpenDuelChoice,
                 GoOverworld = OpenWorldMap,
                 OpenQuitConfirm = OpenQuitConfirm,
-                OpenAvatarMenus = OpenAvatarMenus
+                OpenAvatarMenus = OpenAvatarMenus,
+                OpenChallenges = OpenChallenges
             };
             var stage = MenuV6Stage.Build(canvas, handlers, kind, Entry);
             _v6 = stage;
@@ -870,6 +871,9 @@ namespace WRLDZ.UI
         void OpenBazaar() => OpenHubOverlay(MenuId.Bazaar);
 
         void OpenStory() => OpenHubOverlay(MenuId.StorySeason);
+
+        /// <summary>Q4e: Mr. Referobot's challenge board (the slate's EVENTS line).</summary>
+        void OpenChallenges() => OpenHubOverlay(MenuId.Challenges);
 
         void OpenSettings() => OpenHubOverlay(MenuId.Settings);
 

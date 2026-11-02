@@ -87,58 +87,14 @@ namespace WRLDZ.UI.Shell
             return frame.Root;
         }
 
-        public static RectTransform BuildStory(Transform modalHost, Action onClose, UiPresentation? force = null)
+        /// <param name="openChallenges">Q4e: the shell's route to the CHALLENGES sheet (a row at the end of the journal);
+        /// without one (the AR companion) Mr. Referobot's challenges stay on this sheet, under the story.</param>
+        public static RectTransform BuildStory(Transform modalHost, Action onClose, UiPresentation? force = null,
+            Action openChallenges = null)
         {
             var frame = DualMenuPresenter.BuildFrame(
                 modalHost, "STORY", null, onClose, force);   // owner 2026-11-01: "remove 'Season 1 duelist kingdom'"
             var (list, status) = ListHost(frame.BodyHost);
-
-            void AnswerQuiz(PlayerProgress progress, LocalAccountStore.Account account, Text statusText,
-                Action refresh, bool kuribohs)
-            {
-                if (ShellLoops.TryAnswerQuiz(progress, account?.inventory, kuribohs, out var err))
-                {
-                    FreeUiKit.PlayConfirm();
-                    ProgressionService.Persist(account);
-                    refresh();
-                }
-                else
-                {
-                    FreeUiKit.PlayClick();
-                    statusText.text = err ?? "No quiz.";
-                }
-            }
-
-            void ClaimQuest(PlayerProgress progress, LocalAccountStore.Account account, Text statusText,
-                Action refresh, string id)
-            {
-                if (QuestService.TryClaim(progress, account?.inventory, id, out var err))
-                {
-                    FreeUiKit.PlayConfirm();
-                    ProgressionService.Persist(account);
-                    refresh();
-                    statusText.text = "Claimed  ·  " + QuestService.RewardLine(id);
-                }
-                else
-                {
-                    FreeUiKit.PlayClick();
-                    statusText.text = err ?? "Claim failed";
-                }
-            }
-
-            void QuestRow(Transform host, PlayerProgress progress, LocalAccountStore.Account account,
-                Text statusText, Action refresh, QuestSlot slot)
-            {
-                if (slot == null) return;
-                var done = slot.progress >= slot.goal;
-                var label = slot.title + "  ·  " + slot.progress + "/" + slot.goal
-                            + (slot.claimed ? "  ·  claimed"
-                                : done ? "  ·  tap to claim  ·  " + QuestService.RewardLine(slot.id) : "");
-                var id = slot.id;
-                Row(host, label, slot.claimed || !done
-                    ? null
-                    : () => ClaimQuest(progress, account, statusText, refresh, id));
-            }
 
             void Refresh()
             {
@@ -154,120 +110,49 @@ namespace WRLDZ.UI.Shell
                     ? $"Lv{p?.level ?? 1} · next {current.opponentName}"
                     : $"Lv{p?.level ?? 1} · Season 1 complete";
 
-                var quests = QuestService.Ensure(p);
-                RefereeHead(list);
-                Head(list, "TODAY");
-                if (quests?.slots != null)
-                {
-                    for (var i = 0; i < quests.slots.Length; i++)
-                        QuestRow(list, p, acc, status, Refresh, quests.slots[i]);
-                }
-
-                Head(list, "THIS WEEK");
-                if (quests != null)
-                {
-                    var weekDone = quests.weeklyProgress >= QuestService.WeeklyGoal;
-                    var weekLabel = "Win 3 duels  ·  " + quests.weeklyProgress + "/" + QuestService.WeeklyGoal
-                                    + (quests.weeklyClaimed ? "  ·  claimed"
-                                        : weekDone ? "  ·  tap to claim  ·  " + QuestService.RewardLine(QuestService.WeeklyWins)
-                                        : "");
-                    Row(list, weekLabel, quests.weeklyClaimed || !weekDone
-                        ? null
-                        : () => ClaimQuest(p, acc, status, Refresh, QuestService.WeeklyWins));
-                }
-
-                Head(list, "BREAKTHROUGH");
-                if (quests != null)
-                {
-                    var ready = quests.stamps >= QuestService.StampsToBreak;
-                    var stampLabel = "Referobot stamps  ·  " + quests.stamps + "/" + QuestService.StampsToBreak
-                                     + (ready ? "  ·  tap to claim  ·  " + QuestService.RewardLine(QuestService.Breakthrough) : "");
-                    Row(list, stampLabel, ready
-                        ? () => ClaimQuest(p, acc, status, Refresh, QuestService.Breakthrough)
-                        : null);
-                }
-
-                Head(list, "NEXT PERK");
-                Row(list, QuestService.NextPerkLine(p?.level ?? 1), null);
+                // Q4e (owner, 2026-11-01: "Story is accessed via Story zones on the overworld"): the story leads — its zones
+                // and stages first. The AR companion (a live AR duel) lists them without launching one.
+                var inDuel = force == UiPresentation.ArDiskHolo;
+                StoryJournal.Stages(list, p, catalog, StoryOnMap() && !inDuel, !inDuel, onClose);
 
                 Head(list, "KURIBOH BOND");
                 Row(list, $"Bond  {p?.kuribohBond ?? 0}/10  ·  {p?.Team}.  A won story duel adds one. No extra prize.",
                     null);
 
-                Head(list, "REFEROBOT QUIZ");
-                if (p != null && ShellLoops.QuizReady(p))
+                if (openChallenges != null)
                 {
-                    Row(list, "Who woke Mr. Referobot?", null);
-                    Row(list, "The three Kuribohs", () => AnswerQuiz(p, acc, status, Refresh, true));
-                    Row(list, "KaibaCorp alone", () => AnswerQuiz(p, acc, status, Refresh, false));
-                }
-                else
-                {
-                    Row(list, p != null && p.level >= 10
-                        ? $"Answered through level {p.quizClaimedThrough}. Next gate is later."
-                        : "Opens at level 10.", null);
-                }
-
-                // Q4c (owner, 2026-11-01: "Story is accessed via Story zones on the overworld"): with the map's location live,
-                // a stage is played at a Story zone (this sheet is its journal, FIND ON MAP walks there); with no GPS (Desktop
-                // Lab, the Editor, location off) the GDD's digital path keeps a PLAY HERE row (GDD:33, :435)
-                var onMap = StoryOnMap() && force != UiPresentation.ArDiskHolo;   // the AR companion never leaves a live duel
-                if (onMap)
-                {
-                    Head(list, "STORY ZONES");
-                    Row(list, "FIND ON MAP  ·  Story zones open the next stage", () =>
+                    Head(list, "CHALLENGES");
+                    Row(list, "Mr. Referobot  ·  dailies, weekly, breakthrough, quiz", () =>
                     {
                         FreeUiKit.PlayConfirm();
-                        onClose?.Invoke();
-                        AppSession.Ensure().GoOverworld();
+                        openChallenges();
                     });
                 }
+                else
+                    Challenges.Rows(list, status, Refresh, p, acc);
+            }
 
-                var gates = StoryCampaignService.Gates();
-                for (var g = 0; g < gates.Count; g++)
-                {
-                    var gate = gates[g];
-                    if (gate == null) continue;
-                    Head(list, gate.title.ToUpperInvariant());
-                    var ids = StoryCampaignService.StageIdsForGate(gate);
-                    for (var s = 0; s < ids.Length; s++)
-                    {
-                        var stage = StoryCampaignService.Stage(ids[s]);
-                        if (stage == null) continue;
-                        var cleared = StoryCampaignService.IsCleared(p, stage.id);
-                        var locked = StoryCampaignService.IsLocked(p, stage.id);
-                        var pip = string.IsNullOrEmpty(stage.erazBandId)
-                            ? catalog.erazBandId
-                            : stage.erazBandId;
-                        string mark;
-                        if (cleared) mark = "CLEARED";
-                        else if (locked) mark = "LOCKED";
-                        else mark = "OPEN";
-                        var line = stage.opponentName + "  ·  " + stage.startingLp + " LP  ·  " + pip
-                                   + "  ·  " + mark;
-                        if (!cleared && !locked)
-                            line += "\n" + stage.blurb + (onMap ? "  ·  at a Story zone" : "  ·  PLAY HERE · no GPS");
-                        var playable = !locked && !onMap;
-                        var stageId = stage.id;
-                        Row(list, line, playable
-                            ? () =>
-                            {
-                                var st = StoryCampaignService.Stage(stageId);
-                                if (st == null || !StoryCampaignService.CanPlay(p, st.id))
-                                {
-                                    FreeUiKit.PlayClick();
-                                    return;
-                                }
+            Refresh();
+            return frame.Root;
+        }
 
-                                FreeUiKit.PlayConfirm();
-                                var cfg = MapZoneService.MakeStoryEra(st, st.id, digital: true);
-                                cfg.PreferDigital = true;
-                                onClose?.Invoke();
-                                AppSession.Ensure().StartArDuel(cfg);
-                            }
-                            : null);
-                    }
-                }
+        /// <summary>Q4e (the Q4 plan's CHALLENGES sheet): Mr. Referobot's board — today's three tasks, the week, the stamp
+        /// breakthrough, the next perk and his quiz — each row with its reward. The menu's EVENTS line opens it.</summary>
+        public static RectTransform BuildChallenges(Transform modalHost, Action onClose, UiPresentation? force = null)
+        {
+            var frame = DualMenuPresenter.BuildFrame(modalHost, "CHALLENGES", null, onClose, force);
+            var (list, status) = ListHost(frame.BodyHost);
+
+            void Refresh()
+            {
+                FloatingPanel.DestroyChildrenNow(list);
+                var acc = AppSession.Ensure().Account;
+                acc?.EnsureProgress();
+                acc?.EnsureInventory();
+                var p = acc?.progress;
+                var ready = Challenges.ReadyCount(QuestService.Ensure(p), p);
+                status.text = $"Lv{p?.level ?? 1} · " + (ready > 0 ? ready + " ready to claim" : "nothing to claim yet");
+                Challenges.Rows(list, status, Refresh, p, acc);
             }
 
             Refresh();
@@ -639,6 +524,193 @@ namespace WRLDZ.UI.Shell
             if (last == null) return;
             var t = last.GetComponentInChildren<Text>();
             if (t != null && !open) t.color = DuelystUi.TextMuted;
+        }
+
+        /// <summary>Q4e: the STORY sheet's journal, shown first — the Story zones (FIND ON MAP, with the map's location live)
+        /// and the season's gates and stages (played here only without GPS: the digital path; never from inside a live
+        /// duel, <paramref name="canLaunch"/> false).</summary>
+        static class StoryJournal
+        {
+            public static void Stages(Transform list, PlayerProgress p, StoryCatalogFile catalog, bool onMap, bool canLaunch,
+                Action onClose)
+            {
+                // Q4c: with the map's location live a stage is played at a Story zone (FIND ON MAP walks there); with no GPS
+                // (Desktop Lab, the Editor, location off) the GDD's digital path keeps a PLAY HERE row (GDD:33, :435)
+                if (onMap)
+                {
+                    Head(list, "STORY ZONES");
+                    Row(list, "FIND ON MAP  ·  Story zones open the next stage", () =>
+                    {
+                        FreeUiKit.PlayConfirm();
+                        onClose?.Invoke();
+                        // already on the map (its own STORY button): closing the sheet is the walk back, not a reload
+                        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != AppSession.SceneOverworld)
+                            AppSession.Ensure().GoOverworld();
+                    });
+                }
+
+                var gates = StoryCampaignService.Gates();
+                for (var g = 0; g < gates.Count; g++)
+                {
+                    var gate = gates[g];
+                    if (gate == null) continue;
+                    Head(list, gate.title.ToUpperInvariant());
+                    var ids = StoryCampaignService.StageIdsForGate(gate);
+                    for (var s = 0; s < ids.Length; s++)
+                    {
+                        var stage = StoryCampaignService.Stage(ids[s]);
+                        if (stage == null) continue;
+                        var cleared = StoryCampaignService.IsCleared(p, stage.id);
+                        var locked = StoryCampaignService.IsLocked(p, stage.id);
+                        var pip = string.IsNullOrEmpty(stage.erazBandId)
+                            ? catalog.erazBandId
+                            : stage.erazBandId;
+                        string mark;
+                        if (cleared) mark = "CLEARED";
+                        else if (locked) mark = "LOCKED";
+                        else mark = "OPEN";
+                        var line = stage.opponentName + "  ·  " + stage.startingLp + " LP  ·  " + pip
+                                   + "  ·  " + mark;
+                        if (!cleared && !locked)
+                            line += "\n" + stage.blurb + (!canLaunch ? "  ·  after this duel"
+                                : onMap ? "  ·  at a Story zone" : "  ·  PLAY HERE · no GPS");
+                        var playable = !locked && !onMap && canLaunch;
+                        var stageId = stage.id;
+                        Row(list, line, playable
+                            ? () =>
+                            {
+                                var st = StoryCampaignService.Stage(stageId);
+                                if (st == null || !StoryCampaignService.CanPlay(p, st.id))
+                                {
+                                    FreeUiKit.PlayClick();
+                                    return;
+                                }
+
+                                FreeUiKit.PlayConfirm();
+                                var cfg = MapZoneService.MakeStoryEra(st, st.id, digital: true);
+                                cfg.PreferDigital = true;
+                                onClose?.Invoke();
+                                AppSession.Ensure().StartArDuel(cfg);
+                            }
+                            : null);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Q4e: Mr. Referobot's challenge rows (on the CHALLENGES sheet; on STORY when no shell routes there): the
+        /// referee's plate, TODAY, THIS WEEK, BREAKTHROUGH, NEXT PERK and his quiz. Every open row names its reward.</summary>
+        static class Challenges
+        {
+            public static int ReadyCount(QuestStateFile quests, PlayerProgress p)
+            {
+                var n = p != null && ShellLoops.QuizReady(p) ? 1 : 0;   // an open quiz pays too
+                if (quests == null) return n;
+                if (quests.slots != null)
+                    foreach (var s in quests.slots)
+                        if (s != null && !s.claimed && s.progress >= s.goal) n++;
+                if (!quests.weeklyClaimed && quests.weeklyProgress >= QuestService.WeeklyGoal) n++;
+                if (quests.stamps >= QuestService.StampsToBreak) n++;
+                return n;
+            }
+
+            public static void Rows(Transform list, Text status, Action refresh, PlayerProgress p,
+                LocalAccountStore.Account acc)
+            {
+                var quests = QuestService.Ensure(p);
+                RefereeHead(list);
+                Head(list, "TODAY");
+                if (quests?.slots != null)
+                    for (var i = 0; i < quests.slots.Length; i++)
+                        QuestRow(list, p, acc, status, refresh, quests.slots[i]);
+
+                Head(list, "THIS WEEK");
+                if (quests != null)
+                {
+                    var weekDone = quests.weeklyProgress >= QuestService.WeeklyGoal;
+                    var weekLabel = "Win 3 duels  ·  " + quests.weeklyProgress + "/" + QuestService.WeeklyGoal
+                                    + (quests.weeklyClaimed ? "  ·  claimed"
+                                        : (weekDone ? "  ·  tap to claim  ·  " : "  ·  ") + QuestService.RewardLine(QuestService.WeeklyWins));
+                    Row(list, weekLabel, quests.weeklyClaimed || !weekDone
+                        ? null
+                        : () => ClaimQuest(p, acc, status, refresh, QuestService.WeeklyWins));
+                }
+
+                Head(list, "BREAKTHROUGH");
+                if (quests != null)
+                {
+                    var ready = quests.stamps >= QuestService.StampsToBreak;
+                    var stampLabel = "Referobot stamps  ·  " + quests.stamps + "/" + QuestService.StampsToBreak
+                                     + (ready ? "  ·  tap to claim  ·  " : "  ·  ") + QuestService.RewardLine(QuestService.Breakthrough);
+                    Row(list, stampLabel, ready
+                        ? () => ClaimQuest(p, acc, status, refresh, QuestService.Breakthrough)
+                        : null);
+                }
+
+                Head(list, "NEXT PERK");
+                Row(list, QuestService.NextPerkLine(p?.level ?? 1), null);
+
+                Head(list, "REFEROBOT QUIZ");
+                if (p != null && ShellLoops.QuizReady(p))
+                {
+                    Row(list, "Who woke Mr. Referobot?  ·  +Đ" + ShellLoops.QuizDigizeni, null);
+                    Row(list, "The three Kuribohs", () => AnswerQuiz(p, acc, status, refresh, true));
+                    Row(list, "KaibaCorp alone", () => AnswerQuiz(p, acc, status, refresh, false));
+                }
+                else
+                {
+                    Row(list, p != null && p.level >= 10
+                        ? $"Answered through level {p.quizClaimedThrough}. Next gate is later."
+                        : "Opens at level 10.", null);
+                }
+            }
+
+            static void AnswerQuiz(PlayerProgress progress, LocalAccountStore.Account account, Text statusText,
+                Action refresh, bool kuribohs)
+            {
+                if (ShellLoops.TryAnswerQuiz(progress, account?.inventory, kuribohs, out var err))
+                {
+                    FreeUiKit.PlayConfirm();
+                    ProgressionService.Persist(account);
+                    refresh();
+                }
+                else
+                {
+                    FreeUiKit.PlayClick();
+                    statusText.text = err ?? "No quiz.";
+                }
+            }
+
+            static void ClaimQuest(PlayerProgress progress, LocalAccountStore.Account account, Text statusText,
+                Action refresh, string id)
+            {
+                if (QuestService.TryClaim(progress, account?.inventory, id, out var err))
+                {
+                    FreeUiKit.PlayConfirm();
+                    ProgressionService.Persist(account);
+                    refresh();
+                    statusText.text = "Claimed  ·  " + QuestService.RewardLine(id);
+                }
+                else
+                {
+                    FreeUiKit.PlayClick();
+                    statusText.text = err ?? "Claim failed";
+                }
+            }
+
+            static void QuestRow(Transform host, PlayerProgress progress, LocalAccountStore.Account account,
+                Text statusText, Action refresh, QuestSlot slot)
+            {
+                if (slot == null) return;
+                var done = slot.progress >= slot.goal;
+                var label = slot.title + "  ·  " + slot.progress + "/" + slot.goal
+                            + (slot.claimed ? "  ·  claimed"
+                                : (done ? "  ·  tap to claim  ·  " : "  ·  ") + QuestService.RewardLine(slot.id));
+                var id = slot.id;
+                Row(host, label, slot.claimed || !done
+                    ? null
+                    : () => ClaimQuest(progress, account, statusText, refresh, id));
+            }
         }
 
         static void RefereeHead(Transform host)
