@@ -11,7 +11,8 @@ namespace WRLDZ.UI.MenuV6
     /// <item><b>Display</b> (button words): the heavy italic display face of the Duel Links client, local-only (the gitignored
     /// local art folder, Fonts/: a commercial font never goes into the public repo). A clone without it gets the OFL Barlow
     /// Condensed 700 from MenuV6/Fonts, slanted by <see cref="AnimeSlant"/>.</item>
-    /// <item><b>Caption</b> (sub-lines): the Duel Links card serif (local-only), else the OFL Marcellus SC.</item>
+    /// <item><b>Caption</b> (sub-lines): the OFL Marcellus SC, the nearest open face to the card small caps (Q4a2: the Duel Links
+    /// card serif has old-style figures, "1" reads as "ı", and no middle dot, so the sub-lines do not use it).</item>
     /// <item><b>Face</b>: cream to warm gold in two cel bands (DUEL keeps its approved three gold bands), a round ink keyline
     /// (<see cref="InkKeyline"/>, eight directions) and a hard drop.</item>
     /// </list>
@@ -20,7 +21,6 @@ namespace WRLDZ.UI.MenuV6
     public static class AnimeType
     {
         public const string DisplayLocal = MenuV6Art.LocalRoot + "Fonts/DFG-SouGei-Italic-W7";
-        public const string CaptionLocal = MenuV6Art.LocalRoot + "Fonts/YGO_Card_NA";
         public const string DisplayFallback = "BarlowCondensed-700";
         public const string CaptionFallback = "MarcellusSC-400";
 
@@ -45,9 +45,36 @@ namespace WRLDZ.UI.MenuV6
 
         public static Font Caption(out bool local)
         {
-            var f = MenuV6Art.LocalAsset<Font>(CaptionLocal);
-            local = f != null;
-            return f != null ? f : MenuV6Art.Font(CaptionFallback);
+            local = false;
+            return MenuV6Art.Font(CaptionFallback);
+        }
+
+        /// <summary>Q4a2: the slates' buttons (WORLD MAP, QUIT) in the lettering, each fitted to its own column (the display
+        /// face is wider than the slot the Stone's type was laid out for: WORLD MAP ran past the slate and, in portrait, off the
+        /// screen).</summary>
+        public static class Slate
+        {
+            public const int MapLand = 25, MapPort = 28, QuitLand = 28, QuitPort = 32;
+
+            internal static void Buttons(StageParts parts, bool port)
+            {
+                if (parts == null) return;
+                if (parts.MapBack != null && parts.MapBack.Title != null)
+                {
+                    var t = parts.MapBack.Title;
+                    Title(t, port ? MapPort : MapLand, KeySub + .4f, tracking: 2f);
+                    TextFx.FitWidth(t, t.rectTransform.rect.width + (port ? 16f : 24f), 18);
+                }
+
+                if (parts.Quit != null && parts.Quit.Title != null)
+                {
+                    var t = parts.Quit.Title;
+                    Title(t, port ? QuitPort : QuitLand, KeySub + .4f, tracking: 2f,
+                        bands: new List<(Color, float, float)>
+                            { (new Color(1f, .87f, .80f, 1f), 0f, .52f), (new Color(.906f, .604f, .49f, 1f), .52f, 1f) });
+                    TextFx.FitWidth(t, t.rectTransform.rect.width + 24f, 18);
+                }
+            }
         }
 
         /// <summary>A button word: the display face at <paramref name="size"/>, cream-to-gold bands (or the given bands),

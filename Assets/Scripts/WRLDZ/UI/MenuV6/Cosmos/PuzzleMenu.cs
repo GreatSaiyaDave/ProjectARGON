@@ -200,13 +200,7 @@ namespace WRLDZ.UI.MenuV6
             }
 
             // Q4a: the slate buttons' words in the same lettering (their rects and sub-lines stay); QUIT keeps its carnelian
-            var port = kind == MenuLayoutKind.Portrait;
-            if (parts.MapBack != null && parts.MapBack.Title != null)
-                AnimeType.Title(parts.MapBack.Title, port ? 36 : 31, AnimeType.KeySub + .4f, tracking: 2f);
-            if (parts.Quit != null && parts.Quit.Title != null)
-                AnimeType.Title(parts.Quit.Title, port ? 34 : 30, AnimeType.KeySub + .4f, tracking: 2f,
-                    bands: new List<(Color, float, float)>
-                        { (new Color(1f, .87f, .80f, 1f), 0f, .52f), (new Color(.906f, .604f, .49f, 1f), .52f, 1f) });
+            AnimeType.Slate.Buttons(parts, kind == MenuLayoutKind.Portrait);
             // the Stone's label hover rig re-applies its own rest tracking and colours to the titles: the universe's labels
             // light through their pieces instead
             if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "recessLabels");

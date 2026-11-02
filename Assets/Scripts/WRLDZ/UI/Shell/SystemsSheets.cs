@@ -90,7 +90,7 @@ namespace WRLDZ.UI.Shell
         public static RectTransform BuildStory(Transform modalHost, Action onClose, UiPresentation? force = null)
         {
             var frame = DualMenuPresenter.BuildFrame(
-                modalHost, "STORY", "Season 1 · Duelist Kingdom", onClose, force);
+                modalHost, "STORY", null, onClose, force);   // owner 2026-11-01: "remove 'Season 1 duelist kingdom'"
             var (list, status) = ListHost(frame.BodyHost);
 
             void AnswerQuiz(PlayerProgress progress, LocalAccountStore.Account account, Text statusText,
