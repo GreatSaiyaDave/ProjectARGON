@@ -1,5 +1,7 @@
 # Full AR — ARCore 6DOF on the S23
 
+> **Owner decision 2026-11-02 (supersedes the phone-AR parts below):** "No AR will be done by phone right now, plan for all AR to be handled via AR lenses." Phones run the digital spatial stage only (no camera, no ARCore, no camera permission); `ArPresentationTarget.PhoneArEnabled` is false. See `.cursor/skills/wrldz-ar-lenses/SKILL.md` rule 0.
+
 > **Owner decision 2026-09-23:** the **shipping target is Android XR glasses** (Unity / OpenXR APK). The Galaxy S23 is the **dev testbed** only: every Android APK constraint applies (StreamingAssets inside the APK via `Core/StreamingFiles`, the `Mobile` quality level, APK size), and new features are not designed phone-first.
 
 This is the **phone testbed path**: the room is the arena. You look *through* the S23. Holograms and both Spirit Dueler disks sit on the **real floor** and stay there when you walk. Digital / decline-AR still exists. Combiner HUDs and visor attachments are a later shell, not this.

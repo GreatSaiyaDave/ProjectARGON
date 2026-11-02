@@ -271,13 +271,22 @@ namespace WRLDZ.UI.Shell
             var lay = MenuV6.SanctuaryPaint.Lay(modalHost);
             var port = lay == MenuLayoutKind.Portrait;
             var k = MenuV6.SheetDraw.CanvasK(modalHost);
+            // Q5: on the map's shell (no universe behind it) the slate brings its own sky and takes the menu window, so the
+            // map stays visible around it (AGENTS.md: overlays are slates, the map stays visible)
+            var ownSky = MenuV6.SanctuaryChrome.OwnSkyOf(modalHost);
             var dimImg = HubChrome.OverlayDim(modalHost, onClose);
             var go = new GameObject("PhoneMenu_" + title, typeof(RectTransform));
             go.transform.SetParent(modalHost, false);
             var root = go.GetComponent<RectTransform>();
             try
             {
-                if (port) HubChrome.Place(root, dense ? .02f : .035f, .03f, dense ? .98f : .965f, .95f);
+                if (ownSky)
+                {
+                    MenuChromePrefs.GetWindowAnchors(UiPresentation.NonArPortrait, out var wx0, out var wy0, out var wx1, out var wy1);
+                    if (dense && !port) { wx0 = Mathf.Min(wx0, .06f); wx1 = Mathf.Max(wx1, .94f); }   // lists across the map
+                    HubChrome.Place(root, wx0, wy0, wx1, wy1);
+                }
+                else if (port) HubChrome.Place(root, dense ? .02f : .035f, .03f, dense ? .98f : .965f, .95f);
                 else HubChrome.Place(root, dense ? .03f : .245f, .05f, dense ? .97f : .755f, .95f);
 
                 var plateGo = new GameObject("CosmosSlate", typeof(RectTransform), typeof(CanvasRenderer), typeof(MenuV6.CosmosPlate));
@@ -287,6 +296,8 @@ namespace WRLDZ.UI.Shell
                 plate.Chamfer = 26f * k;
                 plate.RimPx = Mathf.Max(1.5f, 2.2f * k);
                 plate.raycastTarget = true;   // taps on the slate never fall through to the dim (which closes)
+                // inset inside the chamfer (a square window's corners would overpaint the cut rim)
+                if (ownSky) MenuV6.CosmosPaint.SlateSky(root, plateGo.transform, k, port, (plate.Chamfer + 2f * plate.RimPx) * .5f + 3f * k);
 
                 var headH = (port ? 150f : 116f) * k;
                 var hasSub = !string.IsNullOrEmpty(subtitle);
@@ -337,8 +348,11 @@ namespace WRLDZ.UI.Shell
                 var body = new GameObject("BodyHost", typeof(RectTransform)).GetComponent<RectTransform>();
                 body.SetParent(well != null ? well : root, false);
                 FloatingPanel.Stretch(body);
+                var crest = root.Find("EyeCrest");
+                if (crest != null) crest.SetAsLastSibling();   // the medallion over the rim and the header
                 go.AddComponent<MenuV6.CosmosSheetIn>();
-                Debug.Log("[WRLDZ MenuV6] cosmos sheet · PhoneMenu_" + title + (dense ? " (dense)" : "") + " · " + WrldzBuild.Stamp);
+                Debug.Log("[WRLDZ MenuV6] cosmos sheet · PhoneMenu_" + title + (dense ? " (dense)" : "") + (ownSky ? " (own sky)" : "") +
+                          " · " + WrldzBuild.Stamp);
                 return new Frame
                 {
                     Root = root,

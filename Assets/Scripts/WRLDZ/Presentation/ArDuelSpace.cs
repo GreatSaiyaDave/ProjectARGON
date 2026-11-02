@@ -123,8 +123,9 @@ namespace WRLDZ.Presentation
         void RefreshBadge()
         {
             if (_badge == null) return;
-            // Quiet corner label — Editor hides it (status already in top bar)
-            if (Application.isEditor)
+            // Quiet corner label — Editor hides it (status already in top bar); so does a phone since 2026-11-02 (no phone AR:
+            // its digital stage has nothing to report, and "PHONE AR" would be untrue)
+            if (Application.isEditor || !ArPresentationTarget.IsWearable)
             {
                 _badge.text = "";
                 _badge.gameObject.SetActive(false);
@@ -431,10 +432,10 @@ namespace WRLDZ.Presentation
             _ready = true;
             ArStatus = Application.isEditor
                 ? "PC EDITOR · dual disks + arena (sim)"
-                : "spatial stage ready · opening camera…";
+                : ArPresentationTarget.PhoneArEnabled ? "spatial stage ready · opening camera…" : "digital spatial stage";
             RefreshBadge();
             Debug.Log($"[WRLDZ] ArDuelSpace stage ready — phone/Editor. mode={ArPresentationTarget.Current}");
-            if (!Application.isEditor)
+            if (!Application.isEditor && ArPresentationTarget.PhoneArEnabled)
                 StartCoroutine(OpenPhoneArRoutine());
             else
             {

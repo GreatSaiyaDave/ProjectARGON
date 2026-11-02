@@ -47,7 +47,7 @@ namespace WRLDZ.UI.MenuV6
             ("bag", "Dest_BAG", "BAG", "backpack", EldritchTier.Secondary),
             ("story", "Dest_STORY", "STORY", "Season 1", EldritchTier.Secondary),
             ("bazaar", "Dest_BAZAAR", "BAZAAR", "tablet packs", EldritchTier.Secondary),
-            ("view", "Tert_VIEW", "VIEW", "Solid Vision · AR", EldritchTier.Tertiary),
+            ("view", "Tert_VIEW", "VIEW", "Zone Mode", EldritchTier.Tertiary),
             ("set", "Tert_SET", "SETTINGS", "options", EldritchTier.Tertiary),
         };
 

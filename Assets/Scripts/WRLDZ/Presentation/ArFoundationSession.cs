@@ -76,6 +76,7 @@ namespace WRLDZ.Presentation
 
         public static bool ShouldUseOnDevice()
         {
+            if (!ArPresentationTarget.PhoneArEnabled) return false;   // owner 2026-11-02: no phone AR, lenses only
             if (Application.isEditor) return false;
             if (!Application.isMobilePlatform) return false;
             var match = AppSession.Instance != null ? AppSession.Instance.PendingArMatch : null;

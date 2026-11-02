@@ -58,6 +58,13 @@ namespace WRLDZ.UI
 
         public void Build()
         {
+            // Q5: the map's Eye opened this menu (one-shot)
+            if (ReturnToMap)
+            {
+                _fromMap = true;
+                ReturnToMap = false;
+            }
+
             UiFoundation.EnsureEventSystem();
             FreeUiKit.EnsureLoaded();
             GoTheme.EnsureAssets();
@@ -93,6 +100,34 @@ namespace WRLDZ.UI
                 return true;
             }
 
+            // Q5: the map's Eye opened this menu; at its true root (no Zone Mode, no avatar sheet: their own backs and
+            // unsaved-edit confirms come first) the back key walks back to the map, once, through the puzzle's flash
+            if (_fromMap && !_leavingForMap && !ZoneModeSession.IsActive && !AvatarSheetUp())
+            {
+                _leavingForMap = true;
+                if (Back != null) Back.Mark("map");
+                var rig = _v6 != null ? _v6.Puzzle : null;
+                if (rig != null && rig.CanTransition && !MenuV6Clock.Frozen) rig.Transition(GoOverworld, PuzzleRig.Mode.Away);
+                else GoOverworld();
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Q5: set by the map's Eye just before it loads this menu; the next menu built takes it (one-shot), so a
+        /// sign-out, a duel or a fresh boot never inherits it.</summary>
+        public static bool ReturnToMap;
+
+        bool _fromMap, _leavingForMap;
+
+        static bool AvatarSheetUp()
+        {
+            var av = FindAnyObjectByType<AvatarCustomizerUI>();
+            if (av == null) return false;
+            foreach (var n in new[] { "ProfileSheet", "CustomizerSheet" })
+                foreach (var t in av.GetComponentsInChildren<RectTransform>(false))
+                    if (t.name == n && t.gameObject.activeInHierarchy) return true;
             return false;
         }
 
@@ -196,6 +231,8 @@ namespace WRLDZ.UI
 
         void GoOverworld()
         {
+            ReturnToMap = false;
+            _fromMap = false;
             FreeUiKit.PlayConfirm();
             AppSession.Ensure().GoOverworld();
         }

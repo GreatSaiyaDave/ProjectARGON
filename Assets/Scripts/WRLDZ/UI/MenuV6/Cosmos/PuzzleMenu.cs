@@ -208,6 +208,11 @@ namespace WRLDZ.UI.MenuV6
             // Q4d: sign-out moved into SETTINGS (Pokemon GO keeps it there), and the slates' news / event lines are links
             if (parts.Quit != null) hidden.Add(parts.Quit.gameObject);
             SlateLink.Make(parts.Stage, new[] { "News1", "News1Sub", "icon_tear" }, parts.MapBack);
+            // Q5: the WORLD MAP card's window in the universe's gold-rim glass, not the Stone's niche
+            if (parts.MapBack != null && parts.MapBack.GetComponent<CosmosNicheFrame>() == null)
+                parts.MapBack.gameObject.AddComponent<CosmosNicheFrame>();
+            // ... and no Stone hover border around it (its rig would light the old niche frame on hover)
+            if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "nicheFrameHover");
             if (parts.Recess.TryGetValue("bazaar", out var bz)) SlateLink.Make(parts.Stage, new[] { "News2", "News2Sub", "icon_tablet" }, bz);
             // Q4e: the day's task opens Mr. Referobot's CHALLENGES board (its progress and reward); STORY without that route
             var openChallenges = stage.Hooks?.OpenChallenges;
@@ -698,6 +703,59 @@ namespace WRLDZ.UI.MenuV6
         public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
         {
             if (_line != null) _line.enabled = false;
+        }
+    }
+
+    /// <summary>
+    /// Q5 (owner 2026-11-02: "Make sure to change any remnants of the old menus to match the new style"): the WORLD MAP card
+    /// on the universe's slate keeps its live Battle City window and the Ring, but loses the Stone's niche around it (the stone
+    /// lintel and ankh pillars, the rig's Niche_frame, and the layout's niche_frame layers); a rim-only cosmos plate frames
+    /// the window instead. The rig is built after the universe applies, so this waits for its window clip.
+    /// </summary>
+    public sealed class CosmosNicheFrame : MonoBehaviour
+    {
+        readonly List<GameObject> _off = new();
+        CosmosPlate _plate;
+        int _tries;
+
+        public bool Framed => _plate != null;
+
+        void LateUpdate()
+        {
+            for (var i = 0; i < _off.Count; i++)
+                if (_off[i] != null && _off[i].activeSelf) _off[i].SetActive(false);
+            if (_plate != null || ++_tries > 900) return;
+            RectTransform clip = null;
+            foreach (var t in GetComponentsInChildren<RectTransform>(true))
+            {
+                if (t == null) continue;
+                if (t.name == "NicheClip") clip = t;
+                else if (t.name == "Niche_frame" || t.name.StartsWith("niche_frame") || t.name.StartsWith("nicheFrameHover") ||
+                         t.name.StartsWith("Rig_nicheFrameHover"))
+                {
+                    if (!_off.Contains(t.gameObject)) _off.Add(t.gameObject);
+                    t.gameObject.SetActive(false);
+                }
+            }
+
+            if (clip == null || clip.parent == null) return;
+            var go = new GameObject("CosmosNicheRim", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(clip.parent, false);
+            rt.SetSiblingIndex(clip.GetSiblingIndex() + 1);
+            rt.anchorMin = clip.anchorMin;
+            rt.anchorMax = clip.anchorMax;
+            rt.pivot = clip.pivot;
+            rt.anchoredPosition = clip.anchoredPosition;
+            rt.sizeDelta = clip.sizeDelta + new Vector2(10f, 10f);
+            rt.localScale = clip.localScale;
+            _plate = go.GetComponent<CosmosPlate>();
+            _plate.RimOnly = true;
+            _plate.Chamfer = 10f;
+            _plate.RimPx = 2.4f;
+            _plate.raycastTarget = false;
+            // the card's hover lights the new rim (the old hover border is gone)
+            if (GetComponent<CosmosPlateHover>() == null) gameObject.AddComponent<CosmosPlateHover>().Plate = _plate;
         }
     }
 

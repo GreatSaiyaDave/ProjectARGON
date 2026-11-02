@@ -223,14 +223,18 @@ namespace WRLDZ.UI.Shell
 
         /// <summary>P3: the main menu's own shell sits over the Stone (its false doors take the Stone's contract rect and the
         /// sheets' own dim); the Overworld's sits over the map (the window anchors, the menu's dim budget).</summary>
-        public void SetSanctuaryHost(SanctuaryHost host)
+        /// <param name="ownSky">Q5: the map's shell: a cosmos host with no universe behind it (each slate brings its own).</param>
+        public void SetSanctuaryHost(SanctuaryHost host, bool ownSky = false)
         {
             _host = host;
+            _ownSky = ownSky && host == SanctuaryHost.Cosmos;
             if (ModalHost == null) return;
             // Q4b: a re-set keeps the marker's Paint (the deck builder's Paint=false stays while it is open)
             var m = ModalHost.GetComponent<SanctuaryChrome>();
-            SanctuaryChrome.Mark(ModalHost.gameObject, m == null || m.Paint, host);
+            SanctuaryChrome.Mark(ModalHost.gameObject, m == null || m.Paint, host, _ownSky);
         }
+
+        bool _ownSky;
 
         /// <summary>Show a real screen for a menu id (PvAI create / formats mount full UIs).</summary>
         /// <summary>Q4e: CHALLENGES was opened from STORY's row (its BACK goes back to STORY); cleared on use.</summary>
@@ -242,7 +246,7 @@ namespace WRLDZ.UI.Shell
             DualMenuPresenter.HideTransientMenus();
             // the deck builder paints itself (P4: the offering hall), never through the Sanctuary painters; every other sheet is
             // a v6.3 sheet
-            if (ModalHost != null) SanctuaryChrome.Mark(ModalHost.gameObject, id != MenuId.DeckCollection, _host);
+            if (ModalHost != null) SanctuaryChrome.Mark(ModalHost.gameObject, id != MenuId.DeckCollection, _host, _ownSky);
 
             // Overlay shells hide when empty — show canvas when opening a sheet
             if (OverlayOnly && Root != null)

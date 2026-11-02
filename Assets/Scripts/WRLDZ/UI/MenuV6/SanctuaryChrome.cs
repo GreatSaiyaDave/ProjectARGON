@@ -31,6 +31,12 @@ namespace WRLDZ.UI.MenuV6
 
         public SanctuaryHost Host = SanctuaryHost.Overlay;
 
+        /// <summary>Q5 (owner 2026-11-02: "Make sure these menus are appropriately integrated into the overworld menus"): a
+        /// cosmos host with no universe behind it (the map's shell). Its sheets still wear the cosmos slate, and each slate
+        /// brings its own window of the universe (stars, constellations, a crack, the Millennium Eye crest) so the map stays
+        /// visible around it.</summary>
+        public bool OwnSky;
+
         /// <summary>The nearest marker above <paramref name="t"/> (inactive parents included), or null.</summary>
         public static SanctuaryChrome Of(Transform t) => t != null ? t.GetComponentInParent<SanctuaryChrome>(true) : null;
 
@@ -59,18 +65,28 @@ namespace WRLDZ.UI.MenuV6
         {
             var m = Of(t);
             if (m == null || !m.Paint || m.Host != SanctuaryHost.Cosmos) return false;
+            if (m.OwnSky) return true;   // Q5: the map's shell: each slate carries its own sky
             if (_live == null) _live = FindAnyObjectByType<MenuV6Stage>();   // one scan per stage, not per painted row
             return _live != null && _live.isActiveAndEnabled && _live.Puzzle != null;
         }
 
         static MenuV6Stage _live;
 
-        public static SanctuaryChrome Mark(GameObject go, bool paint, SanctuaryHost host = SanctuaryHost.Overlay)
+        /// <summary>Q5: the sheets under <paramref name="t"/> sit on the map's cosmos shell (their slate draws its own sky).</summary>
+        public static bool OwnSkyOf(Transform t)
+        {
+            var m = Of(t);
+            return m != null && m.Paint && m.Host == SanctuaryHost.Cosmos && m.OwnSky;
+        }
+
+        public static SanctuaryChrome Mark(GameObject go, bool paint, SanctuaryHost host = SanctuaryHost.Overlay,
+            bool ownSky = false)
         {
             if (go == null) return null;
             if (!go.TryGetComponent(out SanctuaryChrome m)) m = go.AddComponent<SanctuaryChrome>();
             m.Paint = paint;
             m.Host = host;
+            m.OwnSky = ownSky && host == SanctuaryHost.Cosmos;
             return m;
         }
     }

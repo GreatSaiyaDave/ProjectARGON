@@ -395,9 +395,14 @@ namespace WRLDZ.UI.MenuV6
                     });
                     break;
                 case "view":
-                    rows.Add(new Row { Label = "Solid Vision", Value = "AR lens ready" });
+                    // owner 2026-11-02: no phone AR; AR is the lenses path
+                    rows.Add(new Row
+                    {
+                        Label = "Solid Vision",
+                        Value = WRLDZ.Presentation.ArPresentationTarget.LensesReady ? "AR lens ready" : "Digital · AR on lenses"
+                    });
                     rows.Add(new Row { Label = "Arena", Value = "scan the table" });
-                    rows.Add(new Row { Label = "Mode", Value = "AR or Digital" });
+                    rows.Add(new Row { Label = "Mode", Value = "Digital or AR lenses" });
                     break;
             }
 

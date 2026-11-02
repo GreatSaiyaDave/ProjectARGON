@@ -47,6 +47,73 @@ namespace WRLDZ.UI.MenuV6
 
         static float K(Transform t) => SheetDraw.CanvasK(t);
 
+        /// <summary>Q5: the universe main menu is the one the game shows (neither the v6 nor the cosmos kill switch is set):
+        /// the map's sheets and prompts then wear its cosmos slate.</summary>
+        public static bool UniverseOn => !MenuV6Stage.KillSwitchOn && !MenuV6Stage.ForceLegacy && PuzzleMenu.Enabled;
+
+        /// <summary>
+        /// Q5 (owner 2026-11-02: "change any remnants of the old menus to match the new style. Millennium items, stars,
+        /// constellations, cracked portals"; "integrated into the overworld menus"): a map slate's own window of the universe,
+        /// inside its rim — the near-black ground, the nebula, the stars and the two constellation lanes (CosmosSky), two small
+        /// Tesla cracks from opposite corners, and the Millennium Eye crest on the top rim (the map's own Eye button art).
+        /// Built right above the slate plate, under the header and the body. Returns the window (null when it could not build:
+        /// the plain glass slate stays).
+        /// </summary>
+        public static RectTransform SlateSky(RectTransform root, Transform plate, float k, bool port, float inset)
+        {
+            if (root == null) return null;
+            var go = new GameObject("SlateSky", typeof(RectTransform), typeof(RectMask2D));
+            var clip = (RectTransform)go.transform;
+            clip.SetParent(root, false);
+            UiTheme.Stretch(clip);
+            clip.offsetMin = new Vector2(inset, inset);
+            clip.offsetMax = new Vector2(-inset, -inset);
+            clip.SetSiblingIndex(plate != null ? plate.GetSiblingIndex() + 1 : 0);
+            try
+            {
+                var size = clip.rect.size;
+                if (size.x < 32f || size.y < 32f) size = new Vector2(port ? 1000f : 900f, port ? 1700f : 860f);
+                var stage = new Rect(0f, 0f, size.x, size.y);
+                var lay = port ? MenuLayoutKind.Portrait : MenuLayoutKind.Landscape;
+                CosmosSky.Build(clip, stage, lay);
+                var sh = CosmosShaders.Get(TeslaCracks.ShaderName);
+                if (sh != null)
+                {
+                    float w = size.x, h = size.y;
+                    var terms = new[]
+                    {
+                        new TeslaCracks.Terminal(0f, h * .16f, 14f, w * .26f, 13f, 2, 0f),
+                        new TeslaCracks.Terminal(w, h * .84f, 194f, w * .24f, 12f, 2, .12f),
+                    };
+                    TeslaCracks.CreateWith(clip, sh, stage, terms, TeslaCracks.Seed + 17, !WrldzTheme.BatterySaver);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ MenuV6] map slate sky skipped: " + ex.Message);
+                Object.Destroy(go);
+                return null;
+            }
+
+            // the crest: the map's Millennium Eye button art, a medallion on the top rim (outside the window's clip)
+            var eye = WRLDZ.Presentation.ImagineAssets.IconMillenniumEyeMenu();
+            if (eye != null)
+            {
+                var c = new GameObject("EyeCrest", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                c.transform.SetParent(root, false);
+                c.sprite = eye;
+                c.preserveAspect = true;
+                c.raycastTarget = false;
+                var cr = c.rectTransform;
+                cr.anchorMin = cr.anchorMax = new Vector2(.5f, 1f);
+                cr.pivot = new Vector2(.5f, .5f);
+                cr.sizeDelta = Vector2.one * (port ? 70f : 56f) * k;
+                cr.anchoredPosition = new Vector2(0f, 6f * k);
+            }
+
+            return clip;
+        }
+
         public static void Dim(Image img)
         {
             if (img == null) return;
@@ -254,6 +321,9 @@ namespace WRLDZ.UI.MenuV6
         public Style Look = Style.Glass;
         public float Chamfer = 12f;
         public float RimPx = 2f;
+
+        /// <summary>Q5: only the rim and the inner line (a frame around a picture, e.g. the WORLD MAP window).</summary>
+        public bool RimOnly;
         bool _lit;
 
         public bool Lit
@@ -341,7 +411,13 @@ namespace WRLDZ.UI.MenuV6
                     break;
             }
 
-            // the fill: a fan from the centre, top-to-bottom gradient
+            // the fill: a fan from the centre, top-to-bottom gradient (none on a rim-only frame)
+            if (RimOnly)
+            {
+                top.a = 0f;
+                low.a = 0f;
+            }
+
             Outline(r, Chamfer, Pts);
             var c0 = vh.currentVertCount;
             vh.AddVert(r.center, Mul(Color.Lerp(low, top, .5f), a), Vector2.zero);

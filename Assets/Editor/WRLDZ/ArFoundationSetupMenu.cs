@@ -23,6 +23,8 @@ namespace WRLDZ.EditorTools
         [InitializeOnLoadMethod]
         static void AutoWire()
         {
+            // owner 2026-11-02: no phone AR (lenses only) — no ARCore loader re-added on every reload; the menu item still can
+            if (!WRLDZ.Presentation.ArPresentationTarget.PhoneArEnabled) return;
             EditorApplication.delayCall += () =>
             {
                 try { EnsureAndroidArCoreLoader(); }

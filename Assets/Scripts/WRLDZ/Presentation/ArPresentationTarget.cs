@@ -30,6 +30,17 @@ namespace WRLDZ.Presentation
         /// <summary>Force a mode for demos (null = auto-detect).</summary>
         public static void SetOverride(ArPresentationMode? mode) => _override = mode;
 
+        /// <summary>Owner 2026-11-02: "No AR will be done by phone right now, plan for all AR to be handled via AR lenses."
+        /// False: a phone (or a desktop player with a webcam) never opens its camera or ARCore — it plays the digital
+        /// spatial stage; AR is the lenses path only (OpenXR / salvage OST). A property, not a const, so flipping it back
+        /// compiles without unreachable-code warnings.</summary>
+        public static bool PhoneArEnabled => false;
+
+        /// <summary>A lens path is live or armed: an OpenXR display running, a wearable mode, or the salvage OST armed.
+        /// Never "is it Android" — a Quest is an Android player too.</summary>
+        public static bool LensesReady =>
+            IsWearable || ArLensesSession.IsXrDisplayRunning() || ArSalvageLensesSession.PreferSalvageOst;
+
         public static ArPresentationMode Current
         {
             get
@@ -47,7 +58,7 @@ namespace WRLDZ.Presentation
                 // leaves an empty Game view. Quest path is device builds + explicit override.
                 if (Application.isEditor)
                 {
-                    if (PreferEditorCamera && HasCameraDevice())
+                    if (PhoneArEnabled && PreferEditorCamera && HasCameraDevice())
                         return ArPresentationMode.PhoneCamera;
                     return ArPresentationMode.EditorSim;
                 }
@@ -56,12 +67,13 @@ namespace WRLDZ.Presentation
                 if (IsXrSessionLikelyActive())
                     return ArPresentationMode.LensesXr;
 
-                // S23 / any Android phone → phone AR path (camera may open async)
-                if (Application.isMobilePlatform)
+                // S23 / any Android phone → phone AR path (camera may open async) — off since 2026-11-02 (PhoneArEnabled):
+                // a phone falls through to the digital spatial stage
+                if (PhoneArEnabled && Application.isMobilePlatform)
                     return ArPresentationMode.PhoneCamera;
 
                 // Standalone player with camera (rare)
-                if (HasCameraDevice())
+                if (PhoneArEnabled && HasCameraDevice())
                     return ArPresentationMode.PhoneCamera;
 
                 return ArPresentationMode.EditorSim;

@@ -68,14 +68,8 @@ namespace WRLDZ.Core
             else
                 ApplyPortraitLock();
 
-            // Never force LensesXr in lab — phone/Editor only until HMD exists
-            if (ArPresentationTarget.IsLenses && !Application.isEditor &&
-                !ArPresentationTarget.IsSalvageOst)
-            {
-                // Soft: only if XR falsely reported; override to phone when mobile
-                if (Application.isMobilePlatform)
-                    ArPresentationTarget.SetOverride(ArPresentationMode.PhoneCamera);
-            }
+            // (2026-11-02: the "lenses → PhoneCamera" override is gone. All AR is the lenses path now, and a Quest is an Android
+            // player, so relabelling a running lens session as a phone camera was exactly backwards.)
 
             if (!_applied)
             {
@@ -98,7 +92,8 @@ namespace WRLDZ.Core
             _permissionsRequested = true;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (!Permission.HasUserAuthorizedPermission(Permission.Camera))
+            // the camera only for phone AR, which is off (owner 2026-11-02): the map asks for location only
+            if (ArPresentationTarget.PhoneArEnabled && !Permission.HasUserAuthorizedPermission(Permission.Camera))
             {
                 Debug.Log("[WRLDZ Lab] Requesting CAMERA…");
                 Permission.RequestUserPermission(Permission.Camera);
@@ -140,8 +135,8 @@ namespace WRLDZ.Core
                 $"fineLoc={Permission.HasUserAuthorizedPermission(Permission.FineLocation)} " +
                 $"coarseLoc={Permission.HasUserAuthorizedPermission(Permission.CoarseLocation)}");
 #else
-            // Desktop / iOS path: Unity webcam authorization (Editor may use host camera)
-            if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
+            // Desktop / iOS path: Unity webcam authorization (Editor may use host camera) — phone/desktop AR is off
+            if (ArPresentationTarget.PhoneArEnabled && !Application.HasUserAuthorization(UserAuthorization.WebCam))
             {
                 Debug.Log("[WRLDZ Lab] Requesting WebCam authorization…");
                 yield return Application.RequestUserAuthorization(UserAuthorization.WebCam);

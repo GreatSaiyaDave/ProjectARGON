@@ -67,14 +67,14 @@ namespace WRLDZ.UI.MenuV6
     public sealed class ModeCards : StoneSheet
     {
         public static readonly string[] Names = { "VS AI", "VS PLAYER", "ZONE MODE" };
-        static readonly string[] Caps = { "Referobot · training", "One on one · PvP", "At a Tear · AR or Digital" };
+        static readonly string[] Caps = { "Referobot · training", "One on one · PvP", "At a Tear · Digital or AR lenses" };
         public const string TitleText = "CHOOSE YOUR DUEL";
 
         /// <summary>Q4d: the route index of the TOURNEY ROOM plate (beside STAY on the universe; tournament rooms had no way
         /// in).</summary>
         public const int TourneyPick = 3;
         public const string TourneyText = "TOURNEY ROOM";
-        public const string SubText = "pick a duel · AR or Digital";
+        public const string SubText = "pick a duel · Digital or AR lenses";
         public const string NoteText = "◇ stand-in · VS AI street backdrop: our drawing · ZONE MODE: the game’s own Tear art";
 
         Action<int> _route;
@@ -372,6 +372,18 @@ namespace WRLDZ.UI.MenuV6
             _crestPivot = new Vector2(_F.center.x, _F.y + 8);
             _crest = SheetDraw.Node(c, "Crest", new Rect(_crestPivot.x - 1, _crestPivot.y - 1, 2, 2), StageRect);
             _crestImg = SheetDraw.Img(_crest, "Wings", SheetData.Sprite(cp), _crestRect, new Rect(_crestPivot.x - 1, _crestPivot.y - 1, 2, 2));
+            // Q5 (owner 2026-11-02: "Millennium items, stars, constellations, cracked portals"): over the universe the crest is
+            // the Millennium Eye (the map's own Eye button art), not the Stone's winged sun; it keeps the crest's place and pop
+            if (_crestImg != null && Universe())
+            {
+                var eye = WRLDZ.Presentation.ImagineAssets.IconMillenniumEyeMenu();
+                if (eye != null)
+                {
+                    _crestImg.sprite = eye;
+                    _crestImg.type = Image.Type.Simple;
+                    _crestImg.preserveAspect = true;
+                }
+            }
             var tspec = SheetData.Spec(texts, "ph");
             _title = Label(c, "Title", tspec, TitleText, StageRect);
             _titleBox = RJ.R(tspec, "rect");

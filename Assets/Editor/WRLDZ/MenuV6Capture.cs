@@ -1744,6 +1744,50 @@ namespace WRLDZ.EditorTools
                         yield return Wait(.5f);
                     }
 
+                // Q5a (owner 2026-11-02): the map's sheets in the cosmos slate with their own sky, the Tear prompt's lens gate,
+                // the false doors' cosmos dress (FOLD here; CHOOSE YOUR DUEL in the q1 shots), the WORLD MAP card's frame
+                if (string.CompareOrdinal(_phase, "q5a") >= 0)
+                    foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+                    {
+                        yield return SetSize(w, h);
+                        var menu = Rebuild();
+                        yield return Wait(2.6f);
+                        var niche = menu.MenuCanvas.GetComponentInChildren<WRLDZ.UI.MenuV6.CosmosNicheFrame>(true);
+                        _notes.Add("q5a " + lay + " WORLD MAP card: " + (niche != null ? "framed " + niche.Framed : "NO FRAME"));
+                        Shot("q5a_" + lay + "_menu", 1);
+
+                        // a map-style shell: cosmos host with its own sky (as OverworldUI.EnsureMenuShell sets it)
+                        var shell = WRLDZ.UI.Shell.MenuShell.CreateOverlay(85);
+                        shell.SetSanctuaryHost(WRLDZ.UI.MenuV6.SanctuaryHost.Cosmos, ownSky: true);
+                        shell.ShowOverlay(WRLDZ.UI.Shell.MenuId.StorySeason);
+                        yield return Wait(1.6f);
+                        var sky = shell.ModalHost != null ? shell.ModalHost.Find("PhoneMenu_STORY/SlateSky") : null;
+                        var crest = shell.ModalHost != null ? shell.ModalHost.Find("PhoneMenu_STORY/EyeCrest") : null;
+                        _notes.Add("q5a " + lay + " map-shell STORY: sky " + (sky != null) + ", crest " + (crest != null));
+                        Shot("q5a_" + lay + "_mapsheet", 1);
+                        UnityEngine.Object.Destroy(shell.gameObject);
+                        yield return Wait(.4f);
+
+                        var prompt = WRLDZ.UI.ZoneModePrompt.Open(null, "q5a_tear", "Test Tear", null, null, WRLDZ.Core.MapZoneKind.Tear);
+                        yield return Wait(1.2f);
+                        var lens = prompt != null ? FindText(prompt.transform, "AR LENSES") : false;
+                        _notes.Add("q5a " + lay + " Tear prompt: lens gate " + lens);
+                        Shot("q5a_" + lay + "_tearprompt", 1);
+                        if (prompt != null) UnityEngine.Object.Destroy(prompt);
+                        yield return Wait(.4f);
+
+                        menu = Rebuild();
+                        yield return Wait(2.4f);
+                        var quit = typeof(DuelDiskMenuUI).GetMethod("OpenQuitConfirm",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic |
+                            System.Reflection.BindingFlags.Public);
+                        if (quit != null) quit.Invoke(menu, null);
+                        yield return Wait(2.2f);
+                        var door = menu.MenuCanvas.GetComponentInChildren<WRLDZ.UI.MenuV6.FalseDoorFrame>(true);
+                        _notes.Add("q5a " + lay + " FOLD: " + (door != null ? "cosmos dress " + door.Cosmos : "no door"));
+                        Shot("q5a_" + lay + "_fold", 1);
+                    }
+
                 Rebuild();
             }
             finally
@@ -1751,6 +1795,13 @@ namespace WRLDZ.EditorTools
                 PuzzleMenu.ForceOff = true;
                 MenuV6Clock.Unfreeze();
             }
+        }
+
+        static bool FindText(Transform root, string text)
+        {
+            foreach (var t in root.GetComponentsInChildren<Text>(true))
+                if (t != null && t.text != null && t.text.ToUpperInvariant().Contains(text)) return true;
+            return false;
         }
 
         IEnumerator Q3Shots()

@@ -1,5 +1,7 @@
 # AR Duel Presentation — Canon (Spirit Dueler)
 
+> **Owner decision 2026-11-02 (supersedes the phone-AR parts below):** "No AR will be done by phone right now, plan for all AR to be handled via AR lenses." Phones run the digital spatial stage only (no camera, no ARCore, no camera permission); `ArPresentationTarget.PhoneArEnabled` is false. See `.cursor/skills/wrldz-ar-lenses/SKILL.md` rule 0.
+
 **Product template:** Pokémon GO for non-YGO chrome · **Yu-Gi-Oh! anime AR** for the duel itself.  
 **This is not a 2D Master Duel board.** The phone/lenses show a **spatial duel**.
 

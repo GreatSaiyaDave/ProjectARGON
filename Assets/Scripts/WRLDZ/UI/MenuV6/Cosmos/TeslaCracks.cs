@@ -100,6 +100,36 @@ namespace WRLDZ.UI.MenuV6
             return g;
         }
 
+        /// <summary>Q5: a crack with its own terminals in its own frame (a map slate's window of the universe: two small
+        /// cracks from its corners). Same branches, shader and growth as the menu's.</summary>
+        public static TeslaCracks CreateWith(Transform parent, Shader s, Rect stage, Terminal[] terms, int seed, bool grow)
+        {
+            var node = Node(parent, "TeslaCracks");
+            var g = node.AddComponent<TeslaCracks>();
+            g.Frame = stage;
+            g.Grow = grow;
+            // grown from now (the sky clock the shader reads), not from the menu's start: a sheet opened later still grows in
+            if (grow && terms != null)
+            {
+                var now = CosmosSky.SkyTime;
+                var shifted = new Terminal[terms.Length];
+                for (var i = 0; i < terms.Length; i++)
+                {
+                    var t = terms[i];
+                    shifted[i] = new Terminal(t.X, t.Y, t.Heading, t.Length, t.Width, t.Arms, t.Delay + now);
+                }
+
+                terms = shifted;
+            }
+
+            g._branches = Build(terms, seed, grow);
+            g.Own = CosmosShaders.Make(s, "TeslaCracks");
+            if (g.Own != null) g.Own.SetVector("_Rect", new Vector4(stage.width, stage.height, 1f, 0f));
+            g.raycastTarget = false;
+            g.SetMaterialDirty();
+            return g;
+        }
+
         float _k = -1f;
 
         /// <summary>The vertices reach the shader in root-canvas units: send the stage's scale in them (as CosmosSky does

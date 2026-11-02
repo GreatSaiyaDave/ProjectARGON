@@ -1322,7 +1322,7 @@ namespace WRLDZ.UI
             var dockParent = _menuGlass != null ? _menuGlass.transform : root;
             BuildDockOrb(dockParent, "Nav_Bag",
                 ImagineAssets.IconBag() ?? DuelystUi.IconBag(),
-                () => OpenSystemsMenu(MenuId.Inventory), out _bagRt);
+                OpenBag3d, out _bagRt);
             BuildDockOrb(dockParent, "Nav_Story",
                 ImagineAssets.IconStory() ?? DuelystUi.IconStory(),
                 () => OpenSystemsMenu(MenuId.StorySeason), out _storyRt);
@@ -1989,7 +1989,7 @@ namespace WRLDZ.UI
                 () => OpenSystemsMenu(MenuId.DeckCollection));
             KcTile(_menuBoard, "Nav_Bag", 0.35f, 0.36f, 0.65f, 0.52f,
                 NavCopy.BagShort, null, ImagineAssets.IconBag() ?? DuelystUi.IconBag(), false,
-                () => OpenSystemsMenu(MenuId.Inventory));
+                OpenBag3d);
             KcTile(_menuBoard, "Nav_Story", 0.66f, 0.36f, 0.96f, 0.52f,
                 NavCopy.TitleFor(MenuId.StorySeason), null, ImagineAssets.IconStory() ?? DuelystUi.IconStory(), false,
                 () => OpenSystemsMenu(MenuId.StorySeason));
@@ -2035,6 +2035,17 @@ namespace WRLDZ.UI
         void ToggleMainMenu(Transform root)
         {
             FreeUiKit.PlayMillenniumEye();
+            // Q5 (UI_SPEC.md:86 "MENU (center) -> Systems Hub (MainMenu)"; owner 2026-11-02: integrate the menus with the
+            // overworld): the Eye opens the universe main menu, where every screen lives; Android back there returns to the map.
+            // The map's own Eye board stays for the Stone kill switches.
+            if (UniverseMenuOn)
+            {
+                if (_bag3d != null) _bag3d.Close();
+                DuelDiskMenuUI.ReturnToMap = true;
+                AppSession.Ensure().GoMainMenu();
+                return;
+            }
+
             SetMenuOpen(!_menuOpen);
         }
 
@@ -2257,21 +2268,78 @@ namespace WRLDZ.UI
 
         MenuShell EnsureMenuShell()
         {
-            if (_menuShell != null) return _menuShell;
-            // Prefer an overlay-only shell (no second bottom nav on the map)
-            var existing = FindObjectsByType<MenuShell>(FindObjectsSortMode.None);
-            foreach (var s in existing)
+            if (_menuShell == null)
             {
-                if (s != null && s.OverlayOnly)
+                // Prefer an overlay-only shell (no second bottom nav on the map)
+                var existing = FindObjectsByType<MenuShell>(FindObjectsSortMode.None);
+                foreach (var s in existing)
                 {
-                    _menuShell = s;
-                    return _menuShell;
+                    if (s != null && s.OverlayOnly)
+                    {
+                        _menuShell = s;
+                        break;
+                    }
                 }
+
+                if (_menuShell == null) _menuShell = MenuShell.CreateOverlay(85);
             }
 
-            _menuShell = MenuShell.CreateOverlay(85);
+            // Q5 (owner 2026-11-02: "Make sure these menus are appropriately integrated into the overworld menus"): the map's
+            // sheets wear the universe menu's cosmos slate, each with its own window of the sky (the map stays visible around
+            // it); the Stone kill switches keep today's map look
+            _menuShell.SetSanctuaryHost(UniverseMenuOn
+                    ? WRLDZ.UI.MenuV6.SanctuaryHost.Cosmos
+                    : WRLDZ.UI.MenuV6.SanctuaryHost.Overlay,
+                ownSky: UniverseMenuOn);
             return _menuShell;
         }
+
+        /// <summary>Q5: the universe main menu is the one the game shows (neither the v6 nor the cosmos kill switch is set).</summary>
+        static bool UniverseMenuOn => WRLDZ.UI.MenuV6.CosmosPaint.UniverseOn;
+
+        /// <summary>Q5: the map's BAG opens the 3D backpack (as the universe menu's BAG does); MANAGE leads to the bag list and
+        /// DECK BOXES to the deck screen; the list when the pack cannot open here.</summary>
+        void OpenBag3d()
+        {
+            if (_bag3d != null) return;
+            if (!UniverseMenuOn || !WRLDZ.UI.MenuV6.BagStage.Available)
+            {
+                OpenSystemsMenu(MenuId.Inventory);
+                return;
+            }
+
+            var acc = AppSession.Ensure().Account;
+            if (acc == null)
+            {
+                OpenSystemsMenu(MenuId.Inventory);
+                return;
+            }
+
+            acc.EnsureProgress();
+            acc.EnsureInventory();
+            FreeUiKit.PlaySelect();
+            _bag3d = WRLDZ.UI.MenuV6.BagStage.Open(
+                manage: () => CloseBag3dThen(() => OpenSystemsMenu(MenuId.Inventory)),
+                openDecks: () => CloseBag3dThen(() => OpenSystemsMenu(MenuId.DeckCollection)),
+                closed: () =>
+                {
+                    _bag3d = null;
+                    var a = _afterBag3d;
+                    _afterBag3d = null;
+                    a?.Invoke();
+                });
+            if (_bag3d == null) OpenSystemsMenu(MenuId.Inventory);
+        }
+
+        void CloseBag3dThen(System.Action next)
+        {
+            _afterBag3d = next;
+            if (_bag3d != null) _bag3d.Close();
+            else next?.Invoke();
+        }
+
+        WRLDZ.UI.MenuV6.BagStage _bag3d;
+        System.Action _afterBag3d;
 
         void OpenSettingsOverlay()
         {

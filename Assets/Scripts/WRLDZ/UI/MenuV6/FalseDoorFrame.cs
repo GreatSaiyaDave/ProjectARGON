@@ -127,12 +127,68 @@ namespace WRLDZ.UI.MenuV6
 
         void FinishStage(Dictionary<string, object> root, string crackKey)
         {
+            // Q5 (owner 2026-11-02: "change any remnants of the old menus to match the new style ... cracked portals"): over the
+            // universe menu the door wears its cosmos dress — no stone parts and no Stone fractures; a glass slate with a gold
+            // rim at F and two Tesla cracks from its corners (CHOOSE YOUR DUEL, the WORLD MAP Ring seek, FOLD)
+            if (UniverseUp())
+            {
+                CosmosDress();
+                crackKey = null;
+            }
+
             Cracks = BuildCracks(Body, crackKey, _space);
             Content = SheetDraw.Stretch(Body, "Content");
             // the seams of light ride the courier canvas, above the sheet (they are never clipped)
             _seams = SheetDraw.Stretch(Body.parent, "Seams");
             BuildSeams(root);
             Apply(new SheetMath.Reveal { H = 0, B = 0 });
+        }
+
+        /// <summary>Q5: the universe menu is up (a live stage with its puzzle): sheets over it wear the cosmos dress.</summary>
+        static bool UniverseUp()
+        {
+            var st = FindAnyObjectByType<MenuV6Stage>();
+            return st != null && st.isActiveAndEnabled && st.Puzzle != null;
+        }
+
+        /// <summary>Q5: true when this door wears the cosmos dress (tests, captures).</summary>
+        public bool Cosmos { get; private set; }
+
+        void CosmosDress()
+        {
+            Cosmos = true;
+            if (Door != null)
+                foreach (Transform c in Door)
+                    c.gameObject.SetActive(false);   // the stone: fill, lintel band, l1 / l2, the recess frame
+            var host = Door != null ? Door : Body;
+            var go = new GameObject("CosmosDoor", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(host, false);
+            MenuV6Layout.Place(rt, F, _space);
+            var plate = go.GetComponent<CosmosPlate>();
+            plate.Chamfer = 26f;
+            plate.RimPx = 2.4f;
+            plate.raycastTarget = false;
+            var sh = CosmosShaders.Get(TeslaCracks.ShaderName);
+            if (sh == null) return;
+            try
+            {
+                var node = new GameObject("CosmosDoorCracks", typeof(RectTransform)).GetComponent<RectTransform>();
+                node.SetParent(host, false);
+                MenuV6Layout.Place(node, F, _space);
+                float w = F.width, h = F.height;
+                var terms = new[]
+                {
+                    new TeslaCracks.Terminal(0f, h * .12f, 12f, w * .22f, 14f, 2, .25f),
+                    new TeslaCracks.Terminal(w, h * .88f, 192f, w * .2f, 13f, 2, .4f),
+                };
+                TeslaCracks.CreateWith(node, sh, new Rect(0f, 0f, w, h), terms, TeslaCracks.Seed + 31 + (int)Kind,
+                    !WrldzTheme.BatterySaver);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ MenuV6] cosmos door cracks skipped: " + ex.Message);
+            }
         }
 
         CrackLayer BuildCracks(RectTransform parent, string key, Rect frame)

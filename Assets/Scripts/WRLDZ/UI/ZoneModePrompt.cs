@@ -36,6 +36,10 @@ namespace WRLDZ.UI
             var host = canvas.gameObject;
             if (lifetimeHost != null)
                 host.transform.SetParent(lifetimeHost, false);
+            // Q5 (owner 2026-11-02: the old menus in the new style, integrated into the overworld): the Tear / Story / Raid /
+            // encounter prompt wears the universe menu's cosmos slate with its own window of the sky, over the map
+            if (WRLDZ.UI.MenuV6.CosmosPaint.UniverseOn)
+                WRLDZ.UI.MenuV6.SanctuaryChrome.Mark(host, true, WRLDZ.UI.MenuV6.SanctuaryHost.Cosmos, ownSky: true);
 
             void Close()
             {
@@ -45,6 +49,14 @@ namespace WRLDZ.UI
 
             Build(canvas, zoneId, zoneTitle, flavor, Close, kind, startingLp, street8000Locked, bossReady, bossLp, streak);
             return host;
+        }
+
+        /// <summary>Q5a (owner 2026-11-02: "No AR will be done by phone right now, plan for all AR to be handled via AR
+        /// lenses."): the AR choice without lenses — shut, and it says what to do instead.</summary>
+        static class LensGate
+        {
+            public const string Label = "AR LENSES";
+            public const string Note = "AR needs your lenses  ·  DIGITAL plays the same duel here";
         }
 
         public static RectTransform Build(
@@ -106,7 +118,10 @@ namespace WRLDZ.UI
             // Tear pair lifts to leave room for ZONE MODE above the HARVEST / BOSS row.
             var enterY0 = kind == MapZoneKind.Raid ? 0.46f : kind == MapZoneKind.Tear ? 0.64f : 0.52f;
             var enterY1 = enterY0 + 0.12f;
-            var enterLabel = kind == MapZoneKind.Npc ? "ENCOUNTER" : "ENTER AR";
+            // owner 2026-11-02: no phone AR — the AR choice means the lenses; without them it stays shut and says so
+            // (the three-choice prompt of GDD:111 stays: ENTER AR / DIGITAL / back)
+            var lensGate = kind != MapZoneKind.Npc && !ArPresentationTarget.LensesReady;
+            var enterLabel = kind == MapZoneKind.Npc ? "ENCOUNTER" : lensGate ? LensGate.Label : "ENTER AR";
             var enterAr = HubChrome.Capsule(host, locked ? "LOCKED" : enterLabel, () =>
             {
                 if (locked)
@@ -115,10 +130,17 @@ namespace WRLDZ.UI
                     return;
                 }
 
+                if (lensGate)
+                {
+                    FreeUiKit.PlayClick();
+                    body.text = LensGate.Note;
+                    return;
+                }
+
                 FreeUiKit.PlayConfirm();
                 Launch(zoneId, zoneTitle, digital: false, onClose, kind, startingLp, boss: false,
                     raidSeats, raidFillAi);
-            }, locked ? MenuCommandButton.Kind.Secondary : MenuCommandButton.Kind.Gold,
+            }, locked || lensGate ? MenuCommandButton.Kind.Secondary : MenuCommandButton.Kind.Gold,
                 centerTitle: true, titleSize: 18);
 
             var digital = HubChrome.Capsule(host, locked ? "—" : "DIGITAL", () =>
@@ -132,7 +154,7 @@ namespace WRLDZ.UI
                 FreeUiKit.PlayConfirm();
                 Launch(zoneId, zoneTitle, digital: true, onClose, kind, startingLp, boss: false,
                     raidSeats, raidFillAi);
-            }, MenuCommandButton.Kind.Primary, centerTitle: true, titleSize: 18);
+            }, lensGate && !locked ? MenuCommandButton.Kind.Gold : MenuCommandButton.Kind.Primary, centerTitle: true, titleSize: 18);
             FloatingPanel.Grid.Pair(
                 enterAr.GetComponent<RectTransform>(),
                 digital.GetComponent<RectTransform>(),
