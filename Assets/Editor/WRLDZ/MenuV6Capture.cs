@@ -58,7 +58,7 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q3") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
+            phase.StartsWith("q3") || phase.StartsWith("q4") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
         static MenuV6Capture()
@@ -492,13 +492,17 @@ namespace WRLDZ.EditorTools
             // Q1 (2026-11-01, the universe + the puzzle menu): the idle across the constellation loop, a hovered piece, the
             // assemble-and-flash frame-stepped out and back (q1_trans_land/*.jpg, 30 fps), the DUEL choice opened through the
             // puzzle and the way back, both plans
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2") || _phase.StartsWith("q3")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2") || _phase.StartsWith("q3") ||
+                                                  _phase.StartsWith("q4")))
                 yield return Q1Shots();
             // Q3 (2026-11-01, the Tesla cracks, the constellation lanes, the staggered turning pieces with floating titles, the
             // aura, the bag's fade, the eye flash): stills, a 14 s idle sequence (q3_idle_land/*.jpg, 15 fps), every piece lit,
             // the transition out and back (q3_trans_land/*.jpg, 30 fps) with the flash's centre and the bag / label alphas
-            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q3"))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q3") || _phase.StartsWith("q4")))
                 yield return Q3Shots();
+            // Q4a: each piece opens its screen in one tap (a still 2.2 s after the tap: past the flash)
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q4"))
+                yield return Q4Shots();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q2"))
@@ -1586,6 +1590,45 @@ namespace WRLDZ.EditorTools
                 bag.ClockOverride = null;
                 yield return Wait(.6f);
                 _notes.Add("q2 " + lay + ": after CLOSE the bag is " + (menu.Bag == null ? "gone" : "still open"));
+            }
+        }
+
+        IEnumerator Q4Shots()
+        {
+            PuzzleMenu.ForceOff = false;
+            try
+            {
+                foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+                {
+                    yield return SetSize(w, h);
+                    foreach (var (ctl, rid) in new[] { ("Dest_DECK", "deck"), ("Dest_STORY", "story"), ("Dest_BAZAAR", "bazaar"), ("Tert_VIEW", "view") })
+                    {
+                        var menu = Rebuild();
+                        yield return Wait(1.6f);
+                        var t0 = Time.realtimeSinceStartup;
+                        while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                        var b = Find(menu.MenuCanvas, ctl);
+                        if (b == null)
+                        {
+                            _notes.Add("q4 " + lay + ": no " + ctl);
+                            continue;
+                        }
+
+                        Click(b.gameObject);
+                        yield return Wait(2.2f);
+                        var sheet = Find(menu.MenuCanvas, "Popover_Recess_" + rid);   // the ledger host (OpenV6Sheet)
+                        _notes.Add("q4 " + lay + " " + ctl + ": one tap -> " +
+                                   (sheet != null && sheet.gameObject.activeInHierarchy ? "the LEDGER sheet (two taps)" : "its screen"));
+                        Shot("q4_" + lay + "_tap_" + ctl, 1);
+                    }
+                }
+
+                Rebuild();
+            }
+            finally
+            {
+                PuzzleMenu.ForceOff = true;
+                MenuV6Clock.Unfreeze();
             }
         }
 

@@ -163,7 +163,8 @@ namespace WRLDZ.UI.MenuV6
                     var c = layout.HasDoor ? layout.DoorCentre : new Vector2(960f, 556f);
                     var hs = rig.AddSlot(row.id, row.piece, c, box, parts.Hero.Button);
                     if (parts.Hero.Title != null)
-                        PuzzleLabel.Attach(parts.Hero, parts.Stage, sr, hs, parts.Hero.Title, null, 0f, () => hs.Shown, () => hs.Bob);
+                        PuzzleLabel.Attach(parts.Hero, parts.Stage, sr, hs, parts.Hero.Title, null, 0f, () => hs.Shown, () => hs.Bob,
+                            kind == MenuLayoutKind.Portrait);
                     PlaceReadouts(parts, layout, c.y + box * .5f);
                     continue;
                 }
@@ -176,6 +177,8 @@ namespace WRLDZ.UI.MenuV6
                 // the label plate goes: the title floats on the piece
                 var plate = btn.transform.Find("Plate");
                 if (plate != null) hidden.Add(plate.gameObject);
+                // Q4a: a thumb-sized hit pad (48 dp: 150 px on the landscape stage, 190 on the portrait one)
+                GrowHit(btn.transform as RectTransform, kind == MenuLayoutKind.Portrait ? 190f : 150f);
                 PuzzleSlotPlace.Attach(btn.transform as RectTransform, new Vector2(st.dx, -st.dy));
                 // Q2 (owner: "the inventory menu should open when the users tap on an icon version of the backpack")
                 if (row.id == "bag")
@@ -184,7 +187,7 @@ namespace WRLDZ.UI.MenuV6
                     if (icon != null)
                     {
                         PuzzleLabel.Attach(btn, parts.Stage, sr, null, btn.Title, btn.Blurb, -rec.R * BagIconK * .05f,
-                            () => rig.BagShown, () => BagIcon.BobAt(MenuV6Clock.Now));
+                            () => rig.BagShown, () => BagIcon.BobAt(MenuV6Clock.Now), kind == MenuLayoutKind.Portrait);
                         continue;
                     }
                 }
@@ -192,8 +195,21 @@ namespace WRLDZ.UI.MenuV6
                 var slot = rig.AddSlot(row.id, row.piece, centre, rec.R * row.k * st.k, btn.Button);
                 slot.Tilt = new Vector2(st.tx, st.tz);
                 slot.Spin = st.spin;
-                PuzzleLabel.Attach(btn, parts.Stage, sr, slot, btn.Title, btn.Blurb, 0f, () => slot.Shown, () => slot.Bob);
+                PuzzleLabel.Attach(btn, parts.Stage, sr, slot, btn.Title, btn.Blurb, 0f, () => slot.Shown, () => slot.Bob,
+                    kind == MenuLayoutKind.Portrait);
             }
+
+            // Q4a: the slate buttons' words in the same lettering (their rects and sub-lines stay); QUIT keeps its carnelian
+            var port = kind == MenuLayoutKind.Portrait;
+            if (parts.MapBack != null && parts.MapBack.Title != null)
+                AnimeType.Title(parts.MapBack.Title, port ? 36 : 31, AnimeType.KeySub + .4f, tracking: 2f);
+            if (parts.Quit != null && parts.Quit.Title != null)
+                AnimeType.Title(parts.Quit.Title, port ? 34 : 30, AnimeType.KeySub + .4f, tracking: 2f,
+                    bands: new List<(Color, float, float)>
+                        { (new Color(1f, .87f, .80f, 1f), 0f, .52f), (new Color(.906f, .604f, .49f, 1f), .52f, 1f) });
+            // the Stone's label hover rig re-applies its own rest tracking and colours to the titles: the universe's labels
+            // light through their pieces instead
+            if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "recessLabels");
 
             // the placeholder strip (portrait: the safe area moved it into Safe_footer)
             if (parts.Stage != null)
@@ -283,6 +299,17 @@ namespace WRLDZ.UI.MenuV6
             }
         }
 
+        /// <summary>Q4a: grows a control's rect about its centre to at least <paramref name="min"/> stage px each way.</summary>
+        static void GrowHit(RectTransform rt, float min)
+        {
+            if (rt == null) return;
+            var r = rt.rect;
+            var d = new Vector2(Mathf.Max(0f, min - r.width), Mathf.Max(0f, min - r.height));
+            if (d.sqrMagnitude < .01f) return;
+            rt.offsetMin -= d * .5f;
+            rt.offsetMax += d * .5f;
+        }
+
         static Transform FindDeep(Transform root, string name)
         {
             if (root == null) return null;
@@ -351,18 +378,22 @@ namespace WRLDZ.UI.MenuV6
     /// (and sub-line) moved into a "Float" child of the control, centred on its piece (the slot's centre, plus
     /// <paramref name="dy"/>), riding the piece's float and shown only while the piece is at its place (a CanvasGroup on
     /// Float, so the entrance's own fades on the control and on DUEL still apply). A dark ink outline keeps the letters
-    /// readable on the gold.
+    /// readable on the gold. Q4a: the title in the anime display lettering (<see cref="AnimeType"/>: 42 / 54 px, DUEL 88 /
+    /// 116 with its approved gold bands), the sub-line in the card caption face (22 / 30 px), and a stamp-in (220 ms,
+    /// ease-out-back) each time the piece lands.
     /// </summary>
     public sealed class PuzzleLabel : MonoBehaviour
     {
         RectTransform _float;
         CanvasGroup _group;
         Func<float> _shown, _bob;
+        float _prevA = -1f, _stampT = float.NaN;
+        public const float StampTime = .22f, StampFrom = 1.22f;
 
         public float Alpha => _group != null ? _group.alpha : 1f;
 
         public static PuzzleLabel Attach(ArcaneButton btn, RectTransform stage, Rect stageRect, PuzzleRig.Slot slot, Text title,
-            Text blurb, float dy, Func<float> shown, Func<float> bob)
+            Text blurb, float dy, Func<float> shown, Func<float> bob, bool portrait = false)
         {
             if (btn == null || stage == null || (title == null && blurb == null)) return null;
             var rt = btn.transform as RectTransform;
@@ -387,16 +418,24 @@ namespace WRLDZ.UI.MenuV6
             label._group.interactable = false;
             label._shown = shown;
             label._bob = bob;
-            var tH = title != null ? Mathf.Max(16f, title.rectTransform.rect.height) : 0f;
-            var bH = blurb != null ? Mathf.Max(12f, blurb.rectTransform.rect.height) : 0f;
-            var gap = title != null && blurb != null ? 1f : 0f;
+            // Q4a: the anime lettering first (the rects below are sized from it)
+            var hero = slot != null && slot.Hero;
+            var tSize = hero ? (portrait ? AnimeType.DuelPort : AnimeType.DuelLand) : portrait ? AnimeType.TitlePort : AnimeType.TitleLand;
+            var bSize = portrait ? AnimeType.SubPort : AnimeType.SubLand;
+            if (title != null)
+                AnimeType.Title(title, tSize, hero ? AnimeType.KeyDuel : AnimeType.KeyTitle, keepBands: hero,
+                    tracking: hero ? 4f : 1.5f);
+            if (blurb != null) AnimeType.Sub(blurb, bSize);
+            var tH = title != null ? (hero ? tSize : tSize * 1.2f) : 0f;   // DUEL: the 1 em box its approved bands were set on
+            var bH = blurb != null ? bSize * 1.3f : 0f;
+            var gap = title != null && blurb != null ? 2f : 0f;
             var total = tH + bH + gap;
             var top = total * .5f;   // y up, about the piece's centre
             void Put(Text t, float h, float yCentre, bool sub)
             {
                 if (t == null) return;
                 var r = t.rectTransform;
-                var wid = Mathf.Max(r.rect.width, 60f) * 1.4f;   // read before the anchors change
+                var wid = Mathf.Max(t.preferredWidth * 1.15f + 24f, 120f);   // the lettering's own width (it never wraps)
                 r.SetParent(f, false);
                 r.anchorMin = r.anchorMax = new Vector2(.5f, .5f);
                 r.pivot = new Vector2(.5f, .5f);
@@ -406,11 +445,6 @@ namespace WRLDZ.UI.MenuV6
                 t.horizontalOverflow = HorizontalWrapMode.Overflow;
                 t.verticalOverflow = VerticalWrapMode.Overflow;
                 t.raycastTarget = false;
-                if (sub) t.color = new Color(1f, .95f, .84f, Mathf.Max(.9f, t.color.a));
-                var ink = t.gameObject.AddComponent<Outline>();
-                ink.effectColor = new Color(.05f, .025f, .01f, .92f);
-                ink.effectDistance = sub ? new Vector2(1.2f, -1.2f) : new Vector2(1.8f, -1.8f);
-                ink.useGraphicAlpha = true;
             }
 
             Put(title, tH, top - tH * .5f, false);
@@ -437,6 +471,26 @@ namespace WRLDZ.UI.MenuV6
             if (Mathf.Abs(_group.alpha - a) > .002f) _group.alpha = a;
             var p = new Vector2(0f, -b);
             if ((_float.anchoredPosition - p).sqrMagnitude > 1e-4f) _float.anchoredPosition = p;
+            // Q4a: the title stamps in each time its piece lands (not on the first frame, not in Battery Saver)
+            var now = MenuV6Clock.Now;
+            if (_prevA >= 0f && _prevA < .05f && a >= .05f && !WrldzTheme.BatterySaver) _stampT = now;
+            _prevA = a;
+            var s = 1f;
+            if (!float.IsNaN(_stampT))
+            {
+                var u = Mathf.Clamp01((now - _stampT) / StampTime);
+                s = Mathf.LerpUnclamped(StampFrom, 1f, EaseOutBack(u));
+                if (u >= 1f) _stampT = float.NaN;
+            }
+
+            if (Mathf.Abs(_float.localScale.x - s) > 1e-4f) _float.localScale = new Vector3(s, s, 1f);
+        }
+
+        static float EaseOutBack(float x)
+        {
+            const float c1 = 1.70158f, c3 = c1 + 1f;
+            var y = x - 1f;
+            return 1f + c3 * y * y * y + c1 * y * y;
         }
     }
 

@@ -151,13 +151,15 @@ namespace WRLDZ.UI
             MenuCanvas = canvas;
             // P3: a recess opens its ledger sheet (its CTA = today's handler); SETTINGS opens SettingsScreen directly (D12);
             // WORLD MAP plays the Ring seek, then today's GoOverworld
+            // Q4a (owner: "reorganize for optimal gameplay"): on the universe every piece opens its screen in ONE tap (the
+            // ledger sheet + CTA step goes); the Stone keeps its ledger sheets
             var handlers = new MenuV6Stage.Handlers
             {
-                OpenDeckHub = () => OpenRecess("deck", OpenDeckHub),
+                OpenDeckHub = () => OneTap("deck", OpenDeckHub),
                 ShowInventory = OpenBag,   // Q2: the 3D bag on the universe; the BAG ledger sheet on the Stone
-                OpenStory = () => OpenRecess("story", OpenStory),
-                OpenBazaar = () => OpenRecess("bazaar", OpenBazaar),
-                OpenFreeView = () => OpenRecess("view", OpenFreeView),
+                OpenStory = () => OneTap("story", OpenStory),
+                OpenBazaar = () => OneTap("bazaar", OpenBazaar),
+                OpenFreeView = () => OneTap("view", OpenFreeView),
                 OpenSettings = OpenSettings,
                 OpenDuelChoice = OpenDuelChoice,
                 GoOverworld = OpenWorldMap,
@@ -257,6 +259,13 @@ namespace WRLDZ.UI
             _afterBag = next;
             if (_bag != null) _bag.Close();
             else next?.Invoke();
+        }
+
+        /// <summary>Q4a: the universe routes a piece straight to its screen; the Stone opens the piece's ledger sheet first.</summary>
+        void OneTap(string id, Action route)
+        {
+            if (_v6 != null && _v6.Puzzle != null) route();
+            else OpenRecess(id, route);
         }
 
         /// <summary>A recess on the Stone: its ledger sheet (BUILD_PLAN D12); the CTA runs <paramref name="route"/> (today's).</summary>
