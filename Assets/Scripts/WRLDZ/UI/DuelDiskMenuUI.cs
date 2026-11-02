@@ -876,23 +876,32 @@ namespace WRLDZ.UI
         /// <summary>The overlay shell the hub opened its screens in (null before the first), for tests.</summary>
         public MenuShell HubShell => _hubShell;
 
+        /// <summary>Q4b: the hub shell's screens wear the universe's look while the puzzle menu is up, the Stone's on the Stone.</summary>
+        SanctuaryHost HubHost() =>
+            _v6 == null ? SanctuaryHost.Overlay : _v6.Puzzle != null ? SanctuaryHost.Cosmos : SanctuaryHost.Stone;
+
         MenuShell EnsureHubShell()
         {
-            if (_hubShell != null) return _hubShell;
+            if (_hubShell != null)
+            {
+                _hubShell.SetSanctuaryHost(HubHost());   // a rebuilt menu (the universe on / off) re-marks the kept shell
+                return _hubShell;
+            }
+
             var existing = FindObjectsByType<MenuShell>(FindObjectsSortMode.None);
             foreach (var s in existing)
             {
                 if (s != null && s.OverlayOnly)
                 {
                     _hubShell = s;
-                    _hubShell.SetSanctuaryHost(_v6 != null ? SanctuaryHost.Stone : SanctuaryHost.Overlay);
+                    _hubShell.SetSanctuaryHost(HubHost());
                     return _hubShell;
                 }
             }
 
             _hubShell = MenuShell.CreateOverlay(80);
             // P3: over the Stone the shell's false doors take the Stone's contract rect and the sheets' own dim
-            _hubShell.SetSanctuaryHost(_v6 != null ? SanctuaryHost.Stone : SanctuaryHost.Overlay);
+            _hubShell.SetSanctuaryHost(HubHost());
             return _hubShell;
         }
 

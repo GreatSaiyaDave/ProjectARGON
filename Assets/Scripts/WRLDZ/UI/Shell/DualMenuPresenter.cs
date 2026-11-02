@@ -112,6 +112,9 @@ namespace WRLDZ.UI.Shell
                 try
                 {
                     var hall = DeckHall.Build(modalHost, title, subtitle, onClose);
+                    // Q4b: the hall paints itself; a host's Sanctuary / cosmos painters never reach its rows (BAG -> EDIT
+                    // DECK builds it straight into a marked host)
+                    if (hall != null && hall.Root != null) SanctuaryChrome.Mark(hall.Root.gameObject, false);
                     if (hall != null)
                         return new Frame
                         {
@@ -126,6 +129,23 @@ namespace WRLDZ.UI.Shell
                 catch (Exception ex)
                 {
                     Debug.LogWarning("[WRLDZ MenuV6] deck hall " + title + " fell back to today's frame: " + ex.Message);
+                    var broken = modalHost != null ? modalHost.Find("PhoneMenu_" + title) : null;
+                    if (broken != null) FloatingPanel.DestroyNow(broken.gameObject);
+                }
+            }
+
+            // Q4b: over the universe menu every screen (dense lists too; the deck builder keeps its hall above) wears the cosmos
+            // slate: the universe's own glass, gold rim and anime lettering (MenuV6.CosmosPaint)
+            if (SanctuaryChrome.OverCosmos(modalHost))
+            {
+                try
+                {
+                    var cf = BuildCosmosFrame(modalHost, title, subtitle, onClose, dense);
+                    if (cf.Root != null) return cf;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[WRLDZ MenuV6] cosmos sheet " + title + " fell back to today's frame: " + ex.Message);
                     var broken = modalHost != null ? modalHost.Find("PhoneMenu_" + title) : null;
                     if (broken != null) FloatingPanel.DestroyNow(broken.gameObject);
                 }
@@ -236,6 +256,105 @@ namespace WRLDZ.UI.Shell
                 Subtitle = subT,
                 Presentation = UiPresentation.ArDiskHolo
             };
+        }
+
+        // ------------------------------------------------------------------ the cosmos slate (Q4b)
+
+        /// <summary>
+        /// Q4b: a screen over the universe menu: the light dim (HubChrome.OverlayDim, painted by CosmosPaint: the stars and the
+        /// pieces stay visible), the root "PhoneMenu_" + title (landscape: between the slates, dense lists across them;
+        /// portrait: nearly full width), the chamfered glass slate (CosmosPlate) with its gold rim, the HubChrome header in the
+        /// anime lettering, the body well under a gold rule, the BACK footer (a gold CTA plate), and a 200 ms entrance.
+        /// </summary>
+        static Frame BuildCosmosFrame(Transform modalHost, string title, string subtitle, Action onClose, bool dense)
+        {
+            var lay = MenuV6.SanctuaryPaint.Lay(modalHost);
+            var port = lay == MenuLayoutKind.Portrait;
+            var k = MenuV6.SheetDraw.CanvasK(modalHost);
+            var dimImg = HubChrome.OverlayDim(modalHost, onClose);
+            var go = new GameObject("PhoneMenu_" + title, typeof(RectTransform));
+            go.transform.SetParent(modalHost, false);
+            var root = go.GetComponent<RectTransform>();
+            try
+            {
+                if (port) HubChrome.Place(root, dense ? .02f : .035f, .03f, dense ? .98f : .965f, .95f);
+                else HubChrome.Place(root, dense ? .03f : .245f, .05f, dense ? .97f : .755f, .95f);
+
+                var plateGo = new GameObject("CosmosSlate", typeof(RectTransform), typeof(CanvasRenderer), typeof(MenuV6.CosmosPlate));
+                plateGo.transform.SetParent(root, false);
+                FloatingPanel.Stretch(plateGo.GetComponent<RectTransform>());
+                var plate = plateGo.GetComponent<MenuV6.CosmosPlate>();
+                plate.Chamfer = 26f * k;
+                plate.RimPx = Mathf.Max(1.5f, 2.2f * k);
+                plate.raycastTarget = true;   // taps on the slate never fall through to the dim (which closes)
+
+                var headH = (port ? 150f : 116f) * k;
+                var hasSub = !string.IsNullOrEmpty(subtitle);
+                var header = HubChrome.HeaderBar(root, title, subtitle, onClose, out var titleT, out var subT);
+                header.anchorMin = new Vector2(0f, 1f);
+                header.anchorMax = new Vector2(1f, 1f);
+                header.pivot = new Vector2(.5f, 1f);
+                header.offsetMin = new Vector2(34f * k, -headH);
+                header.offsetMax = new Vector2(-34f * k, -10f * k);
+                var himg = header.GetComponent<Image>();
+                if (himg != null) himg.color = new Color(0f, 0f, 0f, 0f);   // the slate is the header's ground
+                MenuV6.CosmosPaint.HeaderType(titleT, subT);
+
+                var rule = new GameObject("HeadRule", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                rule.transform.SetParent(root, false);
+                rule.sprite = UiFoundation.WhiteSprite();
+                rule.color = new Color(MenuV6.CosmosPaint.Rim.r, MenuV6.CosmosPaint.Rim.g, MenuV6.CosmosPaint.Rim.b, .7f);
+                rule.raycastTarget = false;
+                var rr = rule.rectTransform;
+                rr.anchorMin = new Vector2(.08f, 1f);
+                rr.anchorMax = new Vector2(.92f, 1f);
+                rr.pivot = new Vector2(.5f, .5f);
+                rr.sizeDelta = new Vector2(0f, Mathf.Max(1f, 2f * k));
+                rr.anchoredPosition = new Vector2(0f, -headH - 4f * k);
+
+                var foot = (port ? 130f : 104f) * k;
+                var well = MountWell(root, 0.04f, 0.1f, 0.96f, 0.9f, 0.52f);
+                if (well != null)
+                {
+                    well.anchorMin = new Vector2(well.anchorMin.x, 0f);
+                    well.anchorMax = new Vector2(well.anchorMax.x, 1f);
+                    well.offsetMin = new Vector2(well.offsetMin.x, foot);
+                    well.offsetMax = new Vector2(well.offsetMax.x, -(headH + 14f * k));
+                }
+
+                var back = MountFooterBack(root, onClose);
+                if (back != null)
+                {
+                    // inside the footer band (HubChrome places it by fraction of the root, which in portrait runs into the body)
+                    var brt = back.GetComponent<RectTransform>();
+                    brt.anchorMin = new Vector2(.22f, 0f);
+                    brt.anchorMax = new Vector2(.78f, 0f);
+                    brt.pivot = new Vector2(.5f, 0f);
+                    brt.offsetMin = new Vector2(0f, 18f * k);
+                    brt.offsetMax = new Vector2(0f, foot - 14f * k);
+                }
+
+                var body = new GameObject("BodyHost", typeof(RectTransform)).GetComponent<RectTransform>();
+                body.SetParent(well != null ? well : root, false);
+                FloatingPanel.Stretch(body);
+                go.AddComponent<MenuV6.CosmosSheetIn>();
+                Debug.Log("[WRLDZ MenuV6] cosmos sheet · PhoneMenu_" + title + (dense ? " (dense)" : "") + " · " + WrldzBuild.Stamp);
+                return new Frame
+                {
+                    Root = root,
+                    BodyHost = body,
+                    Dim = dimImg != null ? dimImg.rectTransform : null,
+                    Title = titleT,
+                    Subtitle = subT,
+                    Presentation = UiPresentation.NonArPortrait
+                };
+            }
+            catch
+            {
+                FloatingPanel.DestroyNow(go);
+                if (dimImg != null) FloatingPanel.DestroyNow(dimImg.gameObject);
+                throw;
+            }
         }
 
         // ------------------------------------------------------------------ the v6.3 false door (P3)

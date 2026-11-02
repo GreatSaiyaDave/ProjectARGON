@@ -7,11 +7,13 @@ using WRLDZ.UI.Shell;
 
 namespace WRLDZ.UI.MenuV6
 {
-    /// <summary>Where a v6.3 surface sits: over the Stone (the main menu's own sheets, the hub's overlay shell) or over the map.</summary>
+    /// <summary>Where a v6.3 surface sits: over the Stone (the main menu's own sheets, the hub's overlay shell) or over the map;
+    /// Q4b: over the universe (the puzzle menu: its screens wear the cosmos look, <see cref="CosmosPaint"/>).</summary>
     public enum SanctuaryHost
     {
         Stone,
-        Overlay
+        Overlay,
+        Cosmos,
     }
 
     /// <summary>
@@ -50,6 +52,18 @@ namespace WRLDZ.UI.MenuV6
             var live = FindAnyObjectByType<MenuV6Stage>();
             return live != null && live.isActiveAndEnabled;
         }
+
+        /// <summary>Q4b: true when the sheets under <paramref name="t"/> sit over a live universe menu (its marker says so and a
+        /// stage with the puzzle is up; the shell reused on the map paints its old look there).</summary>
+        public static bool OverCosmos(Transform t)
+        {
+            var m = Of(t);
+            if (m == null || !m.Paint || m.Host != SanctuaryHost.Cosmos) return false;
+            if (_live == null) _live = FindAnyObjectByType<MenuV6Stage>();   // one scan per stage, not per painted row
+            return _live != null && _live.isActiveAndEnabled && _live.Puzzle != null;
+        }
+
+        static MenuV6Stage _live;
 
         public static SanctuaryChrome Mark(GameObject go, bool paint, SanctuaryHost host = SanctuaryHost.Overlay)
         {
@@ -175,6 +189,12 @@ namespace WRLDZ.UI.MenuV6
         public static void Dim(Image img, Transform parent)
         {
             if (img == null) return;
+            if (CosmosPaint.On(parent))
+            {
+                CosmosPaint.Dim(img);
+                return;
+            }
+
             var stone = SanctuaryChrome.OverStone(parent);
             // P4: over the Stone the dim is solved on the dark room (ShadeDark): Shade() doubled the room's darkening
             var a = stone ? MenuV6Linear.ShadeDark(.8 * .9 * .92) : MenuChromePrefs.DimAlpha;
@@ -187,6 +207,12 @@ namespace WRLDZ.UI.MenuV6
         public static void Fill(Image img, Color fill)
         {
             if (img == null) return;
+            if (CosmosPaint.On(img.transform))
+            {
+                CosmosPaint.Fill(img, fill);
+                return;
+            }
+
             var slate = img.GetComponent<SolidVisionSlate>();
             if (slate != null) slate.enabled = false;
             img.material = null;
@@ -235,6 +261,12 @@ namespace WRLDZ.UI.MenuV6
         public static void Capsule(Button btn, MenuCommandButton.Kind kind, bool row = false, bool gold = false)
         {
             if (btn == null) return;
+            if (CosmosPaint.On(btn.transform))
+            {
+                CosmosPaint.Capsule(btn, kind, row, gold);
+                return;
+            }
+
             var t = btn.transform;
             Sprite rest, hover;
             Color ink;
@@ -288,6 +320,7 @@ namespace WRLDZ.UI.MenuV6
             string blurb, bool centerTitle, int titleSize)
         {
             var hasBlurb = !string.IsNullOrEmpty(blurb);
+            if (CosmosPaint.On(parent)) titleSize = CosmosPaint.QuietTitleSize(parent, titleSize);   // Q4b: the larger type
             var ab = ArcaneButton.Create(parent, title, onClick, MenuCommandButton.TierFor(kind), blurb, null,
                 hasBlurb ? 18 : Mathf.Max(12, titleSize), centerTitle, hieroglyphBorder: false, quiet: true);
             if (ab == null) return null;
@@ -323,6 +356,7 @@ namespace WRLDZ.UI.MenuV6
         public static RectTransform Head(Transform host, string text)
         {
             if (host == null) return null;
+            if (CosmosPaint.On(host)) return CosmosPaint.Head(host, text);
             var slot = Type(host, "recess", "cap");
             if (slot == null) return null;
             var k = SheetDraw.CanvasK(host);
@@ -358,6 +392,12 @@ namespace WRLDZ.UI.MenuV6
         public static void StatusStrip(Text status)
         {
             if (status == null) return;
+            if (CosmosPaint.On(status.transform))
+            {
+                CosmosPaint.StatusStrip(status);
+                return;
+            }
+
             var slot = Type(status.transform, "recess", "", 0);
             if (slot == null) return;
             var sp = Part(status.transform, "recess", "strip");
@@ -397,6 +437,13 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>HeaderBar's title / subtitle type (the sheets' own: texts.quit .h, texts.recess .sub).</summary>
         public static void HeaderType(Text title, Text sub)
         {
+            var at = title != null ? title.transform : sub != null ? sub.transform : null;
+            if (at != null && CosmosPaint.On(at))
+            {
+                CosmosPaint.HeaderType(title, sub);
+                return;
+            }
+
             if (title != null)
             {
                 var s = Type(title.transform, "quit", "h");

@@ -1601,7 +1601,8 @@ namespace WRLDZ.EditorTools
                 foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
                 {
                     yield return SetSize(w, h);
-                    foreach (var (ctl, rid) in new[] { ("Dest_DECK", "deck"), ("Dest_STORY", "story"), ("Dest_BAZAAR", "bazaar"), ("Tert_VIEW", "view") })
+                    foreach (var (ctl, rid) in new[] { ("Dest_DECK", "deck"), ("Dest_STORY", "story"), ("Dest_BAZAAR", "bazaar"), ("Tert_VIEW", "view"),
+                                 ("Tert_SET", "set") })
                     {
                         var menu = Rebuild();
                         yield return Wait(1.6f);
@@ -1617,8 +1618,21 @@ namespace WRLDZ.EditorTools
                         Click(b.gameObject);
                         yield return Wait(2.2f);
                         var sheet = Find(menu.MenuCanvas, "Popover_Recess_" + rid);   // the ledger host (OpenV6Sheet)
+                        // Q4b: which frame the opened screen wears (the cosmos slate, the false door, the hieroglyph panel)
+                        var frame = "?";
+                        foreach (var shell in FindObjectsByType<WRLDZ.UI.Shell.MenuShell>(FindObjectsSortMode.None))
+                        {
+                            if (shell == null || !shell.OverlayOnly) continue;
+                            foreach (var pm in shell.GetComponentsInChildren<RectTransform>(false))
+                                if (pm.name.StartsWith("PhoneMenu_") || pm.name.StartsWith("DeckHall"))
+                                {
+                                    frame = pm.name + (pm.Find("CosmosSlate") != null ? " [cosmos slate]" : pm.GetComponentInChildren<WRLDZ.UI.MenuV6.FalseDoorFrame>(true) != null ? " [false door]" : " [other]");
+                                    break;
+                                }
+                        }
+
                         _notes.Add("q4 " + lay + " " + ctl + ": one tap -> " +
-                                   (sheet != null && sheet.gameObject.activeInHierarchy ? "the LEDGER sheet (two taps)" : "its screen"));
+                                   (sheet != null && sheet.gameObject.activeInHierarchy ? "the LEDGER sheet (two taps)" : "its screen") + "; frame " + frame);
                         Shot("q4_" + lay + "_tap_" + ctl, 1);
                     }
                 }

@@ -226,7 +226,10 @@ namespace WRLDZ.UI.Shell
         public void SetSanctuaryHost(SanctuaryHost host)
         {
             _host = host;
-            if (ModalHost != null) SanctuaryChrome.Mark(ModalHost.gameObject, true, host);
+            if (ModalHost == null) return;
+            // Q4b: a re-set keeps the marker's Paint (the deck builder's Paint=false stays while it is open)
+            var m = ModalHost.GetComponent<SanctuaryChrome>();
+            SanctuaryChrome.Mark(ModalHost.gameObject, m == null || m.Paint, host);
         }
 
         /// <summary>Show a real screen for a menu id (PvAI create / formats mount full UIs).</summary>
@@ -433,7 +436,8 @@ namespace WRLDZ.UI.Shell
             if (Hud != null) Hud.RefreshFromSession();   // no ?.: Unity null
             if (ModalHost == null) return;
             var g = MenuMotion.EnsureGroup(ModalHost.gameObject);
-            if (ModalHost.GetComponentInChildren<FalseDoorFrame>() != null)
+            if (ModalHost.GetComponentInChildren<FalseDoorFrame>() != null ||
+                ModalHost.GetComponentInChildren<CosmosSheetIn>(true) != null)   // Q4b: a cosmos sheet has its own entrance
             {
                 // P3: a v6.3 sheet reveals itself (the Puzzle-lock clip, its own dim and content fades): no slide / fade
                 g.alpha = 1f;

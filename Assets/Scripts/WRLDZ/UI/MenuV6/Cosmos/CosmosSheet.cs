@@ -1,0 +1,485 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using WRLDZ.UI.Eldritch;
+using WRLDZ.UI.Shell;
+
+namespace WRLDZ.UI.MenuV6
+{
+    /// <summary>
+    /// Q4b (owner, 2026-11-01: "add consistent looking menus to the missing areas"): every screen the universe menu opens wears
+    /// ONE look, the universe's own: a light dim (the stars and pieces stay visible), a chamfered Solid Vision glass slate with
+    /// a gold filament rim, the header in the anime display lettering (<see cref="AnimeType"/>), glass capsules and rows with
+    /// the same lettering, larger than the stone sheets' type, and a gold CTA plate with ink lettering. The shared HubChrome
+    /// painters route here through <see cref="SanctuaryPaint"/> when their marker's host is <see cref="SanctuaryHost.Cosmos"/>
+    /// (DuelDiskMenuUI marks its hub shell so while the universe is up); the frame is
+    /// <c>DualMenuPresenter.BuildCosmosFrame</c>. Sizes are stage px, scaled by the canvas's stage scale.
+    /// </summary>
+    public static class CosmosPaint
+    {
+        public static readonly Color GlassFill = new(.024f, .032f, .078f, .86f);
+        public static readonly Color GlassFillLow = new(.012f, .016f, .045f, .9f);
+        public static readonly Color Rim = new(.86f, .68f, .33f, .92f);
+        public static readonly Color RimLit = new(1f, .86f, .5f, 1f);
+        public static readonly Color Inner = new(.55f, .65f, .95f, .18f);
+        public static readonly Color GoldTop = new(1f, .914f, .627f, 1f);
+        public static readonly Color GoldLow = new(.851f, .635f, .227f, 1f);
+        public static readonly Color Carnelian = new(.906f, .604f, .49f, 1f);
+        public static readonly Color DimInk = new(.012f, .008f, .024f, 1f);
+        public const float DimAlpha = .58f;
+
+        /// <summary>Header title / sub, capsule and CTA words, list rows, captions, section caps (stage px, land / port).</summary>
+        public static int HeadSize(bool port) => port ? 74 : 58;
+
+        public static int HeadSub(bool port) => port ? 30 : 22;
+        public static int CapsuleSize(bool port) => port ? 40 : 30;
+        public static int RowSize(bool port) => port ? 34 : 26;
+        public static int CaptionSize(bool port) => port ? 24 : 18;
+        public static int CapSize(bool port) => port ? 28 : 22;
+        public static float RowMin(bool port) => port ? 84f : 64f;
+        public static float CapsuleMin(bool port) => port ? 96f : 72f;
+
+        /// <summary>True when <paramref name="t"/> sits under a marker whose host is the universe and the universe is up.</summary>
+        public static bool On(Transform t) => SanctuaryChrome.OverCosmos(t);
+
+        static bool Port(Transform t) => SanctuaryPaint.Lay(t) == MenuLayoutKind.Portrait;
+
+        static float K(Transform t) => SheetDraw.CanvasK(t);
+
+        public static void Dim(Image img)
+        {
+            if (img == null) return;
+            img.sprite = UiFoundation.WhiteSprite();
+            img.color = new Color(DimInk.r, DimInk.g, DimInk.b, DimAlpha);
+            SanctuaryPainted.Tag(img, "OverlayDim");
+        }
+
+        /// <summary>QuietFill: the glass itself (no plate sprite).</summary>
+        public static void Fill(Image img, Color fill)
+        {
+            if (img == null) return;
+            var slate = img.GetComponent<SolidVisionSlate>();
+            if (slate != null) slate.enabled = false;
+            img.material = null;
+            img.sprite = UiFoundation.WhiteSprite();
+            img.type = Image.Type.Simple;
+            img.color = new Color(GlassFillLow.r, GlassFillLow.g, GlassFillLow.b, Mathf.Clamp01(fill.a) * .55f);
+            SanctuaryPainted.Tag(img, "QuietFill");
+        }
+
+        /// <summary>A capsule / list row on glass: the chamfered plate under it, its words in the anime lettering.</summary>
+        public static void Capsule(Button btn, MenuCommandButton.Kind kind, bool row = false, bool gold = false)
+        {
+            if (btn == null) return;
+            var t = btn.transform;
+            var port = Port(t);
+            var k = K(t);
+            var cta = kind == MenuCommandButton.Kind.Gold && !row;
+            var danger = kind == MenuCommandButton.Kind.Danger;
+            var live = btn.interactable;
+            var style = cta ? CosmosPlate.Style.Gold : danger ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass;
+            var plate = CosmosPlate.Under(btn, style, (row ? 10f : 14f) * k);
+            if (plate != null)
+            {
+                plate.Lit = row && gold;
+                plate.color = new Color(1f, 1f, 1f, live ? 1f : .55f);
+            }
+
+            var le = btn.GetComponent<LayoutElement>();
+            if (le != null && le.preferredHeight > 0f)   // only the preference grows: a fixed-height row keeps its height
+                le.preferredHeight = Mathf.Max(le.preferredHeight, (row ? RowMin(port) : CapsuleMin(port)) * k);
+
+            var title = t.Find("Title");
+            var tt = title != null ? title.GetComponent<Text>() : null;
+            if (tt != null)
+            {
+                var size = Mathf.RoundToInt((row ? RowSize(port) : CapsuleSize(port)) * k);
+                if (cta)
+                    AnimeType.Title(tt, size, 1.4f * k, InkBands, tracking: 1.2f * k, keyline: AnimeType.Cream);
+                else if (danger)
+                    AnimeType.Title(tt, size, 2f * k, CarnelianBands, tracking: 1.2f * k);
+                else
+                {
+                    // rows and plain capsules: the lettering without colour bands, so a caller's colour (a toggle's on / off,
+                    // a dead row) still shows
+                    AnimeType.Title(tt, size, 2f * k, tracking: (row ? .6f : 1.2f) * k, upper: !row, noBands: true);
+                    tt.color = gold ? new Color(1f, .86f, .45f, 1f) : live ? AnimeType.Cream : new Color(.62f, .6f, .56f, 1f);
+                }
+
+                tt.verticalOverflow = VerticalWrapMode.Overflow;
+                tt.horizontalOverflow = row ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+                // fitted once its button has its real width (at paint time it still has the default 100 x 100 rect)
+                if (!row) AnimeFit.Attach(tt, size, Mathf.RoundToInt(size * .6f));
+            }
+
+            var blurb = t.Find("Blurb");
+            var bt = blurb != null ? blurb.GetComponent<Text>() : null;
+            if (bt != null)
+            {
+                AnimeType.Sub(bt, Mathf.RoundToInt(CaptionSize(port) * k));
+                if (cta) bt.color = new Color(.16f, .07f, .02f, 1f);
+            }
+
+            if (!btn.TryGetComponent(out CosmosPlateHover _)) btn.gameObject.AddComponent<CosmosPlateHover>().Plate = plate;
+            SanctuaryPainted.Tag(btn, row ? "ListRow" : "Capsule");
+        }
+
+        static readonly List<(Color, float, float)> InkBands = new()
+            { (new Color(.30f, .14f, .04f, 1f), 0f, .52f), (new Color(.16f, .07f, .02f, 1f), .52f, 1f) };
+
+        static readonly List<(Color, float, float)> CarnelianBands = new()
+            { (new Color(1f, .87f, .80f, 1f), 0f, .52f), (Carnelian, .52f, 1f) };
+
+        static readonly List<(Color, float, float)> GoldBands = new()
+            { (new Color(1f, .95f, .66f, 1f), 0f, .52f), (new Color(.96f, .74f, .27f, 1f), .52f, 1f) };
+
+        /// <summary>The size a quiet button's title is built at under the universe (its caller's budget is the stone sheets').</summary>
+        public static int QuietTitleSize(Transform parent, int callerSize) =>
+            Mathf.Max(callerSize, Mathf.RoundToInt(CapsuleSize(Port(parent)) * K(parent)));
+
+        /// <summary>ListHead: a section cap in the caption face, gold, with a short gold rule.</summary>
+        public static RectTransform Head(Transform host, string text)
+        {
+            if (host == null) return null;
+            var port = Port(host);
+            var k = K(host);
+            var size = CapSize(port) * k;
+            var go = new GameObject("Head", typeof(RectTransform), typeof(LayoutElement));
+            go.transform.SetParent(host, false);
+            var le = go.GetComponent<LayoutElement>();
+            le.minHeight = size * 2.3f;
+            le.preferredHeight = le.minHeight;
+            le.flexibleWidth = 1f;
+            var t = new GameObject("Text", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+            t.transform.SetParent(go.transform, false);
+            t.text = (text ?? "").ToUpperInvariant();
+            AnimeType.Sub(t, Mathf.RoundToInt(size));
+            t.color = new Color(.92f, .78f, .42f, 1f);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.alignment = TextAnchor.LowerLeft;
+            t.raycastTarget = false;
+            var ls = t.gameObject.AddComponent<LetterSpacingEffect>();
+            ls.Spacing = 3f * k;
+            var rt = t.rectTransform;
+            rt.anchorMin = new Vector2(.02f, .30f);
+            rt.anchorMax = new Vector2(.98f, 1f);
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var rule = new GameObject("Tick", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            rule.transform.SetParent(go.transform, false);
+            rule.sprite = UiFoundation.WhiteSprite();
+            rule.color = new Color(Rim.r, Rim.g, Rim.b, .75f);
+            rule.raycastTarget = false;
+            var r = rule.rectTransform;
+            r.anchorMin = new Vector2(.02f, .12f);
+            r.anchorMax = new Vector2(.30f, .12f);
+            r.sizeDelta = new Vector2(0f, Mathf.Max(1f, 2f * k));
+            SanctuaryPainted.Tag(t, "ListHead");
+            return go.GetComponent<RectTransform>();
+        }
+
+        /// <summary>A sheet's status line on a glass strip, in the caption face.</summary>
+        public static void StatusStrip(Text status)
+        {
+            if (status == null) return;
+            var port = Port(status.transform);
+            var k = K(status.transform);
+            if (status.transform.parent != null)
+            {
+                var go = new GameObject("StatusStrip", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+                go.transform.SetParent(status.transform.parent, false);
+                go.transform.SetSiblingIndex(status.transform.GetSiblingIndex());
+                var p = go.GetComponent<CosmosPlate>();
+                p.Look = CosmosPlate.Style.Glass;
+                p.Chamfer = 8f * k;
+                p.raycastTarget = false;
+                var a = status.rectTransform;
+                var pr = p.rectTransform;
+                pr.anchorMin = new Vector2(Mathf.Max(0f, a.anchorMin.x - .01f), a.anchorMin.y);
+                pr.anchorMax = new Vector2(Mathf.Min(1f, a.anchorMax.x + .01f), a.anchorMax.y);
+                pr.offsetMin = pr.offsetMax = Vector2.zero;
+                SanctuaryPainted.Tag(p, "StatusStrip");
+            }
+
+            AnimeType.Sub(status, Mathf.RoundToInt(CaptionSize(port) * k));
+            status.alignment = TextAnchor.MiddleLeft;
+            status.horizontalOverflow = HorizontalWrapMode.Wrap;
+            status.verticalOverflow = VerticalWrapMode.Overflow;
+            status.resizeTextForBestFit = false;
+            var pad = 18f * k;
+            var srt = status.rectTransform;
+            srt.offsetMin = new Vector2(srt.offsetMin.x + pad, srt.offsetMin.y);
+            srt.offsetMax = new Vector2(srt.offsetMax.x - pad, srt.offsetMax.y);
+            SanctuaryPainted.Tag(status, "StatusLine");
+        }
+
+        /// <summary>The header's title and sub-line.</summary>
+        public static void HeaderType(Text title, Text sub)
+        {
+            var t = title != null ? title.transform : sub != null ? sub.transform : null;
+            if (t == null) return;
+            var port = Port(t);
+            var k = K(t);
+            if (title != null)
+            {
+                AnimeType.Title(title, Mathf.RoundToInt(HeadSize(port) * k), 2.6f * k, tracking: 2f * k);
+                title.alignment = TextAnchor.MiddleCenter;
+                TextFx.FitWidth(title, Mathf.Max(10f, title.rectTransform.rect.width), 18);
+            }
+
+            if (sub != null)
+            {
+                AnimeType.Sub(sub, Mathf.RoundToInt(HeadSub(port) * k));
+                sub.alignment = TextAnchor.MiddleCenter;
+                sub.horizontalOverflow = HorizontalWrapMode.Wrap;
+            }
+        }
+    }
+
+    /// <summary>A chamfered Solid Vision plate: a fill (glass, gold or the danger glass), a filament rim and a faint inner line,
+    /// all vertex colours (UI/Default, no texture). <see cref="Lit"/> brightens the rim (hover, the current row).</summary>
+    [RequireComponent(typeof(CanvasRenderer))]
+    public sealed class CosmosPlate : MaskableGraphic
+    {
+        public enum Style
+        {
+            Glass,
+            Gold,
+            Danger
+        }
+
+        public Style Look = Style.Glass;
+        public float Chamfer = 12f;
+        public float RimPx = 2f;
+        bool _lit;
+
+        public bool Lit
+        {
+            get => _lit;
+            set
+            {
+                if (_lit == value) return;
+                _lit = value;
+                SetVerticesDirty();
+            }
+        }
+
+        /// <summary>A plate under <paramref name="btn"/> (first child, ignored by layout, no raycast: the button stays the target).</summary>
+        public static CosmosPlate Under(Button btn, Style look, float chamfer)
+        {
+            if (btn == null) return null;
+            var old = btn.transform.Find("Plate");
+            if (old != null) Object.Destroy(old.gameObject);
+            var img = btn.GetComponent<Image>();
+            if (img != null) img.color = new Color(1f, 1f, 1f, 0f);   // the button's own face stays only as the hit area
+            var go = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate), typeof(LayoutElement));
+            go.transform.SetParent(btn.transform, false);
+            go.transform.SetAsFirstSibling();
+            go.GetComponent<LayoutElement>().ignoreLayout = true;
+            UiTheme.Stretch(go.GetComponent<RectTransform>());
+            var p = go.GetComponent<CosmosPlate>();
+            p.Look = look;
+            p.Chamfer = chamfer;
+            p.raycastTarget = false;
+            return p;
+        }
+
+        static readonly List<Vector2> Pts = new(8);
+
+        void Outline(Rect r, float c, List<Vector2> o)
+        {
+            o.Clear();
+            c = Mathf.Min(c, Mathf.Min(r.width, r.height) * .3f);
+            o.Add(new Vector2(r.xMin + c, r.yMin));
+            o.Add(new Vector2(r.xMax - c, r.yMin));
+            o.Add(new Vector2(r.xMax, r.yMin + c));
+            o.Add(new Vector2(r.xMax, r.yMax - c));
+            o.Add(new Vector2(r.xMax - c, r.yMax));
+            o.Add(new Vector2(r.xMin + c, r.yMax));
+            o.Add(new Vector2(r.xMin, r.yMax - c));
+            o.Add(new Vector2(r.xMin, r.yMin + c));
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            var r = rectTransform.rect;
+            if (r.width < 2f || r.height < 2f) return;
+            var a = color.a;
+            Color top, low, rim;
+            switch (Look)
+            {
+                case Style.Gold:
+                    top = CosmosPaint.GoldTop;
+                    low = CosmosPaint.GoldLow;
+                    rim = _lit ? CosmosPaint.RimLit : new Color(.30f, .16f, .04f, 1f);
+                    if (_lit)
+                    {
+                        top = Color.Lerp(top, Color.white, .25f);
+                        low = Color.Lerp(low, CosmosPaint.GoldTop, .2f);
+                    }
+
+                    break;
+                case Style.Danger:
+                    top = new Color(.12f, .03f, .03f, .86f);
+                    low = new Color(.07f, .02f, .03f, .9f);
+                    rim = _lit ? new Color(1f, .78f, .68f, 1f) : CosmosPaint.Carnelian;
+                    break;
+                default:
+                    top = CosmosPaint.GlassFill;
+                    low = CosmosPaint.GlassFillLow;
+                    rim = _lit ? CosmosPaint.RimLit : CosmosPaint.Rim;
+                    if (_lit)
+                    {
+                        top = Color.Lerp(top, new Color(.2f, .16f, .06f, .9f), .5f);
+                        low = Color.Lerp(low, new Color(.12f, .09f, .03f, .92f), .5f);
+                    }
+
+                    break;
+            }
+
+            // the fill: a fan from the centre, top-to-bottom gradient
+            Outline(r, Chamfer, Pts);
+            var c0 = vh.currentVertCount;
+            vh.AddVert(r.center, Mul(Color.Lerp(low, top, .5f), a), Vector2.zero);
+            foreach (var p in Pts)
+                vh.AddVert(p, Mul(Color.Lerp(low, top, Mathf.InverseLerp(r.yMin, r.yMax, p.y)), a), Vector2.zero);
+            for (var i = 0; i < Pts.Count; i++) vh.AddTriangle(c0, c0 + 1 + i, c0 + 1 + (i + 1) % Pts.Count);
+            // the rim and the inner line: strips between two chamfered outlines
+            Ring(vh, r, Chamfer, RimPx, Mul(rim, a));
+            var inner = new Rect(r.xMin + RimPx + 4f, r.yMin + RimPx + 4f, r.width - 2f * (RimPx + 4f), r.height - 2f * (RimPx + 4f));
+            if (inner.width > 8f && inner.height > 8f && Look != Style.Gold)
+                Ring(vh, inner, Mathf.Max(0f, Chamfer - 4f), 1f, Mul(CosmosPaint.Inner, a));
+        }
+
+        void Ring(VertexHelper vh, Rect r, float chamfer, float w, Color c)
+        {
+            var o = new List<Vector2>(8);
+            var i = new List<Vector2>(8);
+            Outline(r, chamfer, o);
+            Outline(new Rect(r.xMin + w, r.yMin + w, r.width - 2f * w, r.height - 2f * w), Mathf.Max(0f, chamfer - w * .4f), i);
+            var b = vh.currentVertCount;
+            for (var n = 0; n < o.Count; n++)
+            {
+                vh.AddVert(o[n], c, Vector2.zero);
+                vh.AddVert(i[n], c, Vector2.zero);
+            }
+
+            for (var n = 0; n < o.Count; n++)
+            {
+                var a0 = b + n * 2;
+                var a1 = b + ((n + 1) % o.Count) * 2;
+                vh.AddTriangle(a0, a1, a1 + 1);
+                vh.AddTriangle(a1 + 1, a0 + 1, a0);
+            }
+        }
+
+        static Color32 Mul(Color c, float a) => new Color(c.r, c.g, c.b, c.a * a);
+    }
+
+    /// <summary>Lights a capsule's <see cref="CosmosPlate"/> under the pointer or a keyboard / gamepad selection.</summary>
+    public sealed class CosmosPlateHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler, IDeselectHandler
+    {
+        public CosmosPlate Plate;
+        bool _keep;
+
+        void Start()
+        {
+            if (Plate != null) _keep = Plate.Lit;
+        }
+
+        bool Live => !TryGetComponent(out Selectable s) || s.interactable;
+
+        public void OnPointerEnter(PointerEventData e)
+        {
+            if (Plate != null && Live) Plate.Lit = true;
+        }
+
+        public void OnPointerExit(PointerEventData e)
+        {
+            if (Plate != null) Plate.Lit = _keep;
+        }
+
+        public void OnSelect(BaseEventData e)
+        {
+            if (Plate != null && Live && !(e is PointerEventData)) Plate.Lit = true;
+        }
+
+        public void OnDeselect(BaseEventData e)
+        {
+            if (Plate != null) Plate.Lit = _keep;
+        }
+    }
+
+    /// <summary>Fits a Text's size to its rect's width each time the rect is laid out (from <see cref="BaseSize"/> down to
+    /// <see cref="MinSize"/>): a capsule's width is only known after its layout group has run.</summary>
+    [RequireComponent(typeof(Text))]
+    public sealed class AnimeFit : UIBehaviour
+    {
+        public int BaseSize = 30, MinSize = 18;
+        Text _t;
+        float _lastW = -1f;
+
+        public static AnimeFit Attach(Text t, int baseSize, int minSize)
+        {
+            if (t == null) return null;
+            if (!t.TryGetComponent(out AnimeFit f)) f = t.gameObject.AddComponent<AnimeFit>();
+            f.BaseSize = baseSize;
+            f.MinSize = minSize;
+            f._t = t;
+            f.Fit();
+            return f;
+        }
+
+        protected override void OnRectTransformDimensionsChange() => Fit();
+
+        void Fit()
+        {
+            if (_t == null) _t = GetComponent<Text>();
+            if (_t == null) return;
+            var w = _t.rectTransform.rect.width;
+            if (w <= 1f || Mathf.Abs(w - _lastW) < .5f) return;
+            _lastW = w;
+            _t.fontSize = BaseSize;
+            TextFx.FitWidth(_t, w, MinSize);
+        }
+    }
+
+    /// <summary>A sheet's entrance on the universe: a 200 ms fade and a small rise (the puzzle's flash covers its first frames).</summary>
+    public sealed class CosmosSheetIn : MonoBehaviour
+    {
+        CanvasGroup _g;
+        RectTransform _rt;
+        Vector2 _base;
+        float _t0 = -1f;
+        const float Dur = .2f, Rise = 10f;
+
+        void OnEnable()
+        {
+            _g = GetComponent<CanvasGroup>();
+            if (_g == null) _g = gameObject.AddComponent<CanvasGroup>();
+            _rt = transform as RectTransform;
+            if (_rt != null) _base = _rt.anchoredPosition;
+            _t0 = Time.unscaledTime;
+            Tick();
+        }
+
+        void Update() => Tick();
+
+        void Tick()
+        {
+            if (_g == null || _t0 < 0f) return;
+            var u = Mathf.Clamp01((Time.unscaledTime - _t0) / Dur);
+            var e = 1f - (1f - u) * (1f - u);
+            _g.alpha = e;
+            if (_rt != null) _rt.anchoredPosition = _base + new Vector2(0f, -(1f - e) * Rise);
+            if (u >= 1f)
+            {
+                _g.alpha = 1f;
+                if (_rt != null) _rt.anchoredPosition = _base;
+                enabled = false;
+            }
+        }
+    }
+}

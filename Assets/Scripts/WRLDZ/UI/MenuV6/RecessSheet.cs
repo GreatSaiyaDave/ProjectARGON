@@ -20,6 +20,9 @@ namespace WRLDZ.UI.MenuV6
     public abstract class StoneSheet : MonoBehaviour
     {
         public MenuV6Stage Stone { get; private set; }
+
+        /// <summary>Q4b: the sheet opened from the universe menu (its titles take the anime lettering).</summary>
+        protected bool Universe() => Stone != null && Stone.Puzzle != null;
         public SheetKind Kind { get; private set; }
 
         FalseDoorFrame _frame;

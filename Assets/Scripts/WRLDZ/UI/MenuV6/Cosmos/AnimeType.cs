@@ -80,7 +80,7 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>A button word: the display face at <paramref name="size"/>, cream-to-gold bands (or the given bands),
         /// the ink keyline and a hard drop. The Text's earlier shadows and outlines are replaced.</summary>
         public static void Title(Text t, int size, float key, IList<(Color c, float from, float to)> bands = null,
-            float tracking = 1.5f, bool keepBands = false)
+            float tracking = 1.5f, bool keepBands = false, Color? keyline = null, bool upper = true, bool noBands = false)
         {
             if (t == null) return;
             var font = Display(out var local);
@@ -93,18 +93,27 @@ namespace WRLDZ.UI.MenuV6
             t.fontStyle = FontStyle.Normal;
             t.fontSize = size;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;   // a button word never wraps
-            t.text = (t.text ?? "").ToUpperInvariant();
+            if (upper) t.text = (t.text ?? "").ToUpperInvariant();
             var ls = t.GetComponent<LetterSpacingEffect>();
             if (ls != null) ls.Spacing = tracking;
             // mesh effects run in component order: colour, slant, keyline, then the drop copies all of it
             var band = t.GetComponent<BandFaceEffect>();
             var had = band != null;
-            if (band == null) band = t.gameObject.AddComponent<BandFaceEffect>();
-            if (!(keepBands && had))   // DUEL keeps the approved gold bands it already wears
-                band.SetBands(bands ?? new List<(Color, float, float)> { (Cream, 0f, .52f), (WarmGold, .52f, 1f) });
-            t.color = Color.white;
+            if (noBands)
+            {
+                // a flat face in the Text's own colour (callers that show state by colour)
+                if (band != null) Object.DestroyImmediate(band);
+                t.color = Cream;
+            }
+            else
+            {
+                if (band == null) band = t.gameObject.AddComponent<BandFaceEffect>();
+                if (!(keepBands && had))   // DUEL keeps the approved gold bands it already wears
+                    band.SetBands(bands ?? new List<(Color, float, float)> { (Cream, 0f, .52f), (WarmGold, .52f, 1f) });
+                t.color = Color.white;
+            }
             if (!local) t.gameObject.AddComponent<AnimeSlant>().Shear = .2f;
-            t.gameObject.AddComponent<InkKeyline>().Set(Ink, key);
+            t.gameObject.AddComponent<InkKeyline>().Set(keyline ?? Ink, key);
             var drop = t.gameObject.AddComponent<Shadow>();
             drop.effectColor = new Color(0f, 0f, 0f, .85f);
             drop.effectDistance = new Vector2(key * .6f, -key * 1.3f);

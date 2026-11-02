@@ -370,6 +370,18 @@ namespace WRLDZ.UI.MenuV6
             var tspec = SheetData.Spec(texts, "ph");
             _title = Label(c, "Title", tspec, TitleText, StageRect);
             _titleBox = RJ.R(tspec, "rect");
+            // Q4b: over the universe the title is in the menu's anime lettering (its tracking-in still runs on top)
+            if (_title != null && Universe())
+            {
+                AnimeType.Title(_title, Lay == MenuLayoutKind.Portrait ? 70 : 60, 2.6f, tracking: 2f);
+                // fitted at the tracking its tracking-in settles on (.22 em), not the start
+                var tls = _title.GetComponent<LetterSpacingEffect>();
+                var keep = tls != null ? tls.Spacing : 0f;
+                if (tls != null) tls.Spacing = .22f * _title.fontSize;
+                TextFx.FitWidth(_title, Mathf.Max(10f, _titleBox.width), 30);
+                if (tls != null) tls.Spacing = keep;
+            }
+
             if (_title != null)
             {
                 _titleSize = _title.fontSize;
@@ -612,6 +624,13 @@ namespace WRLDZ.UI.MenuV6
             Live.Add(btn);
             var t = SheetDraw.Label(go.transform, "Title", SheetData.Spec(texts, "stay"), "STAY", _stayRect);
             if (t != null) t.alignment = TextAnchor.MiddleCenter;
+            if (t != null && Universe())
+            {
+                AnimeType.Title(t, Lay == MenuLayoutKind.Portrait ? 34 : 28, 1.4f, tracking: 2f, keyline: AnimeType.Cream,
+                    bands: new System.Collections.Generic.List<(Color, float, float)>
+                        { (new Color(.30f, .14f, .04f, 1f), 0f, .52f), (new Color(.16f, .07f, .02f, 1f), .52f, 1f) });
+                TextFx.FitWidth(t, Mathf.Max(10f, _stayRect.width - 16f), 16);
+            }
         }
 
         // ------------------------------------------------------------------ input
