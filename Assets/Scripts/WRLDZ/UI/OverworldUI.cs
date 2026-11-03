@@ -847,7 +847,7 @@ namespace WRLDZ.UI
                 0.88f, 0.90f, 0.98f, 0.98f, ToggleCompassNearby);
             if (_dockCosmos)
             {
-                CosmosHudOrb(setBtn, DockLocalSprite("dock_set"));
+                CosmosHudOrb(setBtn, null);   // the gear stays: the universe's SET piece alone does not read as settings
                 CosmosHudOrb(compassBtn, WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.MenuV6Art.Root + "Sheets/Port/ring/ring_ring"));
             }
             BuildTopWallet(root, account);
@@ -1343,10 +1343,10 @@ namespace WRLDZ.UI
             BuildDeckSwitcher(root);
             var dockParent = _menuGlass != null ? _menuGlass.transform : root;
             BuildDockOrb(dockParent, "Nav_Bag",
-                _dockCosmos ? DockBagSprite() : ImagineAssets.IconBag() ?? DuelystUi.IconBag(),
+                _dockCosmos ? DockArt.Bag() : ImagineAssets.IconBag() ?? DuelystUi.IconBag(),
                 OpenBag3d, out _bagRt);
             BuildDockOrb(dockParent, "Nav_Story",
-                _dockCosmos ? DockStorySprite() : ImagineAssets.IconStory() ?? DuelystUi.IconStory(),
+                _dockCosmos ? DockArt.Story() : ImagineAssets.IconStory() ?? DuelystUi.IconStory(),
                 () => OpenSystemsMenu(MenuId.StorySeason), out _storyRt);
 
 #if UNITY_EDITOR
@@ -1643,6 +1643,18 @@ namespace WRLDZ.UI
             _dockSky = WRLDZ.UI.MenuV6.CosmosPaint.SlateSky(_menuGlass.rectTransform, plate, 1f, port, (DockChamfer + 2f * DockRimPx) * .5f + 3f);
             var crest = _menuGlass.transform.Find("EyeCrest");
             if (crest != null) Destroy(crest.gameObject);
+            // Q5e: the constellation lanes stay on the big sheets; on the dock's thin band they read as smudges
+            var sky = _dockSky != null ? _dockSky.GetComponentInChildren<WRLDZ.UI.MenuV6.CosmosSky>(true) : null;
+            if (sky != null)
+            {
+                if (sky.Figures != null) Destroy(sky.Figures.gameObject);
+                if (sky.Figures2 != null) Destroy(sky.Figures2.gameObject);
+                foreach (var n in new[] { "ConstellationGhost0", "ConstellationGhost1" })
+                {
+                    var g = sky.transform.Find(n);
+                    if (g != null) Destroy(g.gameObject);
+                }
+            }
         }
 
         /// <summary>Q5d: a dock object's name in the anime lettering, its feel, and a finger-sized hit pad.</summary>
@@ -1701,33 +1713,32 @@ namespace WRLDZ.UI
             feel.Lift = .06f;
         }
 
-        /// <summary>Q5d: the golden deck box (the owner's local render, else the tracked plaque art), null to keep the icon.</summary>
-        static Sprite DockDeckSprite() =>
-            WRLDZ.UI.MenuV6.MenuV6Art.LocalOr(WRLDZ.UI.MenuV6.MenuV6Art.LocalRoot + "Box/box_rest", WRLDZ.UI.MenuV6.MenuV6Art.Root + "Main/Land/slate/box_fallback");
-
-        /// <summary>Q5d: the owner's pack as the universe menu shows it (BagStage's icon), else the map icon.</summary>
-        static Sprite DockBagSprite()
+        /// <summary>Q5d/Q5e: the dock's objects in the universe's art (each null-safe: the caller keeps its map icon).</summary>
+        static class DockArt
         {
-            var s = WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.BagStage.IconPath);
-            if (s == null) s = ImagineAssets.IconBag();
-            if (s == null) s = DuelystUi.IconBag();
-            return s;
-        }
+            /// <summary>The golden deck box (the owner's local render, else the tracked plaque art).</summary>
+            public static Sprite Deck() =>
+                WRLDZ.UI.MenuV6.MenuV6Art.LocalOr(WRLDZ.UI.MenuV6.MenuV6Art.LocalRoot + "Box/box_rest", WRLDZ.UI.MenuV6.MenuV6Art.Root + "Main/Land/slate/box_fallback");
 
-        /// <summary>Q5d: the STORY puzzle piece as the universe menu draws it (a local bake of the owner's piece), else the
-        /// map icon.</summary>
-        static Sprite DockStorySprite()
-        {
-            var s = DockLocalSprite("dock_story");
-            if (s == null) s = ImagineAssets.IconStory();
-            if (s == null) s = DuelystUi.IconStory();
-            return s;
-        }
+            /// <summary>The owner's pack as the universe menu shows it (BagStage's icon), else the map icon.</summary>
+            public static Sprite Bag()
+            {
+                var s = WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.BagStage.IconPath);
+                if (s == null) s = ImagineAssets.IconBag();
+                if (s == null) s = DuelystUi.IconBag();
+                return s;
+            }
 
-        /// <summary>Q5d: a local-only bake of an owner's puzzle piece (the local Puzzle folder: <paramref name="name"/>): null in a
-        /// clone (the licence of the pieces is not ours), so the caller keeps its icon.</summary>
-        static Sprite DockLocalSprite(string name) =>
-            WRLDZ.UI.MenuV6.MenuV6Art.LocalAsset<Sprite>(WRLDZ.UI.MenuV6.MenuV6Art.LocalRoot + "Puzzle/" + name);
+            /// <summary>Q5e: STORY is the Millennium Puzzle (the universe's STORY is a piece of it; the whole Puzzle reads on
+            /// a small dock), the tracked title render; else the map icon.</summary>
+            public static Sprite Story()
+            {
+                var s = WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.MenuV6Art.Root + "Title/Land/puzzle/A");
+                if (s == null) s = ImagineAssets.IconStory();
+                if (s == null) s = DuelystUi.IconStory();
+                return s;
+            }
+        }
 
         /// <summary>Q5d: the Eye opens the universe: a flash grows out of it, then the main menu loads.</summary>
         IEnumerator EyeToUniverseCo()
@@ -1991,7 +2002,7 @@ namespace WRLDZ.UI
                          ?? UiFoundation.WhiteSprite();
             if (_dockCosmos)
             {
-                var box = DockDeckSprite();
+                var box = DockArt.Deck();
                 if (box != null) art.sprite = box;
             }
             art.type = Image.Type.Simple;

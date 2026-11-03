@@ -58,7 +58,7 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q5c") || phase.StartsWith("q5d") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
+            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
             phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
@@ -1796,113 +1796,6 @@ namespace WRLDZ.EditorTools
             return sb.ToString().Trim();
         }
 
-        /// <summary>Q5d: the universe's STORY and SET pieces as the rig draws them at rest, one at a time (every other renderer
-        /// of the rig off), cropped to the piece's pixels, un-premultiplied (the rig's texture is premultiplied:
-        /// MenuV6PuzzleView.shader), written as dock_story.png / dock_set.png in <paramref name="outDir"/>.</summary>
-        static string BakeDockPieces(string outDir)
-        {
-            var rig = FindAnyObjectByType<PuzzleRig>();
-            if (rig == null || rig.Cam == null || rig.Texture == null) return "no rig";
-            var root = GameObject.Find("WRLDZ_PuzzleRig3D");
-            if (root == null) return "no 3D root";
-            var sb = new StringBuilder();
-            foreach (var (id, file) in new[] { ("story", "dock_story"), ("set", "dock_set") })
-            {
-                PuzzleRig.Slot slot = null;
-                foreach (var sl in rig.Slots)
-                    if (sl != null && sl.Id == id)
-                    {
-                        slot = sl;
-                        break;
-                    }
-
-                if (slot == null)
-                {
-                    sb.Append(id).Append(": no slot; ");
-                    continue;
-                }
-
-                var keep = Find(root.transform, "Piece_" + slot.Piece);
-                if (keep == null)
-                {
-                    sb.Append(id).Append(": no Piece_").Append(slot.Piece).Append("; ");
-                    continue;
-                }
-
-                var off = new List<Renderer>();
-                foreach (var r in root.GetComponentsInChildren<Renderer>(false))
-                    if (r != null && r.enabled && !r.transform.IsChildOf(keep))
-                    {
-                        r.enabled = false;
-                        off.Add(r);
-                    }
-
-                var rt = rig.Texture;
-                Texture2D tex = null, crop = null;
-                try
-                {
-                    rig.Cam.Render();
-                    var prev = RenderTexture.active;
-                    RenderTexture.active = rt;
-                    tex = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
-                    tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0, false);
-                    tex.Apply(false);
-                    RenderTexture.active = prev;
-                    var px = tex.GetPixels32();
-                    int w = tex.width, h = tex.height, x0 = w, y0 = h, x1 = -1, y1 = -1;
-                    for (var y = 0; y < h; y++)
-                    for (var x = 0; x < w; x++)
-                        if (px[y * w + x].a > 6)
-                        {
-                            if (x < x0) x0 = x;
-                            if (x > x1) x1 = x;
-                            if (y < y0) y0 = y;
-                            if (y > y1) y1 = y;
-                        }
-
-                    if (x1 < 0)
-                    {
-                        sb.Append(id).Append(": empty; ");
-                        continue;
-                    }
-
-                    var side = Mathf.CeilToInt(Mathf.Max(x1 - x0 + 1, y1 - y0 + 1) * 1.06f) + 2;
-                    int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-                    crop = new Texture2D(side, side, TextureFormat.RGBA32, false);
-                    var o = new Color32[side * side];
-                    for (var y = 0; y < side; y++)
-                    for (var x = 0; x < side; x++)
-                    {
-                        int sx = cx - side / 2 + x, sy = cy - side / 2 + y;
-                        if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
-                        var c = px[sy * w + sx];
-                        if (c.a == 0) continue;
-                        var a = c.a / 255f;
-                        Color f = new Color(c.r / 255f / a, c.g / 255f / a, c.b / 255f / a, a);   // straight alpha
-                        if (!rt.sRGB) f = new Color(Mathf.LinearToGammaSpace(Mathf.Clamp01(f.r)),
-                            Mathf.LinearToGammaSpace(Mathf.Clamp01(f.g)), Mathf.LinearToGammaSpace(Mathf.Clamp01(f.b)), a);
-                        o[y * side + x] = f;
-                    }
-
-                    crop.SetPixels32(o);
-                    crop.Apply(false);
-                    File.WriteAllBytes(Path.Combine(outDir, file + ".png"), crop.EncodeToPNG());
-                    sb.Append(id).Append(' ').Append(slot.Piece).Append(' ').Append(side).Append("px (rt ").Append(w).Append('x')
-                        .Append(h).Append(rt.sRGB ? " srgb" : " linear").Append("); ");
-                }
-                finally
-                {
-                    foreach (var r in off)
-                        if (r != null)
-                            r.enabled = true;
-                    if (tex != null) DestroyImmediate(tex);
-                    if (crop != null) DestroyImmediate(crop);
-                }
-            }
-
-            return sb.ToString().Trim();
-        }
-
         IEnumerator Q4Shots()
         {
             PuzzleMenu.ForceOff = false;
@@ -2222,22 +2115,6 @@ namespace WRLDZ.EditorTools
                         yield return Wait(2.2f);
                         _notes.Add("q5c " + lay + ": after CLOSE the bag is " + (menu.Bag == null ? "gone" : "still open"));
                     }
-
-                // Q5d: the map's dock wears the universe's STORY and SET pieces: bake them from this rig at rest (local-only art:
-                // the pieces' licence is not ours; the landing moves the PNGs into the local Puzzle folder)
-                if (string.CompareOrdinal(_phase, "q5d") >= 0)
-                {
-                    yield return SetSize(1920, 1080);
-                    var menu = Rebuild();
-                    yield return Wait(3.0f);
-                    var tb = Time.realtimeSinceStartup;
-                    while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - tb < 30f) yield return null;
-                    MenuV6Clock.Freeze(8f);
-                    yield return null;
-                    yield return new WaitForEndOfFrame();
-                    _notes.Add("q5d pieces: " + BakeDockPieces(_out) + (menu != null ? "" : " (no menu)"));
-                    MenuV6Clock.Unfreeze();
-                }
 
                 Rebuild();
             }
