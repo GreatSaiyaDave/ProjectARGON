@@ -58,7 +58,7 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q5c") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
+            phase.StartsWith("q5c") || phase.StartsWith("q5d") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
             phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
@@ -529,6 +529,18 @@ namespace WRLDZ.EditorTools
             {
                 ok = false;
                 fail = (fail == null ? "" : fail + "; ") + "WORLD MAP → " + mapRoute;
+            }
+
+            // Q5d: the map's HUD (+ its Eye) in this same session; WORLD MAP has just loaded the Overworld
+            if (mapRoute == "scene Overworld" && !string.IsNullOrEmpty(_phase) && _phase.StartsWith("q") &&
+                string.CompareOrdinal(_phase, "q5d") >= 0)
+            {
+                yield return Q5dMapShots();
+                if (_mapFail != null)
+                {
+                    ok = false;
+                    fail = (fail == null ? "" : fail + "; ") + _mapFail;
+                }
             }
 
             // 5. session.json, then leave Play
@@ -1594,6 +1606,303 @@ namespace WRLDZ.EditorTools
             }
         }
 
+        string _mapFail;
+
+        /// <summary>Q5d (owner 2026-11-02: "Update the menu assets on the overworld to be more consistent with the new stuff"):
+        /// the map's HUD in this Play session. First today's dock as the bootstrap built it (PuzzleMenu.ForceOff is still set
+        /// from the Q-shots: the Stone's chrome); then the universe's (the shipped state) rebuilt at 1920×1080 and 1080×2340,
+        /// with a hover and STORY's sheet; last the Eye's flash into the universe main menu (the session ends there).</summary>
+        IEnumerator Q5dMapShots()
+        {
+            yield return WaitDock(15f);
+            if (!DockReady())
+            {
+                _mapFail = "Overworld: no dock within 15 s (" +
+                           (FindAnyObjectByType<OverworldUI>() != null ? "OverworldUI up" : "no OverworldUI") + ")";
+                yield break;
+            }
+
+            var glass = GameObject.Find("MenuGlass").transform;
+            var eye = GameObject.Find("MainMenuEye").transform;
+            _notes.Add("q5d land stone dock: " + DockArt(glass, eye));
+            yield return ShotEof("q5d_land_dock_stone");
+            PuzzleMenu.ForceOff = false;   // the shipped state: CosmosPaint.UniverseOn
+            try
+            {
+                foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+                {
+                    yield return SetSize(w, h);
+                    RebuildOverworld();
+                    yield return WaitDock(10f);
+                    if (!DockReady())
+                    {
+                        _mapFail = (_mapFail == null ? "" : _mapFail + "; ") + "Overworld " + lay + ": the dock did not rebuild";
+                        continue;
+                    }
+
+                    yield return Wait(1.0f);   // the dock's sky builds once the band has its height
+                    glass = GameObject.Find("MenuGlass").transform;
+                    eye = GameObject.Find("MainMenuEye").transform;
+                    var hud = GameObject.Find("HudRoot");
+                    _notes.Add("q5d " + lay + " dock: " + DockArt(glass, eye) + "; plate " + (glass.Find("CosmosDock") != null) +
+                               ", sky " + (glass.Find("SlateSky") != null) + ", crest " + (glass.Find("EyeCrest") != null) +
+                               ", cosmos " + CosmosPaint.On(glass) + ", labels " + DockLabels(glass));
+                    yield return ShotEof("q5d_" + lay + "_dock");
+                    Rects("q5d_" + lay + "_dock", hud != null ? hud.transform : null);
+
+                    var bagNav = Find(glass, "Nav_Bag");
+                    var bagArt = bagNav != null ? bagNav.Find("Art") : null;
+                    if (bagArt != null)
+                    {
+                        var pe = new PointerEventData(EventSystem.current);
+                        ExecuteEvents.Execute(bagArt.gameObject, pe, ExecuteEvents.pointerEnterHandler);
+                        yield return Wait(.5f);
+                        yield return ShotEof("q5d_" + lay + "_dock_hover");
+                        ExecuteEvents.Execute(bagArt.gameObject, pe, ExecuteEvents.pointerExitHandler);
+                        yield return Wait(.3f);
+                    }
+
+                    if (Tap(Find(glass, "Nav_Story")))
+                    {
+                        yield return Wait(1.6f);
+                        yield return ShotEof("q5d_" + lay + "_story");
+                        var shell = OverlayShell();
+                        _notes.Add("q5d " + lay + " dock STORY: " + (shell != null ? "overlay up" : "no overlay"));
+                        if (shell != null) shell.ClearOverlays();
+                        yield return Wait(.4f);
+                    }
+                }
+
+                // the Eye: its flash, then the universe main menu
+                var eyeGo = GameObject.Find("MainMenuEye");
+                if (!Tap(eyeGo != null ? eyeGo.transform : null))
+                {
+                    _mapFail = (_mapFail == null ? "" : _mapFail + "; ") + "Overworld: no Eye button";
+                    yield break;
+                }
+
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                Shot("q5d_port_eye_flash", 1);
+                var tm = Time.realtimeSinceStartup;
+                while (SceneManager.GetActiveScene().name != WRLDZ.Core.AppSession.SceneMainMenu && Time.realtimeSinceStartup - tm < 15f)
+                    yield return null;
+                DuelDiskMenuUI m = null;
+                while (m == null && Time.realtimeSinceStartup - tm < 20f)
+                {
+                    m = FindAnyObjectByType<DuelDiskMenuUI>();
+                    yield return null;
+                }
+
+                var fm = typeof(DuelDiskMenuUI).GetField("_fromMap", BindingFlags.Instance | BindingFlags.NonPublic);
+                var fromMap = m != null && fm != null && (bool)fm.GetValue(m);
+                yield return Wait(3.5f);
+                _notes.Add("q5d Eye → scene " + SceneManager.GetActiveScene().name + ", fromMap " + fromMap);
+                yield return ShotEof("q5d_port_eye_menu");
+                if (m == null || !fromMap)
+                    _mapFail = (_mapFail == null ? "" : _mapFail + "; ") + "map Eye → " + SceneManager.GetActiveScene().name +
+                               (m == null ? " (no menu)" : " (fromMap False)");
+            }
+            finally
+            {
+                PuzzleMenu.ForceOff = true;
+            }
+        }
+
+        IEnumerator ShotEof(string name)
+        {
+            yield return null;
+            yield return new WaitForEndOfFrame();   // the map's canvases are Screen Space Overlay: drawn at end of frame
+            Shot(name, 1);
+        }
+
+        static bool DockReady()
+        {
+            var glass = GameObject.Find("MenuGlass");
+            var eye = GameObject.Find("MainMenuEye");
+            if (glass == null || eye == null) return false;
+            foreach (var n in new[] { "Nav_MainDeck", "Nav_Bag", "Nav_Story" })
+                if (Find(glass.transform, n) == null) return false;
+            return ((RectTransform)eye.transform).anchoredPosition.x > 32f;   // RelayoutDeckChipAndEyeNextFrame has placed it
+        }
+
+        IEnumerator WaitDock(float timeout)
+        {
+            var t0 = Time.realtimeSinceStartup;
+            while (!DockReady() && Time.realtimeSinceStartup - t0 < timeout) yield return null;
+            yield return Wait(1.2f);   // the player / NPC figure stages render into their RTs a frame later
+            var t1 = Time.realtimeSinceStartup;
+            while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - t1 < 30f) yield return null;
+        }
+
+        /// <summary>Tear the map down and build it again for the current size, as OverworldBootstrap does.</summary>
+        static void RebuildOverworld()
+        {
+            var s = OverlayShell();
+            if (s != null) s.ClearOverlays();
+            foreach (var n in new[] { "OverworldHost", "OverworldMapCanvas", "OverworldHudCanvas", "OverworldCanvas" })
+                for (var guard = 0; guard < 8; guard++)
+                {
+                    var go = GameObject.Find(n);
+                    if (go == null) break;
+                    DestroyImmediate(go);
+                }
+
+            new GameObject("OverworldHost").AddComponent<OverworldUI>().Build();
+        }
+
+        static MenuShell OverlayShell()
+        {
+            foreach (var sh in FindObjectsByType<MenuShell>(FindObjectsSortMode.None))
+                if (sh != null && sh.OverlayOnly) return sh;
+            return null;
+        }
+
+        static bool Tap(Transform root)
+        {
+            var b = root != null ? root.GetComponentInChildren<Button>(true) : null;
+            if (b == null) return false;
+            b.onClick.Invoke();
+            return true;
+        }
+
+        /// <summary>Which sprite each dock control wears (proves the art swap in session.json).</summary>
+        static string DockArt(Transform glass, Transform eye)
+        {
+            string Of(Transform t)
+            {
+                var b = t != null ? t.GetComponentInChildren<Button>(true) : null;
+                var img = b != null ? b.targetGraphic as Image : null;
+                return img == null ? "none" : img.sprite != null ? img.sprite.name : "no sprite";
+            }
+
+            var gi = glass != null ? glass.GetComponent<Image>() : null;
+            return "glass " + (gi != null && gi.sprite != null ? gi.sprite.name : "none") +
+                   " · deck " + Of(Find(glass, "Nav_MainDeck")) + " · bag " + Of(Find(glass, "Nav_Bag")) +
+                   " · story " + Of(Find(glass, "Nav_Story")) + " · eye " + Of(eye);
+        }
+
+        static string DockLabels(Transform glass)
+        {
+            var sb = new StringBuilder();
+            foreach (var n in new[] { "Nav_MainDeck", "Nav_Bag", "Nav_Story" })
+            {
+                var nav = Find(glass, n);
+                var l = nav != null ? nav.Find("Label") : null;
+                var t = l != null ? l.GetComponent<Text>() : null;
+                sb.Append(t != null ? t.text : "-").Append(' ');
+            }
+
+            return sb.ToString().Trim();
+        }
+
+        /// <summary>Q5d: the universe's STORY and SET pieces as the rig draws them at rest, one at a time (every other renderer
+        /// of the rig off), cropped to the piece's pixels, un-premultiplied (the rig's texture is premultiplied:
+        /// MenuV6PuzzleView.shader), written as dock_story.png / dock_set.png in <paramref name="outDir"/>.</summary>
+        static string BakeDockPieces(string outDir)
+        {
+            var rig = FindAnyObjectByType<PuzzleRig>();
+            if (rig == null || rig.Cam == null || rig.Texture == null) return "no rig";
+            var root = GameObject.Find("WRLDZ_PuzzleRig3D");
+            if (root == null) return "no 3D root";
+            var sb = new StringBuilder();
+            foreach (var (id, file) in new[] { ("story", "dock_story"), ("set", "dock_set") })
+            {
+                PuzzleRig.Slot slot = null;
+                foreach (var sl in rig.Slots)
+                    if (sl != null && sl.Id == id)
+                    {
+                        slot = sl;
+                        break;
+                    }
+
+                if (slot == null)
+                {
+                    sb.Append(id).Append(": no slot; ");
+                    continue;
+                }
+
+                var keep = Find(root.transform, "Piece_" + slot.Piece);
+                if (keep == null)
+                {
+                    sb.Append(id).Append(": no Piece_").Append(slot.Piece).Append("; ");
+                    continue;
+                }
+
+                var off = new List<Renderer>();
+                foreach (var r in root.GetComponentsInChildren<Renderer>(false))
+                    if (r != null && r.enabled && !r.transform.IsChildOf(keep))
+                    {
+                        r.enabled = false;
+                        off.Add(r);
+                    }
+
+                var rt = rig.Texture;
+                Texture2D tex = null, crop = null;
+                try
+                {
+                    rig.Cam.Render();
+                    var prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    tex = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+                    tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0, false);
+                    tex.Apply(false);
+                    RenderTexture.active = prev;
+                    var px = tex.GetPixels32();
+                    int w = tex.width, h = tex.height, x0 = w, y0 = h, x1 = -1, y1 = -1;
+                    for (var y = 0; y < h; y++)
+                    for (var x = 0; x < w; x++)
+                        if (px[y * w + x].a > 6)
+                        {
+                            if (x < x0) x0 = x;
+                            if (x > x1) x1 = x;
+                            if (y < y0) y0 = y;
+                            if (y > y1) y1 = y;
+                        }
+
+                    if (x1 < 0)
+                    {
+                        sb.Append(id).Append(": empty; ");
+                        continue;
+                    }
+
+                    var side = Mathf.CeilToInt(Mathf.Max(x1 - x0 + 1, y1 - y0 + 1) * 1.06f) + 2;
+                    int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+                    crop = new Texture2D(side, side, TextureFormat.RGBA32, false);
+                    var o = new Color32[side * side];
+                    for (var y = 0; y < side; y++)
+                    for (var x = 0; x < side; x++)
+                    {
+                        int sx = cx - side / 2 + x, sy = cy - side / 2 + y;
+                        if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+                        var c = px[sy * w + sx];
+                        if (c.a == 0) continue;
+                        var a = c.a / 255f;
+                        Color f = new Color(c.r / 255f / a, c.g / 255f / a, c.b / 255f / a, a);   // straight alpha
+                        if (!rt.sRGB) f = new Color(Mathf.LinearToGammaSpace(Mathf.Clamp01(f.r)),
+                            Mathf.LinearToGammaSpace(Mathf.Clamp01(f.g)), Mathf.LinearToGammaSpace(Mathf.Clamp01(f.b)), a);
+                        o[y * side + x] = f;
+                    }
+
+                    crop.SetPixels32(o);
+                    crop.Apply(false);
+                    File.WriteAllBytes(Path.Combine(outDir, file + ".png"), crop.EncodeToPNG());
+                    sb.Append(id).Append(' ').Append(slot.Piece).Append(' ').Append(side).Append("px (rt ").Append(w).Append('x')
+                        .Append(h).Append(rt.sRGB ? " srgb" : " linear").Append("); ");
+                }
+                finally
+                {
+                    foreach (var r in off)
+                        if (r != null)
+                            r.enabled = true;
+                    if (tex != null) DestroyImmediate(tex);
+                    if (crop != null) DestroyImmediate(crop);
+                }
+            }
+
+            return sb.ToString().Trim();
+        }
+
         IEnumerator Q4Shots()
         {
             PuzzleMenu.ForceOff = false;
@@ -1817,7 +2126,7 @@ namespace WRLDZ.EditorTools
                 // Q5c (owner 2026-11-02, "increase the intricacies of the backpack opening ... to fit the model's design and
                 // pockets"): the pack split along its seams. The opening frame-stepped to the rim (q5c_bag_land/*.jpg), each
                 // pocket opened at the rim, all four, the dive into the case, and CLOSE played back to the end.
-                if (string.CompareOrdinal(_phase, "q5c") >= 0)
+                if (_phase.StartsWith("q5c"))
                     foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
                     {
                         var I5 = CultureInfo.InvariantCulture;
@@ -1913,6 +2222,22 @@ namespace WRLDZ.EditorTools
                         yield return Wait(2.2f);
                         _notes.Add("q5c " + lay + ": after CLOSE the bag is " + (menu.Bag == null ? "gone" : "still open"));
                     }
+
+                // Q5d: the map's dock wears the universe's STORY and SET pieces: bake them from this rig at rest (local-only art:
+                // the pieces' licence is not ours; the landing moves the PNGs into the local Puzzle folder)
+                if (string.CompareOrdinal(_phase, "q5d") >= 0)
+                {
+                    yield return SetSize(1920, 1080);
+                    var menu = Rebuild();
+                    yield return Wait(3.0f);
+                    var tb = Time.realtimeSinceStartup;
+                    while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - tb < 30f) yield return null;
+                    MenuV6Clock.Freeze(8f);
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    _notes.Add("q5d pieces: " + BakeDockPieces(_out) + (menu != null ? "" : " (no menu)"));
+                    MenuV6Clock.Unfreeze();
+                }
 
                 Rebuild();
             }

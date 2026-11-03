@@ -58,6 +58,15 @@ lives in the Eye grid, not in the dock. The destinations open as HubChrome overl
 5. **Nearby** is one compass popout (name, kind, metres). No second radar strip.
 6. **Glasses target (owner decision 2026-09-23 #1):** the ship target is Android XR glasses; the
    phone map is the dev/testbed surface. Do not design new map features phone-first.
+7. **The universe look (Q5d, owner 2026-11-02: "Update the menu assets on the overworld to be more consistent with the
+   new stuff").** When the universe main menu is the one the game shows (`CosmosPaint.UniverseOn`), `HudRoot` carries a
+   cosmos marker (`SanctuaryChrome`, Cosmos + own sky) and the map's chrome wears the universe's language instead of
+   rule 2: the dock is a cosmos glass slate (gold rim, cut corners, no L-ticks) with its own window of the universe
+   (stars, constellation lanes, Tesla cracks); DECK is the golden deck box, BAG the owner's pack as the universe menu
+   shows it, STORY the universe's STORY puzzle piece (a local-only bake; the map icon in a clone), each named in the
+   anime lettering; the Eye keeps its art with a pale-gold halo and opens the universe with a flash; the top bar's SET
+   is the universe's SET piece (local bake; the gear in a clone) and the compass is the spectral Millennium Ring; chips,
+   the NEARBY plate and the toast are cosmos glass. The Stone kill switches keep rule 2's chrome.
 
 ## Content (not chrome)
 

@@ -54,6 +54,11 @@ namespace WRLDZ.UI
         SetEnergyField _seField;
         OverworldNpcField _npcField;
         bool _menuOpen;
+
+        // Q5d: the map's HUD in the universe style (read once at build: the Stone kill switches keep today's chrome)
+        bool _dockCosmos, _eyeLeaving;
+        RectTransform _dockSky;
+        Color _eyeGlowTint = Color.white;
         bool _compassOpen;
         GameObject _menuVeil;
         CanvasGroup _menuVeilCg, _menuExpandCg, _compassCg, _currencyCg;
@@ -244,6 +249,12 @@ namespace WRLDZ.UI
             var hudRoot = new GameObject("HudRoot", typeof(RectTransform)).GetComponent<RectTransform>();
             hudRoot.SetParent(hudCanvas, false);
             WrldzTheme.Stretch(hudRoot);
+            // Q5d (owner 2026-11-02: "Update the menu assets on the overworld to be more consistent with the new stuff"):
+            // with the universe menu up, the HUD wears its cosmos glass (the map stays visible around it); the Stone kill
+            // switches keep today's chrome
+            _dockCosmos = UniverseMenuOn;
+            if (_dockCosmos)
+                WRLDZ.UI.MenuV6.SanctuaryChrome.Mark(hudRoot.gameObject, true, WRLDZ.UI.MenuV6.SanctuaryHost.Cosmos, ownSky: true);
 
             // Fixed avatar on HUD (you don't drag around the map — you walk outside)
             _avatar = MakeAvatar(account);
@@ -611,6 +622,7 @@ namespace WRLDZ.UI
             img.sprite = UiFoundation.WhiteSprite();
             img.color = new Color(0.03f, 0.05f, 0.10f, 0.82f);
             img.raycastTarget = false;
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(chip.transform)) WRLDZ.UI.MenuV6.CosmosPaint.PlatePaint(img, false);   // Q5d
             _gpsChipText = GoTheme.Label(chip.transform, "T", "", 16, DuelystUi.Cyan,
                 TextAnchor.MiddleCenter, bold: true);
             _gpsChipText.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -822,7 +834,7 @@ namespace WRLDZ.UI
         /// <summary>Top chrome: trainer lives bottom-left of this band via the profile orb. Gear + compass sit up here, the way the map keeps settings off the walking bar.</summary>
         void BuildGoTopHud(Transform root, LocalAccountStore.Account account)
         {
-            GoTheme.CircleButton(root, "Settings",
+            var setBtn = GoTheme.CircleButton(root, "Settings",
                 ImagineAssets.IconSettings() ?? DuelystUi.IconSettings() ?? UiFoundation.WhiteSprite(),
                 Color.white,
                 0.74f, 0.90f, 0.84f, 0.98f, () =>
@@ -830,9 +842,14 @@ namespace WRLDZ.UI
                     SetMenuOpen(false);
                     OpenSettingsOverlay();
                 });
-            GoTheme.CircleButton(root, "Compass",
+            var compassBtn = GoTheme.CircleButton(root, "Compass",
                 ImagineAssets.IconCompass() ?? GoTheme.Compass() ?? UiFoundation.WhiteSprite(), Color.white,
                 0.88f, 0.90f, 0.98f, 0.98f, ToggleCompassNearby);
+            if (_dockCosmos)
+            {
+                CosmosHudOrb(setBtn, DockLocalSprite("dock_set"));
+                CosmosHudOrb(compassBtn, WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.MenuV6Art.Root + "Sheets/Port/ring/ring_ring"));
+            }
             BuildTopWallet(root, account);
             BuildGpsChip(root);
             BuildCompassNearby(root);
@@ -928,6 +945,7 @@ namespace WRLDZ.UI
             var img = go.GetComponent<Image>();
             img.raycastTarget = true;
             HubChrome.PaintChip(img, accent);
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(go.transform)) WRLDZ.UI.MenuV6.CosmosPaint.PlatePaint(img, false);   // Q5d: the rim on the glass
             var chipBtn = go.GetComponent<Button>();
             chipBtn.targetGraphic = img;
             chipBtn.transition = Selectable.Transition.None;
@@ -995,6 +1013,7 @@ namespace WRLDZ.UI
             _nearbyPlateImg = plate.GetComponent<Image>();
             _nearbyPlateImg.raycastTarget = true;
             HubChrome.PaintWell(_nearbyPlateImg);
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(plate.transform)) WRLDZ.UI.MenuV6.CosmosPaint.PlatePaint(_nearbyPlateImg, false);   // Q5d
             plate.SetActive(false);
             _compassCg = MenuMotion.EnsureGroup(plate);
 
@@ -1003,7 +1022,10 @@ namespace WRLDZ.UI
             GoTheme.Place(header.GetComponent<RectTransform>(), 0f, 0.80f, 1f, 1f);
             var headerImg = header.GetComponent<Image>();
             headerImg.raycastTarget = false;
-            HubChrome.QuietFill(headerImg, new Color(0.06f, 0.09f, 0.14f, 0.92f));
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(plate.transform))
+                headerImg.color = new Color(0f, 0f, 0f, 0f);   // Q5d: the plate's glass is the header (a strip would cover its rim)
+            else
+                HubChrome.QuietFill(headerImg, new Color(0.06f, 0.09f, 0.14f, 0.92f));
 
             var cap = GoTheme.Label(header.transform, "Cap", "NEARBY", 16, Color.white,
                 TextAnchor.MiddleLeft, bold: true);
@@ -1321,10 +1343,10 @@ namespace WRLDZ.UI
             BuildDeckSwitcher(root);
             var dockParent = _menuGlass != null ? _menuGlass.transform : root;
             BuildDockOrb(dockParent, "Nav_Bag",
-                ImagineAssets.IconBag() ?? DuelystUi.IconBag(),
+                _dockCosmos ? DockBagSprite() : ImagineAssets.IconBag() ?? DuelystUi.IconBag(),
                 OpenBag3d, out _bagRt);
             BuildDockOrb(dockParent, "Nav_Story",
-                ImagineAssets.IconStory() ?? DuelystUi.IconStory(),
+                _dockCosmos ? DockStorySprite() : ImagineAssets.IconStory() ?? DuelystUi.IconStory(),
                 () => OpenSystemsMenu(MenuId.StorySeason), out _storyRt);
 
 #if UNITY_EDITOR
@@ -1471,6 +1493,11 @@ namespace WRLDZ.UI
             sImg.sprite = UiFoundation.WhiteSprite();
             sImg.color = new Color(0f, 0f, 0f, 0.35f);
             sImg.raycastTarget = false;
+            if (_dockCosmos)
+            {
+                shadow.SetActive(false);   // Q5d: a hard black block reads as a box on the glass
+                _eyeGlowTint = WRLDZ.UI.MenuV6.CosmosPaint.RimLit;
+            }
 
             var artGo = new GameObject("EyeArt", typeof(RectTransform), typeof(Image), typeof(Button));
             artGo.transform.SetParent(discGo.transform, false);
@@ -1490,6 +1517,12 @@ namespace WRLDZ.UI
             menuBtn.targetGraphic = _mainMenuImg;
             menuBtn.transition = Selectable.Transition.None;
             menuBtn.onClick.AddListener(() => ToggleMainMenu(root));
+            if (_dockCosmos)
+            {
+                var feel = artGo.AddComponent<DockIconFeel>();
+                feel.Tint = false;   // the owner's Eye keeps its own pixels
+                feel.Lift = .05f;
+            }
 
             menuGo.transform.SetAsLastSibling();
 
@@ -1506,8 +1539,13 @@ namespace WRLDZ.UI
                 Canvas.ForceUpdateCanvases();
                 RelayoutDeckChipAndEye();
                 if (_eyeRt != null && _eyeRt.anchoredPosition.x > 32f)
+                {
+                    EnsureDockSky();
                     yield break;
+                }
             }
+
+            EnsureDockSky();
         }
 
         void PlaceMenuGlass(bool menuOpen)
@@ -1536,6 +1574,12 @@ namespace WRLDZ.UI
                 return;
             }
 
+            if (_dockCosmos)
+            {
+                PaintCosmosDock();
+                return;
+            }
+
             var bar = ImagineAssets.BarBottom();
             if (bar != null)
             {
@@ -1549,6 +1593,233 @@ namespace WRLDZ.UI
 
             HubChrome.QuietFill(_menuGlass, new Color(0.03f, 0.04f, 0.08f, 0.62f), DuelystUi.Cyan);
             if (ol != null) ol.enabled = false;
+        }
+
+        // ------------------------------------------------------------------ Q5d: the dock in the universe style
+
+        /// <summary>Q5d: the dock as a cosmos glass slate: the gold rim, the faint inner line, cut corners, no ticks (its window
+        /// of the universe comes once the band has its height: <see cref="EnsureDockSky"/>). Idempotent: every relayout
+        /// re-places the glass.</summary>
+        void PaintCosmosDock()
+        {
+            HubChrome.HideFilament(_menuGlass.transform);
+            _menuGlass.sprite = UiFoundation.WhiteSprite();
+            _menuGlass.type = Image.Type.Simple;
+            _menuGlass.color = new Color(0f, 0f, 0f, 0f);
+            var ol = _menuGlass.GetComponent<Outline>();
+            if (ol != null) ol.enabled = false;
+            var t = _menuGlass.transform.Find("CosmosDock");
+            WRLDZ.UI.MenuV6.CosmosPlate plate = null;
+            if (t != null) plate = t.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+            if (plate == null)
+            {
+                var go = new GameObject("CosmosDock", typeof(RectTransform), typeof(CanvasRenderer), typeof(WRLDZ.UI.MenuV6.CosmosPlate),
+                    typeof(LayoutElement));
+                go.transform.SetParent(_menuGlass.transform, false);
+                go.transform.SetAsFirstSibling();
+                go.GetComponent<LayoutElement>().ignoreLayout = true;
+                WrldzTheme.Stretch(go.GetComponent<RectTransform>());
+                plate = go.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+                plate.raycastTarget = false;
+            }
+
+            plate.Look = WRLDZ.UI.MenuV6.CosmosPlate.Style.Glass;
+            plate.Chamfer = DockChamfer;
+            plate.RimPx = DockRimPx;
+            plate.SetVerticesDirty();
+        }
+
+        const float DockChamfer = 18f, DockRimPx = 2.2f;
+
+        /// <summary>Q5d: the dock's window of the universe (the map sheets' SlateSky: the ground, the nebula, the stars, the two
+        /// constellation lanes, two Tesla cracks), inside the rim, under the dock's objects; the crest is the dock's own Eye.</summary>
+        void EnsureDockSky()
+        {
+            if (!_dockCosmos || _menuGlass == null || _dockSky != null) return;
+            var r = _menuGlass.rectTransform.rect;
+            if (r.width < 64f || r.height < 64f) return;   // not laid out yet: the sky would build on a stand-in stage
+            var plate = _menuGlass.transform.Find("CosmosDock");
+            var port = WRLDZ.UI.MenuV6.SanctuaryPaint.Lay(_menuGlass.transform) == WRLDZ.UI.MenuV6.MenuLayoutKind.Portrait;
+            _dockSky = WRLDZ.UI.MenuV6.CosmosPaint.SlateSky(_menuGlass.rectTransform, plate, 1f, port, (DockChamfer + 2f * DockRimPx) * .5f + 3f);
+            var crest = _menuGlass.transform.Find("EyeCrest");
+            if (crest != null) Destroy(crest.gameObject);
+        }
+
+        /// <summary>Q5d: a dock object's name in the anime lettering, its feel, and a finger-sized hit pad.</summary>
+        void DressDockObject(RectTransform nav, Image art, string word, float phase)
+        {
+            if (nav == null || art == null) return;
+            var feel = art.gameObject.AddComponent<DockIconFeel>();
+            feel.Float = true;
+            feel.Phase = phase;
+            var pad = new GameObject("HitPad", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            pad.transform.SetParent(art.transform, false);
+            pad.sprite = UiFoundation.WhiteSprite();
+            pad.color = new Color(0f, 0f, 0f, 0f);
+            pad.raycastTarget = true;   // the click reaches the Button on the art (its parent)
+            var pr = pad.rectTransform;
+            pr.anchorMin = pr.anchorMax = new Vector2(.5f, .5f);
+            pr.pivot = new Vector2(.5f, .5f);
+            pr.sizeDelta = new Vector2(180f, 186f);
+            var lab = GoTheme.Label(nav, "Label", word, 26, Color.white, TextAnchor.MiddleCenter, bold: true);
+            WRLDZ.UI.MenuV6.AnimeType.Title(lab, 26, 1.6f, tracking: 1.2f);
+            lab.alignment = TextAnchor.MiddleCenter;
+            lab.raycastTarget = false;
+            var lr = lab.rectTransform;
+            lr.anchorMin = lr.anchorMax = new Vector2(.5f, .5f);
+            lr.pivot = new Vector2(.5f, .5f);
+            lr.sizeDelta = new Vector2(180f, 34f);
+        }
+
+        /// <summary>Q5d: a dock object's name under it on the band, and its hit pad over the band's height.</summary>
+        static void PlaceDockLabel(RectTransform nav, float labelDy, float padDy)
+        {
+            if (nav == null) return;
+            var lab = nav.Find("Label") as RectTransform;
+            if (lab != null) lab.anchoredPosition = new Vector2(0f, labelDy);
+            foreach (var pad in nav.GetComponentsInChildren<Image>(true))
+                if (pad != null && pad.name == "HitPad")
+                    pad.rectTransform.anchoredPosition = new Vector2(0f, padDy);
+        }
+
+        /// <summary>Q5d: a top-bar orb in the universe style: no Eldritch rune halo, the universe's own object, its pixels
+        /// untinted.</summary>
+        static void CosmosHudOrb(Button b, Sprite art)
+        {
+            if (b == null) return;
+            b.transition = Selectable.Transition.None;   // the feel lifts it; no colour tint over the art
+            var halo = b.transform.Find("RuneHalo");
+            if (halo != null) halo.gameObject.SetActive(false);
+            if (b.targetGraphic is Image img)
+            {
+                if (art != null) img.sprite = art;
+                img.color = Color.white;
+            }
+
+            var feel = b.gameObject.AddComponent<DockIconFeel>();
+            feel.Tint = false;
+            feel.Lift = .06f;
+        }
+
+        /// <summary>Q5d: the golden deck box (the owner's local render, else the tracked plaque art), null to keep the icon.</summary>
+        static Sprite DockDeckSprite() =>
+            WRLDZ.UI.MenuV6.MenuV6Art.LocalOr(WRLDZ.UI.MenuV6.MenuV6Art.LocalRoot + "Box/box_rest", WRLDZ.UI.MenuV6.MenuV6Art.Root + "Main/Land/slate/box_fallback");
+
+        /// <summary>Q5d: the owner's pack as the universe menu shows it (BagStage's icon), else the map icon.</summary>
+        static Sprite DockBagSprite()
+        {
+            var s = WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.BagStage.IconPath);
+            if (s == null) s = ImagineAssets.IconBag();
+            if (s == null) s = DuelystUi.IconBag();
+            return s;
+        }
+
+        /// <summary>Q5d: the STORY puzzle piece as the universe menu draws it (a local bake of the owner's piece), else the
+        /// map icon.</summary>
+        static Sprite DockStorySprite()
+        {
+            var s = DockLocalSprite("dock_story");
+            if (s == null) s = ImagineAssets.IconStory();
+            if (s == null) s = DuelystUi.IconStory();
+            return s;
+        }
+
+        /// <summary>Q5d: a local-only bake of an owner's puzzle piece (the local Puzzle folder: <paramref name="name"/>): null in a
+        /// clone (the licence of the pieces is not ours), so the caller keeps its icon.</summary>
+        static Sprite DockLocalSprite(string name) =>
+            WRLDZ.UI.MenuV6.MenuV6Art.LocalAsset<Sprite>(WRLDZ.UI.MenuV6.MenuV6Art.LocalRoot + "Puzzle/" + name);
+
+        /// <summary>Q5d: the Eye opens the universe: a flash grows out of it, then the main menu loads.</summary>
+        IEnumerator EyeToUniverseCo()
+        {
+            _eyeLeaving = true;
+            if (_bag3d != null) _bag3d.Close();
+            if (_eyeFlashRt != null)
+            {
+                _eyeFlashRt.SetAsLastSibling();
+                if (_eyeFlashCo != null) StopCoroutine(_eyeFlashCo);
+                _eyeFlashCo = StartCoroutine(EyeOpenFlashCo());
+            }
+
+            var t = 0f;
+            while (t < .11f)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            DuelDiskMenuUI.ReturnToMap = true;
+            AppSession.Ensure().GoMainMenu();
+            t = 0f;
+            while (t < 1.5f)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            _eyeLeaving = false;   // still here: the load did not happen (a second tap may try again)
+        }
+
+        /// <summary>Q5d: a dock object's feel (the universe menu's BagIcon): it lifts and brightens under the pointer, dips on
+        /// press, and (the side objects) floats on the band.</summary>
+        sealed class DockIconFeel : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler,
+            IPointerUpHandler
+        {
+            public bool Float, Tint = true;
+            public float Phase, Lift = .08f;
+            float _hover, _press, _h, _p;
+            RectTransform _rt;
+            Image _img;
+
+            void Awake()
+            {
+                _rt = transform as RectTransform;
+                _img = GetComponent<Image>();
+            }
+
+            public void OnPointerEnter(PointerEventData e) => _hover = 1f;
+
+            public void OnPointerExit(PointerEventData e)
+            {
+                _hover = 0f;
+                _press = 0f;
+            }
+
+            public void OnPointerDown(PointerEventData e) => _press = 1f;
+            public void OnPointerUp(PointerEventData e) => _press = 0f;
+
+            void OnDisable()
+            {
+                _hover = _press = _h = _p = 0f;
+                if (_rt != null) _rt.localScale = Vector3.one;
+            }
+
+            void Update()
+            {
+                if (_rt == null) return;
+                var k = 1f - Mathf.Exp(-Time.unscaledDeltaTime * 12f);
+                _h += (_hover - _h) * k;
+                _p += (_press - _p) * k;
+                var s = 1f + Lift * _h - .06f * _p;
+                _rt.localScale = new Vector3(s, s, 1f);
+                if (Tint && _img != null)
+                {
+                    var c = .92f * (1f + .18f * _h);
+                    _img.color = new Color(c, c, c, 1f);
+                }
+
+                if (!Float) return;
+                if (WrldzTheme.BatterySaver)
+                {
+                    _rt.anchoredPosition = Vector2.zero;
+                    _rt.localRotation = Quaternion.identity;
+                    return;
+                }
+
+                var t = WRLDZ.UI.MenuV6.MenuV6Clock.Now + Phase;
+                _rt.anchoredPosition = new Vector2(0f, -.5f * WRLDZ.UI.MenuV6.BagIcon.BobAt(t));
+                _rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 1.3f + .4f + Phase) * 2f);
+            }
         }
 
         static Material MakeEyeLightMaterial()
@@ -1710,6 +1981,7 @@ namespace WRLDZ.UI
             sImg.sprite = UiFoundation.WhiteSprite();
             sImg.color = new Color(0f, 0f, 0f, 0.35f);
             sImg.raycastTarget = false;
+            if (_dockCosmos) shadow.SetActive(false);   // Q5d
 
             var artGo = new GameObject("DeckArt", typeof(RectTransform), typeof(Image), typeof(Button));
             artGo.transform.SetParent(discGo.transform, false);
@@ -1717,6 +1989,11 @@ namespace WRLDZ.UI
             var art = artGo.GetComponent<Image>();
             art.sprite = ImagineAssets.IconDeck() ?? DuelystUi.IconDeck() ?? DuelystUi.BtnCircle()
                          ?? UiFoundation.WhiteSprite();
+            if (_dockCosmos)
+            {
+                var box = DockDeckSprite();
+                if (box != null) art.sprite = box;
+            }
             art.type = Image.Type.Simple;
             art.preserveAspect = true;
             art.color = Color.white;
@@ -1731,6 +2008,7 @@ namespace WRLDZ.UI
                 SetMenuOpen(false);
                 OpenSystemsMenu(MenuId.DeckCollection);
             });
+            if (_dockCosmos) DressDockObject(_deckSwitchRt, art, "DECK", 0f);
 
             RefreshDeckSwitchLabel();
         }
@@ -1773,9 +2051,21 @@ namespace WRLDZ.UI
             var midY = barH * 0.5f;
 
             var sidePx = orbPx * 0.62f;
-            PlaceGlassOrb(_deckSwitchRt, -glassW * 0.36f, midY, deckPx);
-            PlaceGlassOrb(_bagRt, -glassW * 0.16f, midY, sidePx);
-            PlaceGlassOrb(_storyRt, glassW * 0.34f, midY, sidePx);
+            var iconY = midY;
+            if (_dockCosmos)
+            {
+                // Q5d: the objects ride a little high so their names sit under them on the band
+                iconY = barH * .60f;
+                deckPx = 104f;
+                sidePx = 88f;
+            }
+
+            PlaceGlassOrb(_deckSwitchRt, -glassW * 0.36f, iconY, deckPx);
+            PlaceGlassOrb(_bagRt, -glassW * 0.16f, iconY, sidePx);
+            PlaceGlassOrb(_storyRt, glassW * 0.34f, iconY, sidePx);
+            if (_dockCosmos)
+                foreach (var nav in new[] { _deckSwitchRt, _bagRt, _storyRt })
+                    PlaceDockLabel(nav, barH * .17f - iconY, midY - iconY);
 
             // Trainer ring: top-left, same job as the GO profile bubble.
             if (_profileRt != null)
@@ -1831,6 +2121,9 @@ namespace WRLDZ.UI
                 SetMenuOpen(false);
                 action?.Invoke();
             });
+            if (_dockCosmos)
+                DressDockObject(rt, art, name == "Nav_Bag" ? "BAG" : name == "Nav_Story" ? "STORY" : name.Replace("Nav_", "").ToUpperInvariant(),
+                    name == "Nav_Bag" ? 1.1f : 2.2f);
         }
 
         void ToggleDeckSwitchMenu(Transform overlayRoot)
@@ -2040,9 +2333,8 @@ namespace WRLDZ.UI
             // The map's own Eye board stays for the Stone kill switches.
             if (UniverseMenuOn)
             {
-                if (_bag3d != null) _bag3d.Close();
-                DuelDiskMenuUI.ReturnToMap = true;
-                AppSession.Ensure().GoMainMenu();
+                // Q5d: a flash grows out of the Eye, then the universe main menu loads (once: a second tap waits)
+                if (!_eyeLeaving) StartCoroutine(EyeToUniverseCo());
                 return;
             }
 
@@ -2226,7 +2518,7 @@ namespace WRLDZ.UI
             if (_eyeWhiteGlow != null)
             {
                 var a = _menuOpen ? 0.12f + 0.06f * pulse : 0.34f + 0.22f * pulse;
-                _eyeWhiteGlow.color = new Color(1f, 1f, 1f, a);
+                _eyeWhiteGlow.color = new Color(_eyeGlowTint.r, _eyeGlowTint.g, _eyeGlowTint.b, a);
                 var s = 1.08f * (_menuOpen ? 1.02f + 0.03f * pulse : 1.02f + 0.04f * pulse);
                 _eyeWhiteGlow.rectTransform.localScale = new Vector3(s, s, 1f);
             }
@@ -2359,6 +2651,21 @@ namespace WRLDZ.UI
             _status = GoTheme.Label(toast, "S", "", 13, GoTheme.Ink,
                 TextAnchor.MiddleCenter, bold: false);
             GoTheme.Place(_status.rectTransform, 0.04f, 0.1f, 0.96f, 0.9f);
+            if (_dockCosmos)
+            {
+                // Q5d: the shell's toast look (MenuShell.CosmosToast): clear face, a glass strip under the caption face
+                var tImg = toast.GetComponent<Image>();
+                tImg.color = new Color(0f, 0f, 0f, 0f);
+                var go = new GameObject("CosmosToast", typeof(RectTransform), typeof(CanvasRenderer), typeof(WRLDZ.UI.MenuV6.CosmosPlate));
+                go.transform.SetParent(toast, false);
+                go.transform.SetAsFirstSibling();
+                WrldzTheme.Stretch(go.GetComponent<RectTransform>());
+                var plate = go.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+                plate.Chamfer = 12f;
+                plate.raycastTarget = false;
+                WRLDZ.UI.MenuV6.AnimeType.Sub(_status, 20);
+                _status.alignment = TextAnchor.MiddleCenter;
+            }
             toast.gameObject.SetActive(false);
             _statusToast = toast.gameObject;
         }
