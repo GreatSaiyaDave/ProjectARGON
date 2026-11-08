@@ -105,7 +105,7 @@ namespace WRLDZ.Core
         {
             MapZoneKind.Tear => "TEAR ZONE",
             MapZoneKind.Raid => "RAID ZONE",
-            MapZoneKind.Bazaar => "BAZAAR ZONE",
+            MapZoneKind.Bazaar => "PREMIUM STORE",
             MapZoneKind.Training => "TRAINING ZONE",
             MapZoneKind.Story => "STORY ZONE",
             MapZoneKind.Pvp => "PvP ZONE",

@@ -4,6 +4,7 @@ using UnityEngine.UI;
 using WRLDZ.Core;
 using WRLDZ.Data;
 using WRLDZ.Presentation;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.UI
@@ -62,6 +63,8 @@ namespace WRLDZ.UI
             frame = DualMenuPresenter.BuildFrame(
                 root, "PROFILE", "AR companion · systems", () => ShowSheet(false));
             var sheet = frame.BodyHost;
+            if (sheet != null)
+                SanctuaryChrome.Mark(sheet.gameObject, true, SanctuaryHost.Overlay);
             dim = root.Find("Dim");
             ShowSheet(false);
 
@@ -103,7 +106,7 @@ namespace WRLDZ.UI
             FloatingPanel.Place(soul.GetComponent<RectTransform>(), 0.84f, 0.78f, 0.98f, 0.98f);
 
             var note = FloatingPanel.Body(sheet,
-                "AR MODE · play on the Spirit Dueler. This sheet is profile + systems.",
+                "Deck, bag, and story. The duel stays on the field.",
                 13);
             FloatingPanel.Grid.Full(note.rectTransform, 0.68f, 0.76f);
             WrldzType.StyleButtonLabel(note, 14);
@@ -156,7 +159,7 @@ namespace WRLDZ.UI
                 SystemsSheets.BuildStory(modal, ClearModal, UiPresentation.ArDiskHolo);
             });
 
-            Tile("BAZAAR", NavCopy.BlurbFor(MenuId.Bazaar), () =>
+            Tile(NavCopy.TitleFor(MenuId.Bazaar), NavCopy.BlurbFor(MenuId.Bazaar), () =>
             {
                 if (status != null)
                     status.text = NavCopy.ToastFor(MenuId.Bazaar);

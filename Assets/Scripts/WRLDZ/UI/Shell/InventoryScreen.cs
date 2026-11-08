@@ -425,7 +425,7 @@ namespace WRLDZ.UI.Shell
                         : st.Vm.PackSummary, showPack: false, showUnpack: false);
             else if (st.Pick == PickKind.Locked)
                 ShowInspect(st, ImagineAssets.IconBazaar() ?? ImagineAssets.IconBag(), "Locked expansion",
-                    "Story grows the case. Remaining tiers are sewn by the seamstress at the bazaar.",
+                    "Story grows the case. Remaining tiers are sewn by the seamstress at the Premium Store.",
                     showPack: false, showUnpack: false);
             else
                 RefreshInspectFromPick(st, AppSession.Ensure().Account?.inventory);

@@ -162,7 +162,7 @@ namespace WRLDZ.UI.Shell
         public static RectTransform BuildBazaar(Transform modalHost, Action onClose, UiPresentation? force = null)
         {
             var frame = DualMenuPresenter.BuildFrame(
-                modalHost, "BAZAAR", "Clothier · tailor · tablets · storage", onClose, force);
+                modalHost, "PREMIUM STORE", "Clothier · tailor · tablets · storage", onClose, force);
             var (list, status) = ListHost(frame.BodyHost);
 
             void Refresh()

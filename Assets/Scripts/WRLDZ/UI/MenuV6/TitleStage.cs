@@ -506,6 +506,7 @@ namespace WRLDZ.UI.MenuV6
             if (sh != null) shadow = gfx.Quads(host, "Puzzle_shadow", _stageRect, sh);
             var o = RJ.V(pz, "origin");
             var wh = RJ.V(pz, "drawWH");
+            var model = AssembledPuzzle.Place(host, "Puzzle3d", new Rect(o.x, o.y, wh.x, wh.y), _stageRect);
             var p = new PuzzleDraw
             {
                 Body = new Rect(o.x, o.y, wh.x, wh.y), EyeC = RJ.V(pz, "eyeC"), Iris = RJ.V(pz, "iris"), Wpx = RJ.N(pz, "wpx", 70)
@@ -534,6 +535,20 @@ namespace WRLDZ.UI.MenuV6
             p.Lights = gfx.Quads(host, "Puzzle_lights", _stageRect, gfx.Glow(MenuV6Linear.Glow));
             _tick.Add(tb =>
             {
+                if (model != null && AssembledPuzzle.Live)
+                {
+                    // Q6a: every 2D layer of the puzzle goes (the eye glow, the glint and the lights too: drawn on the frames
+                    // before the 3D model went live, they would stay frozen over it)
+                    foreach (var layer in new[] { p.A, p.B, p.Emi, p.Eye, p.Glint, p.Lights, shadow })
+                    {
+                        if (layer == null) continue;
+                        layer.Clear();
+                        layer.Commit();
+                    }
+
+                    return;
+                }
+
                 if (shadow != null)
                 {
                     shadow.Clear();

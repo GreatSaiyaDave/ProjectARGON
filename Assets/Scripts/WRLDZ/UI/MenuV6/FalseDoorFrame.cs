@@ -138,9 +138,12 @@ namespace WRLDZ.UI.MenuV6
 
             Cracks = BuildCracks(Body, crackKey, _space);
             Content = SheetDraw.Stretch(Body, "Content");
-            // the seams of light ride the courier canvas, above the sheet (they are never clipped)
-            _seams = SheetDraw.Stretch(Body.parent, "Seams");
-            BuildSeams(root);
+            // the stone scroll seams do not belong on the cosmos door
+            if (!Cosmos)
+            {
+                _seams = SheetDraw.Stretch(Body.parent, "Seams");
+                BuildSeams(root);
+            }
             Apply(new SheetMath.Reveal { H = 0, B = 0 });
         }
 

@@ -111,7 +111,7 @@ namespace WRLDZ.UI.Shell
                     FormatProgress.Titles[i].ToUpperInvariant(),
                     owned
                         ? "Badge owned. Table laws are not live yet.\nOWNED · rules not final"
-                        : "Format badge. Fuse 5 shards + 2500 SE at the Bazaar.\nLOCKED",
+                        : "Format badge. Fuse 5 shards + 2500 SE at the Premium Store.\nLOCKED",
                     null,
                     gold: owned);
             }

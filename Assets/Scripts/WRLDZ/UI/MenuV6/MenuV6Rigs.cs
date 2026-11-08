@@ -138,6 +138,9 @@ namespace WRLDZ.UI.MenuV6
         public IRigPointer Door, Map, Quit, Plaque, Ring;
         public readonly Dictionary<string, IRigPointer> Recess = new();
         public readonly Dictionary<string, (Text title, Text blurb)> RecessLabels = new();
+        /// <summary>Q6a: recesses relabelled away from their pictogram (DUEL on the story recess): the recess rig draws no
+        /// lit stela or hologram there.</summary>
+        public readonly HashSet<string> RecessBare = new();
         public Text QuitTitle;
         public Text VoiceLine;
         public IRigGfx Gfx;
@@ -387,7 +390,8 @@ namespace WRLDZ.UI.MenuV6
                 var c = RJ.V(r, "centre");
                 var one = new One { Id = kv.Key, X = c.x, Y = c.y, Rr = RJ.N(r, "rr"), P = ptr };
                 one.Glow = GlowQuads("Recess_" + one.Id + "_glow", MenuV6Linear.Dark);
-                var hot = Part(RJ.D(parts, "hot1"));
+                var bare = ctx.RecessBare.Contains(kv.Key);
+                var hot = bare ? null : Part(RJ.D(parts, "hot1"));
                 if (hot != null)
                 {
                     one.Hot = Quads("Recess_" + one.Id + "_hot", hot);
@@ -406,7 +410,7 @@ namespace WRLDZ.UI.MenuV6
 
                 one.Spark = Shapes("Recess_" + one.Id + "_sparkles");
                 one.Beam = Shapes("Recess_" + one.Id + "_beam", true);
-                var holo = Part(RJ.D(parts, "holo"));
+                var holo = bare ? null : Part(RJ.D(parts, "holo"));
                 if (holo != null) one.Holo = Quads("Recess_" + one.Id + "_holo", holo, true);
                 one.Scan = Shapes("Recess_" + one.Id + "_scan", true);
                 var cres = Part(RJ.D(parts, "crescent"));

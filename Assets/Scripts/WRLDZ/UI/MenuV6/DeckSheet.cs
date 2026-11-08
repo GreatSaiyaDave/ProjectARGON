@@ -146,6 +146,7 @@ namespace WRLDZ.UI.MenuV6
 
         readonly List<Piece> _p = new();
         Image _a, _emi, _shadow, _flash;
+        RawImage _model;
         RectTransform _whole;
         Rect _aRect, _shadowRect;
         Vector2 _mouth;
@@ -170,6 +171,7 @@ namespace WRLDZ.UI.MenuV6
             c._shadow = SheetDraw.Img(node, "Shadow", MenuV6Art.Sprite(RJ.S(RJ.D(parts, "shadow"), "file")), c._shadowRect, hall.StageRect);
             c._whole = DeckHall.Node(node, "Whole", hall.StageRect, hall.StageRect);
             c._a = SheetDraw.Img(c._whole, "A", MenuV6Art.Sprite(RJ.S(RJ.D(parts, "A"), "file")), c._aRect, hall.StageRect);
+            c._model = AssembledPuzzle.Place(c._whole, "Puzzle3d", c._aRect, hall.StageRect);
             c._emi = SheetDraw.Img(c._whole, "EmiB", MenuV6Art.Sprite(RJ.S(RJ.D(parts, "emiB"), "file")), c._aRect, hall.StageRect);
             var size = new Vector2(c._W / c._S * c._scale, c._H / c._S * c._scale);
             foreach (var po in RJ.L(pz, "pieces") ?? new List<object>())
@@ -251,6 +253,10 @@ namespace WRLDZ.UI.MenuV6
 
             var wholeOn = v < 0 ? WholeShown(u) : v < .76;
             if (_whole != null && _whole.gameObject.activeSelf != wholeOn) _whole.gameObject.SetActive(wholeOn);
+            var model = _model != null && AssembledPuzzle.Live;
+            if (_a != null && _a.enabled == model) _a.enabled = !model;
+            if (_emi != null && _emi.enabled == model) _emi.enabled = !model;
+            if (_shadow != null && _shadow.enabled == model) _shadow.enabled = !model;
             var eye = .6 + .1 * Math.Sin(2 * t);
             if (_emi != null) _emi.color = new Color(1, 1, 1, MenuV6Linear.Alpha(Math.Min(1, eye)));
             if (_shadow != null) _shadow.color = new Color(1, 1, 1, wholeOn ? MenuV6Linear.Shade(.5) : 0f);

@@ -337,10 +337,10 @@ namespace WRLDZ.EditorTools
             });
 
             // P3 (BUILD_PLAN §6 P3): the Stone's own sheets build over it in both plans and close (synchronously in edit mode):
-            // CHOOSE YOUR DUEL (its cards, STAY), each recess ledger (its CTA label and the hint), the Ring seek, QUIT (the fold
+            // CHOOSE YOUR DUEL (its cards, STAY), each recess ledger (its CTA label and the hint), WORLD MAP (no seek sheet), QUIT (the fold
             // question and the sign-out line; FOLD is never pressed: it signs out); SETTINGS opens SettingsScreen in the false
             // door with its CREDITS row (the boot's credit text).
-            OurCheck("MenuV6 sheets over the Stone: DUEL, the recess ledgers, the Ring seek, QUIT, SETTINGS -> CREDITS (1920x1080, 1080x2340)", () =>
+            OurCheck("MenuV6 sheets over the Stone: DUEL, the recess ledgers, WORLD MAP with no seek, QUIT, SETTINGS -> CREDITS (1920x1080, 1080x2340)", () =>
             {
                 foreach (var (w, h) in new[] { (1920, 1080), (1080, 2340) })
                     WithHub("HubSmokeV6Sheets", w, h, menu =>
@@ -351,7 +351,7 @@ namespace WRLDZ.EditorTools
                         if (!SheetData.Has(stone.Kind)) throw new Exception(tag + "sheet data missing (the P3 art set is not installed)");
                         var canvas = menu.MenuCanvas;
 
-                        Press(canvas, "Hero");
+                        Press(canvas, "Dest_STORY");
                         var duel = menu.Sheet as ModeCards;
                         if (duel == null) throw new Exception(tag + "DUEL did not open CHOOSE YOUR DUEL");
                         foreach (var l in new[] { ModeCards.TitleText, "YOU", "STAY", "OPP" }) RequireLabel(canvas, l);
@@ -366,7 +366,7 @@ namespace WRLDZ.EditorTools
 
                         foreach (var (control, id) in new[]
                                  {
-                                     ("Dest_DECK", "deck"), ("Dest_BAG", "bag"), ("Dest_STORY", "story"), ("Dest_BAZAAR", "bazaar"),
+                                     ("Dest_DECK", "deck"), ("Dest_BAG", "bag"), ("Dest_BAZAAR", "bazaar"),
                                      ("Tert_VIEW", "view")
                                  })
                         {
@@ -384,12 +384,12 @@ namespace WRLDZ.EditorTools
                                 throw new Exception(tag + id + ": tapping outside did not close the sheet");
                         }
 
-                        Press(canvas, "MapBack");
-                        var ring = menu.Sheet as RingSheet;
-                        if (ring == null) throw new Exception(tag + "WORLD MAP did not open the Ring seek");
-                        RequireLabel(canvas, "BATTLE CITY · NIGHT");
-                        ring.Close();
-                        if (FindNamed(canvas, "Popover_WorldMap") != null) throw new Exception(tag + "the Ring sheet did not close");
+                        foreach (var mapControl in new[] { "Hero", "MapBack" })
+                        {
+                            Press(canvas, mapControl);
+                            if (menu.Sheet != null || FindNamed(canvas, "Popover_WorldMap") != null)
+                                throw new Exception(tag + mapControl + " opened the Battle City seek instead of the map");
+                        }
 
                         Press(canvas, "Quit");
                         var quit = menu.Sheet as QuitSheet;
@@ -470,7 +470,7 @@ namespace WRLDZ.EditorTools
                     if (SanctuaryChrome.OverStone(modal)) throw new Exception("an Overlay-marked host claims the Stone");
                     var closed = false;
                     var bazaar = SystemsSheets.BuildBazaar(modal, () => closed = true);
-                    if (bazaar == null || bazaar.name != "PhoneMenu_BAZAAR") throw new Exception("BAZAAR missing");
+                    if (bazaar == null || bazaar.name != "PhoneMenu_PREMIUM STORE") throw new Exception("PREMIUM STORE missing");
                     var door = bazaar.GetComponent<FalseDoorFrame>();
                     if (door == null) throw new Exception("BAZAAR is not in the false door");
                     if (Kid(bazaar, "BodyWell") == null) throw new Exception("BAZAAR lost its direct BodyWell");
@@ -693,7 +693,7 @@ namespace WRLDZ.EditorTools
                     var back = menu.Back;
                     if (back == null) throw new Exception("no back handler on the main menu");
                     if (back.Press() || back.Last != "nothing") throw new Exception("back on the bare menu did something: " + back.Last);
-                    Press(menu.MenuCanvas, "Hero");
+                    Press(menu.MenuCanvas, "Dest_STORY");
                     if (menu.Sheet == null) throw new Exception("DUEL did not open its sheet");
                     if (!back.Press() || back.Last != "popover") throw new Exception("back did not close CHOOSE YOUR DUEL (" + back.Last + ")");
                     if (menu.Sheet != null || FindNamed(menu.MenuCanvas, "Popover_DuelChoice") != null)
@@ -1564,7 +1564,95 @@ namespace WRLDZ.EditorTools
                 SettingsScreen.Build(host, overlay, () => { });
                 AssertNoLabelScrim(host, "SettingsScreen");
             });
-            Check("ArCompanionPhoneHud", () => ArCompanionPhoneHud.Build(canvas, () => { }));
+            Check("card style menus", () =>
+            {
+                var marked = new GameObject("StyleMarked", typeof(RectTransform));
+                var plain = new GameObject("StylePlain", typeof(RectTransform));
+                var eyeRoot = new GameObject("EyeStyleSmoke", typeof(RectTransform));
+                var eyeUi = new GameObject("EyeStyleUi");
+                var deckFresh = new GameObject("DeckFreshSmoke", typeof(RectTransform));
+                try
+                {
+                    SanctuaryChrome.Mark(marked, true, SanctuaryHost.Overlay);
+                    var feat = HubChrome.MountFeatured(marked.transform, "VS", "Practice", null, () => { }, true);
+                    var dest = HubChrome.MountDest(marked.transform, "DECK", null, () => { });
+                    if (feat == null || feat.GetComponent<SanctuaryPainted>() == null)
+                        throw new Exception("featured tile under a marked parent is not SanctuaryPainted");
+                    if (dest == null || dest.GetComponent<SanctuaryPainted>() == null)
+                        throw new Exception("dest tile under a marked parent is not SanctuaryPainted");
+                    var bare = HubChrome.MountFeatured(plain.transform, "VS", "Practice", null, () => { }, false);
+                    if (bare == null || bare.GetComponent<SanctuaryPainted>() != null)
+                        throw new Exception("unmarked featured tile took the Sanctuary look");
+
+                    var ui = eyeUi.AddComponent<OverworldUI>();
+                    var method = typeof(OverworldUI).GetMethod("BuildEyeMenu",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    if (method == null) throw new Exception("BuildEyeMenu missing");
+                    try
+                    {
+                        method.Invoke(ui, new object[] { eyeRoot.transform, new LocalAccountStore.Account() });
+                    }
+                    catch (System.Reflection.TargetInvocationException ex)
+                    {
+                        throw ex.InnerException ?? ex;
+                    }
+                    var eye = FindNamed(eyeRoot.transform, "EyeMenu");
+                    if (eye == null) throw new Exception("EyeMenu missing");
+                    var eyeMark = eye.GetComponent<SanctuaryChrome>();
+                    if (eyeMark == null || !eyeMark.Paint) throw new Exception("Eye root is not SanctuaryChrome.Paint");
+                    var vs = FindNamed(eye, "Nav_VsAi");
+                    if (vs == null || vs.GetComponent<SanctuaryPainted>() == null)
+                        throw new Exception("Eye featured tile is not SanctuaryPainted");
+                    var deckTile = FindNamed(eye, "Nav_Deck");
+                    if (deckTile == null || deckTile.GetComponent<SanctuaryPainted>() == null)
+                        throw new Exception("Eye dest tile is not SanctuaryPainted");
+                    if (eyeUi.GetComponent<SanctuaryChrome>() != null)
+                        throw new Exception("the Overworld object itself was marked");
+
+                    DeckCollectionScreen.Build(deckFresh.transform, () => { }, UiPresentation.NonArPortrait);
+                    var freshMark = deckFresh.GetComponent<SanctuaryChrome>();
+                    if (freshMark != null && freshMark.Paint)
+                        throw new Exception("deck builder set Paint on a fresh parent");
+                    if (deckFresh.GetComponentsInChildren<SanctuaryPainted>(true).Length > 0)
+                        throw new Exception("deck builder added SanctuaryPainted on a fresh parent");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(marked);
+                    UnityEngine.Object.DestroyImmediate(plain);
+                    UnityEngine.Object.DestroyImmediate(eyeRoot);
+                    UnityEngine.Object.DestroyImmediate(eyeUi);
+                    UnityEngine.Object.DestroyImmediate(deckFresh);
+                }
+            });
+            Check("ArCompanionPhoneHud", () =>
+            {
+                var built = ArCompanionPhoneHud.Build(canvas, () => { });
+                if (built == null || built.Root == null) throw new Exception("companion root missing");
+                var body = FindNamed(built.Root, "BodyHost");
+                if (body == null) throw new Exception("companion body missing");
+                var bodyMark = body.GetComponent<SanctuaryChrome>();
+                if (bodyMark == null || !bodyMark.Paint)
+                    throw new Exception("companion sheet body is not painted");
+                if (FindNamed(built.Root, "SYS") == null) throw new Exception("SYS fab missing");
+                if (FindNamed(built.Root, "MAP") == null) throw new Exception("MAP fab missing");
+                var texts = built.Root.GetComponentsInChildren<Text>(true);
+                var note = false;
+                var leave = false;
+                for (var i = 0; i < texts.Length; i++)
+                {
+                    var s = texts[i] != null ? texts[i].text : null;
+                    if (string.IsNullOrEmpty(s)) continue;
+                    if (s.IndexOf("Deck, bag, and story. The duel stays on the field.", StringComparison.Ordinal) >= 0)
+                        note = true;
+                    if (s.IndexOf("LEAVE DUEL", StringComparison.Ordinal) >= 0) leave = true;
+                }
+                if (!note) throw new Exception("companion note missing");
+                if (!leave) throw new Exception("leave-duel capsule missing");
+                var deckBtn = FindNamed(body, "DECK");
+                if (deckBtn == null || deckBtn.GetComponent<SanctuaryPainted>() == null)
+                    throw new Exception("companion deck tile is not SanctuaryPainted");
+            });
             Check("ZoneModePrompt", () => ZoneModePrompt.Open(null, "lab", "Lab Tear"));
             Check("DualMenuPresenter phone+AR frames", () =>
             {
@@ -1728,10 +1816,10 @@ namespace WRLDZ.EditorTools
         // BUILD_PLAN §3: the labels the v6.3 Stone must carry (MenuV6Stage.cs holds the literals) and today's
         // labels for the legacy fallback (DuelDiskMenuUI.BuildVisualsLegacy: SET, not SETTINGS).
         static readonly string[] MainMenuV6Labels =
-            { "DUEL", "DECK", "BAG", "STORY", "BAZAAR", "WORLD MAP", "QUIT", "SETTINGS", "VIEW" };
+            { "DUEL", "DECK BUILDER", "BAG", "PREMIUM STORE", "WORLD MAP", "QUIT", "SETTINGS", "VIEW" };
 
         static readonly string[] MainMenuLegacyLabels =
-            { "DUEL", "DECK", "BAG", "STORY", "BAZAAR", "WORLD MAP", "QUIT", "SET", "VIEW" };
+            { "DUEL", "DECK BUILDER", "BAG", "PREMIUM STORE", "WORLD MAP", "QUIT", "SET", "VIEW" };
 
         static readonly string[] MainMenuControls =
             { "Hero", "Dest_DECK", "Dest_BAG", "Dest_STORY", "Dest_BAZAAR", "Tert_VIEW", "Tert_SET", "MapBack", "Quit" };

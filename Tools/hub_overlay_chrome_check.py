@@ -81,7 +81,7 @@ def main() -> int:
     # The v6.3 Stone main menu (BUILD_PLAN P1a §3 rows): its labels live in the file that builds them, the legacy
     # menu stays the fallback, local-only art is reached only through MenuV6Art, and that folder is never committed.
     stage = MENU_V6 / "MenuV6Stage.cs"
-    for label in ("DUEL", "DECK", "BAG", "STORY", "BAZAAR", "WORLD MAP", "QUIT", "SETTINGS", "VIEW"):
+    for label in ("DUEL", "DECK BUILDER", "BAG", "PREMIUM STORE", "WORLD MAP", "QUIT", "SETTINGS", "VIEW"):
         must_contain(stage, f'"{label}"', f"lost the main-menu label {label}")
     must_contain(stage, "HubChrome.SectionCap", "Stone season caption is not the shared SectionCap")
     must_contain(stage, "HubChrome.LiftPlate", "Stone avatar frame is not the shared LiftPlate")
@@ -291,7 +291,9 @@ def main() -> int:
     for name in ("FalseDoorFrame", "FrameGhost", "ModeCards", "RecessSheet", "RingSheet", "SanctuaryChrome"):
         if not (MENU_V6 / f"{name}.cs").is_file():
             fail(f"missing Assets/Scripts/WRLDZ/UI/MenuV6/{name}.cs (P3)")
-    for build in ("ModeCards.Build", "RecessSheet.Build", "RingSheet.Build", "QuitSheet.Build"):
+    # RingSheet (the WORLD MAP seek to "FOUND") is not required: the owner asked for that screen to go (Nov 2026); WORLD MAP
+    # goes straight to the map through the Puzzle transition
+    for build in ("ModeCards.Build", "RecessSheet.Build", "QuitSheet.Build"):
         must_contain(MENU_UI, build, f"the Stone lost its {build.split('.')[0]} sheet")
     quit_src = (MENU_V6 / "RecessSheet.cs").read_text(encoding="utf-8")
     for needle, why in (('"Fold your Spirit Dueler?"', "QUIT lost its fold question (D14)"),

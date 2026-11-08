@@ -129,6 +129,16 @@ namespace WRLDZ.UI.MenuV6
         {
             Clasp = clasp;
             ClaspScale = sc;
+            // Cosmos sheets keep the clasp, but not the Stone's flying 2D pieces. A still 3D puzzle sits there.
+            if (Frame != null && Frame.Cosmos)
+            {
+                if (ClaspPuzzleDrawn) return;
+                var size = 78f * (float)Math.Max(0.4, sc);
+                var box = new Rect(clasp.x - size * 0.5f, clasp.y - size * 0.5f, size, size);
+                var host = SheetDraw.Stretch(Space, "PuzzleJewel");
+                AssembledPuzzle.Place(host, "Jewel", box, StageRect);
+                return;
+            }
             try
             {
                 var host = SheetDraw.Stretch(Space, "PuzzleLock");
@@ -300,6 +310,9 @@ namespace WRLDZ.UI.MenuV6
         }
 
         protected virtual double CardFlare() => 0;
+
+        /// <summary>Q6a: the sheet already draws the 3D puzzle at its clasp (CHOOSE YOUR DUEL's crest): no second jewel there.</summary>
+        protected virtual bool ClaspPuzzleDrawn => false;
         protected abstract void Draw(double u, double v, double t);
 
         // ------------------------------------------------------------------ shared builders
@@ -561,13 +574,20 @@ namespace WRLDZ.UI.MenuV6
         double _mr;
         QuadLayer _glow;
 
+        static string SheetTitle(string id) => id switch
+        {
+            "set" => "SETTINGS",
+            "bazaar" => "PREMIUM STORE",
+            _ => id.ToUpperInvariant()
+        };
+
         /// <summary>The CTA label per recess (the approved copy; their routes are the old hub's).</summary>
         public static string CtaLabel(string id) => id switch
         {
             "deck" => "OPEN DECK ›",
             "bag" => "OPEN BAG ›",
             "story" => "CONTINUE ›",
-            "bazaar" => "OPEN BAZAAR ›",
+            "bazaar" => "OPEN PREMIUM STORE ›",
             "view" => "OPEN VIEW ›",
             _ => null
         };
@@ -620,7 +640,7 @@ namespace WRLDZ.UI.MenuV6
             var c = MakeContent();
             var spec = RJ.L(RJ.D(RJ.D(RJ.D(J, "texts"), "recess"), Id), "texts");
             var chrome = RJ.D(RJ.D(J, "recess"), "chrome");
-            Label(c, "Title", SheetData.Spec(spec, "h"), Id == "set" ? "SETTINGS" : Id.ToUpperInvariant(), StageRect);
+            Label(c, "Title", SheetData.Spec(spec, "h"), SheetTitle(Id), StageRect);
             var sub = SheetData.Spec(spec, "sub");
             Label(c, "Sub", sub, RJ.S(sub, "text"), StageRect);   // the approved sub-line (upper-cased by its spec)
 

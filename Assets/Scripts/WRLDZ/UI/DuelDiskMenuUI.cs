@@ -18,7 +18,7 @@ namespace WRLDZ.UI
     /// Boot lands here; WORLD MAP leaves for the Overworld.
     /// <para>P3 (BUILD_PLAN §6 P3): on the Stone, DUEL opens CHOOSE YOUR DUEL (<see cref="ModeCards"/>), a recess opens its
     /// ledger sheet (<see cref="RecessSheet"/>, its CTA into today's screen; SETTINGS opens SettingsScreen directly, D12),
-    /// WORLD MAP plays the Ring seek (<see cref="RingSheet"/>) into the Overworld, QUIT asks "Fold your Spirit Dueler?"
+    /// WORLD MAP loads the Overworld directly, QUIT asks "Fold your Spirit Dueler?"
     /// (<see cref="QuitSheet"/>). Every route is today's. The legacy menu keeps its popovers.</para>
     /// </summary>
     public class DuelDiskMenuUI : MonoBehaviour
@@ -119,6 +119,10 @@ namespace WRLDZ.UI
         /// sign-out, a duel or a fresh boot never inherits it.</summary>
         public static bool ReturnToMap;
 
+        /// <summary>The map's assembled puzzle opened this menu. The next puzzle rig pulls back and disassembles into the
+        /// buttons instead of gathering from a scatter. One-shot, taken by <see cref="PuzzleMenu"/>.</summary>
+        public static bool DisassembleFromMap;
+
         bool _fromMap, _leavingForMap;
 
         static bool AvatarSheetUp()
@@ -187,7 +191,7 @@ namespace WRLDZ.UI
             _v6Canvas = canvas.gameObject;
             MenuCanvas = canvas;
             // P3: a recess opens its ledger sheet (its CTA = today's handler); SETTINGS opens SettingsScreen directly (D12);
-            // WORLD MAP plays the Ring seek, then today's GoOverworld
+            // WORLD MAP loads the Overworld. No seek sheet in front of it.
             // Q4a (owner: "reorganize for optimal gameplay"): on the universe every piece opens its screen in ONE tap (the
             // ledger sheet + CTA step goes); the Stone keeps its ledger sheets
             var handlers = new MenuV6Stage.Handlers
@@ -199,7 +203,7 @@ namespace WRLDZ.UI
                 OpenFreeView = () => OneTap("view", OpenZoneView),
                 OpenSettings = OpenSettings,
                 OpenDuelChoice = OpenDuelChoice,
-                GoOverworld = OpenWorldMap,
+                GoOverworld = () => GoOverworld(),
                 OpenQuitConfirm = OpenQuitConfirm,
                 OpenAvatarMenus = OpenAvatarMenus,
                 OpenChallenges = OpenChallenges
@@ -234,21 +238,19 @@ namespace WRLDZ.UI
             ReturnToMap = false;
             _fromMap = false;
             FreeUiKit.PlayConfirm();
-            AppSession.Ensure().GoOverworld();
-        }
-
-        /// <summary>WORLD MAP on the Stone: the Ring seek sheet plays to FOUND, holds, then today's GoOverworld (§11 F10).</summary>
-        void OpenWorldMap()
-        {
-            if (_v6 == null)
+            // Edit-mode menu builds must not load the map scene.
+            if (!Application.isPlaying) return;
+            // Puzzle transition: the pieces assemble into the whole puzzle, the screen flashes once,
+            // and the world map loads at the flash. Without the rig (edit mode, Battery Saver, kill
+            // switch) the map loads at once, as before.
+            var rig = _v6 != null ? _v6.Puzzle : null;
+            Debug.Log($"[WRLDZ] GoOverworld: v6={_v6 != null} rig={rig != null} canTransition={rig != null && rig.CanTransition} frozen={MenuV6Clock.Frozen}");
+            if (rig != null && rig.CanTransition && !MenuV6Clock.Frozen)
             {
-                GoOverworld();
+                rig.Transition(() => AppSession.Ensure().GoOverworld(), PuzzleRig.Mode.Away);
                 return;
             }
-
-            FreeUiKit.PlaySelect();
-            var sheet = OpenV6Sheet("WorldMap", (h, d) => RingSheet.Build(_v6, h, d, GoOverworld), false);
-            if (sheet == null) GoOverworld();
+            AppSession.Ensure().GoOverworld();
         }
 
         BagStage _bag;
@@ -386,10 +388,10 @@ namespace WRLDZ.UI
             BuildHero(tiles);
 
             // COMMAND 2×2 (lapis / cyan) — icons from ImagineAssets.
-            DestTile(tiles, 0.04f, 0.440f, 0.49f, 0.525f, "DECK", ImagineAssets.IconDeck(), OpenDeckHub);
-            DestTile(tiles, 0.51f, 0.440f, 0.96f, 0.525f, "BAG", ImagineAssets.IconBag(), ShowInventory);
-            DestTile(tiles, 0.04f, 0.345f, 0.49f, 0.430f, "STORY", ImagineAssets.IconStory(), OpenStory);
-            DestTile(tiles, 0.51f, 0.345f, 0.96f, 0.430f, "BAZAAR", ImagineAssets.IconBazaar(), OpenBazaar);
+            DestTile(tiles, 0.04f, 0.440f, 0.49f, 0.525f, "DECK BUILDER", ImagineAssets.IconDeck(), OpenDeckHub, "Dest_DECK");
+            DestTile(tiles, 0.51f, 0.440f, 0.96f, 0.525f, "BAG", ImagineAssets.IconBag(), ShowInventory, "Dest_BAG");
+            DestTile(tiles, 0.04f, 0.345f, 0.49f, 0.430f, "DUEL", ImagineAssets.IconDuel(), OpenDuelChoice, "Dest_STORY");
+            DestTile(tiles, 0.51f, 0.345f, 0.96f, 0.430f, "PREMIUM STORE", ImagineAssets.IconBazaar(), OpenBazaar, "Dest_BAZAAR");
 
             // Tertiary row (compact).
             CompactTile(tiles, 0.04f, 0.250f, 0.49f, 0.335f, "VIEW", ImagineAssets.IconView(), OpenFreeView);
@@ -401,7 +403,7 @@ namespace WRLDZ.UI
             if (mapIcon == null) mapIcon = WrldzPresentation.SpiritEye();
             if (mapIcon == null) mapIcon = DuelystUi.IconDeck();
             var mapBtn = ArcaneButton.Create(tiles, "WORLD MAP", GoOverworld, EldritchTier.Primary,
-                "Return to the Battle City streets",
+                null,
                 mapIcon,
                 24, false, false);
             mapBtn.name = "MapBack";
@@ -499,8 +501,8 @@ namespace WRLDZ.UI
 
         void BuildHero(RectTransform tiles)
         {
-            var hero = ArcaneButton.Create(tiles, "DUEL", OpenDuelChoice, EldritchTier.Primary,
-                "Summon the Solid Vision", null, 34, false, true);
+            var hero = ArcaneButton.Create(tiles, "WORLD MAP", GoOverworld, EldritchTier.Primary,
+                null, null, 34, false, true);
             hero.name = "Hero";
             EldritchDressing.SealFace(hero, SealState.Intact);
             GoTheme.Place(hero.Rect, 0.04f, 0.575f, 0.96f, 0.855f);
@@ -580,11 +582,11 @@ namespace WRLDZ.UI
         }
 
         void DestTile(Transform parent, float x0, float y0, float x1, float y1,
-            string title, Sprite icon, Action onClick)
+            string title, Sprite icon, Action onClick, string controlName = null)
         {
             var btn = ArcaneButton.Create(parent, title, onClick, EldritchTier.Secondary,
                 null, icon, 22, false, false);
-            btn.name = "Dest_" + title;
+            btn.name = string.IsNullOrEmpty(controlName) ? "Dest_" + title : controlName;
             GoTheme.Place(btn.Rect, x0, y0, x1, y1);
             HardenLabel(btn.Title, 22, display: true);
             EldritchDressing.CarveFace(btn, glyphAlpha: 0.85f);
@@ -628,7 +630,7 @@ namespace WRLDZ.UI
             {
                 ClosePopover();
                 OpenPlayerVsAi();
-            }, EldritchTier.Primary, "Practice · table · street", ImagineAssets.IconDuel(), 24, false, false);
+            }, EldritchTier.Primary, null, ImagineAssets.IconDuel(), 24, false, false);
             GoTheme.Place(ai.Rect, 0.04f, 0.70f, 0.96f, 0.94f);
             HardenLabel(ai.Title, 24, display: true);
             HardenLabel(ai.Blurb, 14, display: false);
@@ -637,7 +639,7 @@ namespace WRLDZ.UI
             {
                 ClosePopover();
                 OpenPlayerVsPlayer();
-            }, EldritchTier.Secondary, "Scan · shared arena", ImagineAssets.IconVsPvp(), 24, false, false);
+            }, EldritchTier.Secondary, null, ImagineAssets.IconVsPvp(), 24, false, false);
             GoTheme.Place(pvp.Rect, 0.04f, 0.42f, 0.96f, 0.66f);
             HardenLabel(pvp.Title, 24, display: true);
             HardenLabel(pvp.Blurb, 14, display: false);
@@ -647,7 +649,7 @@ namespace WRLDZ.UI
                 FreeUiKit.PlayConfirm();
                 ClosePopover();
                 ZoneModeSession.EnterFromHub(transform);
-            }, EldritchTier.Eldritch, "Your Duel Disk at your location", ImagineAssets.IconCompass(), 24, false, false);
+            }, EldritchTier.Eldritch, null, ImagineAssets.IconCompass(), 24, false, false);
             GoTheme.Place(zone.Rect, 0.04f, 0.14f, 0.96f, 0.38f);
             HardenLabel(zone.Title, 24, display: true);
             HardenLabel(zone.Blurb, 14, display: false);

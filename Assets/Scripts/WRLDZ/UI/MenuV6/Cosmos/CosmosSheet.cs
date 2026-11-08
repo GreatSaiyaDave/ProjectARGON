@@ -59,7 +59,7 @@ namespace WRLDZ.UI.MenuV6
         /// Built right above the slate plate, under the header and the body. Returns the window (null when it could not build:
         /// the plain glass slate stays).
         /// </summary>
-        public static RectTransform SlateSky(RectTransform root, Transform plate, float k, bool port, float inset)
+        public static RectTransform SlateSky(RectTransform root, Transform plate, float k, bool port, float inset, bool crest = true)
         {
             if (root == null) return null;
             var go = new GameObject("SlateSky", typeof(RectTransform), typeof(RectMask2D));
@@ -95,21 +95,23 @@ namespace WRLDZ.UI.MenuV6
                 return null;
             }
 
-            // the crest: the map's Millennium Eye button art, a medallion on the top rim (outside the window's clip)
-            var eye = WRLDZ.Presentation.ImagineAssets.IconMillenniumEyeMenu();
-            if (eye != null)
-            {
-                var c = new GameObject("EyeCrest", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-                c.transform.SetParent(root, false);
-                c.sprite = eye;
-                c.preserveAspect = true;
-                c.raycastTarget = false;
-                var cr = c.rectTransform;
-                cr.anchorMin = cr.anchorMax = new Vector2(.5f, 1f);
-                cr.pivot = new Vector2(.5f, .5f);
-                cr.sizeDelta = Vector2.one * (port ? 70f : 56f) * k;
-                cr.anchoredPosition = new Vector2(0f, 6f * k);
-            }
+            // The crest on the rim: the assembled puzzle. Edit mode keeps a quiet gold disc (no camera).
+            // The dock passes crest: false. Its own puzzle button is the crest, and a second one overlaps it.
+            if (!crest) return clip;
+            var cgo = new GameObject("EyeCrest", typeof(RectTransform), typeof(Image));
+            var c = cgo.GetComponent<Image>();
+            c.transform.SetParent(root, false);
+            c.sprite = SheetDraw.Disc();
+            c.preserveAspect = true;
+            c.raycastTarget = false;
+            c.color = new Color(0.83f, 0.68f, 0.34f, 0.92f);
+            var cr = c.rectTransform;
+            cr.anchorMin = cr.anchorMax = new Vector2(.5f, 1f);
+            cr.pivot = new Vector2(.5f, .5f);
+            cr.sizeDelta = Vector2.one * (port ? 70f : 56f) * k;
+            cr.anchoredPosition = new Vector2(0f, 6f * k);
+            if (AssembledPuzzle.Medallion(c.transform, "PuzzleMedallion", 0.08f) != null)
+                c.color = new Color(0.83f, 0.68f, 0.34f, 0.4f);
 
             return clip;
         }

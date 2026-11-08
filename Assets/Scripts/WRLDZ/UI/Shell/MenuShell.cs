@@ -557,7 +557,7 @@ namespace WRLDZ.UI.Shell
             MenuId.Inventory => "BAG",
             MenuId.Artifacts => "ARTIFACTS",
             MenuId.StorySeason => "STORY & SEASON",
-            MenuId.Bazaar => "BAZAAR",
+            MenuId.Bazaar => "PREMIUM STORE",
             MenuId.AvatarProfile => "AVATAR",
             MenuId.Settings => "SETTINGS",
             MenuId.TomeRaid => "TOME (RAID)",

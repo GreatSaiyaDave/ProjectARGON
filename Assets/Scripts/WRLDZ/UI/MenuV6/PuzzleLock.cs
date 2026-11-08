@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace WRLDZ.UI.MenuV6
 {
@@ -30,6 +31,10 @@ namespace WRLDZ.UI.MenuV6
         public double[] Noise;
 
         public bool Ok => _a != null && _pieces.Count == 8;
+
+        RawImage _model;
+        Rect _frame;
+        bool _modelPlaced;   // Q6a: this frame drew the whole lock (else the 3D puzzle is hidden: its pieces fly in 2D)
 
         /// <summary>Build into <paramref name="host"/> (a node covering the stage rect <paramref name="frame"/>). Null when the
         /// keystone or piece bakes are missing (the sheet then opens without its lock; never a throw).</summary>
@@ -144,6 +149,16 @@ namespace WRLDZ.UI.MenuV6
             L._flash = gfx.Shapes(host, "Lock_flash", frame);
             L._flash.Add = true;
             L._embers = LockFx.Embers(land, L._k1);
+            L._frame = frame;
+            var body = new Rect(L._origin.x, L._origin.y, L._wh.x, L._wh.y);
+            L._model = AssembledPuzzle.Place(host, "Lock_3d", body, frame);
+            if (L._model != null)
+            {
+                var c0 = L._model.color;
+                c0.a = 0f;   // Q6a: shown only on frames that draw the intact lock (PlaceModel)
+                L._model.color = c0;
+            }
+
             return L.Ok ? L : null;
         }
 
@@ -227,6 +242,7 @@ namespace WRLDZ.UI.MenuV6
             }
 
             DrawsKeystone = false;
+            _modelPlaced = false;
             foreach (var o in _ops)
             {
                 switch (o.Kind)
@@ -252,6 +268,13 @@ namespace WRLDZ.UI.MenuV6
                         LockFx.Burst(_glowFx, _embers, o.X, o.Y, o.K, _k1);
                         break;
                 }
+            }
+
+            if (_model != null && !_modelPlaced && _model.color.a != 0f)
+            {
+                var hide = _model.color;
+                hide.a = 0f;   // Q6a: no intact lock this frame (the pieces fly, the jewel bursts): no second puzzle
+                _model.color = hide;
             }
 
             _shadow?.Commit();
@@ -281,6 +304,20 @@ namespace WRLDZ.UI.MenuV6
             _ => MenuV6Glow.Kind.Gold
         };
 
+        /// <summary>The 3D puzzle in the clasp's place. False until its shader is ready, so the baked sprite holds the slot.</summary>
+        bool PlaceModel(double ax, double ay, double sc, double a)
+        {
+            if (_model == null || !AssembledPuzzle.Live) return false;
+            var body = At(new Rect(_origin.x, _origin.y, _wh.x, _wh.y), ax, ay, sc);
+            MenuV6Layout.Place(_model.rectTransform, body, _frame);   // Q6a: relative to the frame's origin
+            _modelPlaced = true;
+            var c = _model.color;
+            c.a = (float)MenuV6MathF.Clamp01(a);
+            _model.color = c;
+            if (!_model.enabled) _model.enabled = true;
+            return true;
+        }
+
         Rect At(Rect r, double ax, double ay, double sc) =>
             new((float)(ax + (r.x - _K.x) * sc), (float)(ay + (r.y - _K.y) * sc), (float)(r.width * sc), (float)(r.height * sc));
 
@@ -291,6 +328,7 @@ namespace WRLDZ.UI.MenuV6
         void Intact(double ax, double ay, double sc, double a, double eye, double t)
         {
             if (a <= .005) return;
+            if (PlaceModel(ax, ay, sc, a)) return;
             _shadow?.Rect(At(_shadowRect, ax, ay, sc), _uvS, new Color(1, 1, 1, MenuV6Linear.Shade(.5 * a)));
             var body = At(new Rect(_origin.x, _origin.y, _wh.x, _wh.y), ax, ay, sc);
             _a.Rect(body, _uvA, new Color(1, 1, 1, (float)MenuV6MathF.Clamp01(a)));

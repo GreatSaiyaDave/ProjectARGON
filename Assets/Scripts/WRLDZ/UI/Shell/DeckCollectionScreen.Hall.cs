@@ -1435,7 +1435,7 @@ namespace WRLDZ.UI.Shell
             var shell = mh != null ? mh.GetComponentInParent<MenuShell>() : null;
             if (shell == null)
             {
-                Status(st, id == MenuId.Bazaar ? "The Bazaar opens from the menu." : "Opens from the menu.", false);
+                Status(st, id == MenuId.Bazaar ? "The Premium Store opens from the menu." : "Opens from the menu.", false);
                 return;
             }
 
@@ -1576,7 +1576,7 @@ namespace WRLDZ.UI.Shell
                 var ir = lines != null && lines.Count > 0 ? DeckHallSpec.RectOf(lines[0]) : new Rect(obr.x + 14, obr.y + 11, 15, 24);
                 if (tabSp != null) SheetDraw.Img(h.InspObtain.transform, "Tablet", tabSp, ir, obr);
                 hall.DeckLabel(h.InspObtain.transform, "Label", DeckHallSpec.At(DeckHallSpec.Slot(obSpec),
-                    new Rect(ir.xMax + 8, obr.y, obr.xMax - ir.xMax - 12, obr.height)), "OBTAIN · BAZAAR", obr);
+                    new Rect(ir.xMax + 8, obr.y, obr.xMax - ir.xMax - 12, obr.height)), "OBTAIN · PREMIUM STORE", obr);
             }
 
             var inr = RJ.R(inSpec, "rect");

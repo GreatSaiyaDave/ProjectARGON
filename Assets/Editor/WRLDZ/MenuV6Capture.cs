@@ -58,8 +58,8 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
-            phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
+            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
+            phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") || phase.StartsWith("q6") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
         static MenuV6Capture()
@@ -494,15 +494,16 @@ namespace WRLDZ.EditorTools
             // assemble-and-flash frame-stepped out and back (q1_trans_land/*.jpg, 30 fps), the DUEL choice opened through the
             // puzzle and the way back, both plans
             if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2") || _phase.StartsWith("q3") ||
-                                                  _phase.StartsWith("q4") || _phase.StartsWith("q5")))
+                                                  _phase.StartsWith("q4") || _phase.StartsWith("q5") || _phase.StartsWith("q6")))
                 yield return Q1Shots();
             // Q3 (2026-11-01, the Tesla cracks, the constellation lanes, the staggered turning pieces with floating titles, the
             // aura, the bag's fade, the eye flash): stills, a 14 s idle sequence (q3_idle_land/*.jpg, 15 fps), every piece lit,
             // the transition out and back (q3_trans_land/*.jpg, 30 fps) with the flash's centre and the bag / label alphas
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q3") || _phase.StartsWith("q4") || _phase.StartsWith("q5")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q3") || _phase.StartsWith("q4") || _phase.StartsWith("q5") ||
+                                                  _phase.StartsWith("q6")))
                 yield return Q3Shots();
             // Q4a: each piece opens its screen in one tap (a still 2.2 s after the tap: past the flash)
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q4") || _phase.StartsWith("q5")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q4") || _phase.StartsWith("q5") || _phase.StartsWith("q6")))
                 yield return Q4Shots();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
@@ -513,7 +514,8 @@ namespace WRLDZ.EditorTools
             yield return SetSize(1920, 1080);
             menu = Rebuild();
             yield return Wait(1.0f);
-            var map = Find(menu.MenuCanvas, "MapBack");
+            var map = Find(menu.MenuCanvas, "Hero");   // Q6a: the centre door is WORLD MAP (owner, via Grok 2026-11-04)
+            if (map == null) map = Find(menu.MenuCanvas, "MapBack");
             var mapRoute = "missing";
             if (map != null)
             {
@@ -772,13 +774,11 @@ namespace WRLDZ.EditorTools
                 // RingSheet.GoAt, where the seek holds and leaves the scene: shot a hair before it, the same held frame)
                 var plan = new (string control, string id, double[] us)[]
                 {
-                    ("Hero", "duel", new[] { .35, .8, 1.3, 1.9, 2.6, 3.4, 4.0 }),
+                    ("Dest_STORY", "duel", new[] { .35, .8, 1.3, 1.9, 2.6, 3.4, 4.0 }),
                     ("Dest_DECK", "deck", new[] { 1.2, 3.0 }),
                     ("Dest_BAG", "bag", new[] { 3.0 }),
-                    ("Dest_STORY", "story", new[] { .5, 1.0, 1.2, 1.6, 3.0 }),
                     ("Dest_BAZAAR", "bazaar", new[] { 3.0 }),
                     ("Tert_VIEW", "view", new[] { 3.0 }),
-                    ("MapBack", "ring", new[] { .4, .9, 1.5, 1.9, 2.0, 2.2, 2.35, RingSheet.GoAt - .001 }),
                     ("Quit", "quit", new[] { .6, 3.0 })
                 };
                 foreach (var (control, id, us) in plan)
@@ -1212,7 +1212,8 @@ namespace WRLDZ.EditorTools
             }
 
             MenuV6Clock.Unfreeze();
-            foreach (var (control, id, open, after) in new[] { ("Hero", "duel", 4.5f, 2.2f), ("Tert_SET", "settings", 2.6f, 2.6f) })
+            // Q6a: DUEL sits on the story recess
+            foreach (var (control, id, open, after) in new[] { ("Dest_STORY", "duel", 4.5f, 2.2f), ("Tert_SET", "settings", 2.6f, 2.6f) })
             {
                 var c = Find(menu.MenuCanvas, control);
                 if (c == null)
@@ -1662,13 +1663,14 @@ namespace WRLDZ.EditorTools
                         yield return Wait(.3f);
                     }
 
-                    if (Tap(Find(glass, "Nav_Story")))
+                    if (Tap(Find(glass, "Nav_Compass")))
                     {
                         yield return Wait(1.6f);
-                        yield return ShotEof("q5d_" + lay + "_story");
-                        var shell = OverlayShell();
-                        _notes.Add("q5d " + lay + " dock STORY: " + (shell != null ? "overlay up" : "no overlay"));
-                        if (shell != null) shell.ClearOverlays();
+                        yield return ShotEof("q5d_" + lay + "_compass");
+                        var near = GameObject.Find("CompassNearby");
+                        _notes.Add("q5d " + lay + " dock COMPASS: " +
+                                   (near != null && near.activeInHierarchy ? "nearby up" : "nearby closed"));
+                        Tap(Find(glass, "Nav_Compass"));
                         yield return Wait(.4f);
                     }
                 }
@@ -1681,9 +1683,14 @@ namespace WRLDZ.EditorTools
                     yield break;
                 }
 
+                var tf = Time.realtimeSinceStartup;   // Q6a: the flash follows the puzzle's 0.55 s zoom
+                GameObject flash = null;
+                while ((flash = GameObject.Find("EyeOpenFlash")) == null && Time.realtimeSinceStartup - tf < 2f) yield return null;
                 yield return null;
                 yield return new WaitForEndOfFrame();
                 Shot("q5d_port_eye_flash", 1);
+                _notes.Add("q5d eye flash " + (flash != null ? "seen" : "not seen") + " after " +
+                           (Time.realtimeSinceStartup - tf).ToString("0.00", CultureInfo.InvariantCulture) + " s");
                 var tm = Time.realtimeSinceStartup;
                 while (SceneManager.GetActiveScene().name != WRLDZ.Core.AppSession.SceneMainMenu && Time.realtimeSinceStartup - tm < 15f)
                     yield return null;
@@ -1721,7 +1728,7 @@ namespace WRLDZ.EditorTools
             var glass = GameObject.Find("MenuGlass");
             var eye = GameObject.Find("MainMenuEye");
             if (glass == null || eye == null) return false;
-            foreach (var n in new[] { "Nav_MainDeck", "Nav_Bag", "Nav_Story" })
+            foreach (var n in new[] { "Nav_MainDeck", "Nav_Bag", "Nav_Compass", "Nav_Settings" })
                 if (Find(glass.transform, n) == null) return false;
             return ((RectTransform)eye.transform).anchoredPosition.x > 32f;   // RelayoutDeckChipAndEyeNextFrame has placed it
         }
@@ -1779,13 +1786,14 @@ namespace WRLDZ.EditorTools
             var gi = glass != null ? glass.GetComponent<Image>() : null;
             return "glass " + (gi != null && gi.sprite != null ? gi.sprite.name : "none") +
                    " · deck " + Of(Find(glass, "Nav_MainDeck")) + " · bag " + Of(Find(glass, "Nav_Bag")) +
-                   " · story " + Of(Find(glass, "Nav_Story")) + " · eye " + Of(eye);
+                   " · compass " + Of(Find(glass, "Nav_Compass")) + " · settings " + Of(Find(glass, "Nav_Settings")) +
+                   " · eye " + Of(eye);
         }
 
         static string DockLabels(Transform glass)
         {
             var sb = new StringBuilder();
-            foreach (var n in new[] { "Nav_MainDeck", "Nav_Bag", "Nav_Story" })
+            foreach (var n in new[] { "Nav_MainDeck", "Nav_Bag", "Nav_Compass", "Nav_Settings" })
             {
                 var nav = Find(glass, n);
                 var l = nav != null ? nav.Find("Label") : null;
@@ -1804,7 +1812,7 @@ namespace WRLDZ.EditorTools
                 foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
                 {
                     yield return SetSize(w, h);
-                    foreach (var (ctl, rid) in new[] { ("Dest_DECK", "deck"), ("Dest_STORY", "story"), ("Dest_BAZAAR", "bazaar"), ("Tert_VIEW", "view"),
+                    foreach (var (ctl, rid) in new[] { ("Dest_DECK", "deck"), ("Dest_BAZAAR", "bazaar"), ("Tert_VIEW", "view"),
                                  ("Tert_SET", "set") })
                     {
                         var menu = Rebuild();
@@ -2392,7 +2400,7 @@ namespace WRLDZ.EditorTools
 
                 // DUEL through the puzzle: the choice opens at the flash; STAY closes it and the pieces come back
                 MenuV6Clock.Unfreeze();
-                var hero = Find(menu.MenuCanvas, "Hero");
+                var hero = Find(menu.MenuCanvas, "Dest_STORY");   // Q6a: DUEL (the centre door is WORLD MAP)
                 if (hero != null)
                 {
                     Click(hero.gameObject);
@@ -3100,8 +3108,8 @@ namespace WRLDZ.EditorTools
         {
             foreach (var name in new[]
                      {
-                         "Hero", "Dest_DECK", "Dest_BAG", "Dest_STORY", "Dest_BAZAAR", "Tert_VIEW", "Tert_SET", "Quit",
-                         "DeckPlaque", "FaceHost"
+                         "Dest_DECK", "Dest_BAG", "Dest_STORY", "Dest_BAZAAR", "Tert_VIEW", "Tert_SET", "Quit",
+                         "DeckPlaque", "FaceHost"   // Q6a: no "Hero": the centre door is WORLD MAP (step 4)
                      })
             {
                 var t = Find(menu.MenuCanvas, name);

@@ -39,21 +39,21 @@ namespace WRLDZ.UI.MenuV6
             public Action OpenChallenges;
         }
 
-        // The six recesses: layout id, the old hub's control name, the label and sub-line (the approved copy,
-        // stone.js RECESS / menu.js rl labels). The Ring echo (id "ring") is dead: not a control (D12).
-        static readonly (string id, string unity, string label, string sub, EldritchTier tier)[] RecessTable =
+        // The six recesses: layout id, control name, CSS slot key (layout text lookup), visible label.
+        // No sub-line. The story recess is the world map. The Ring echo (id "ring") is dead: not a control (D12).
+        static readonly (string id, string unity, string slot, string label, EldritchTier tier)[] RecessTable =
         {
-            ("deck", "Dest_DECK", "DECK", "play deck box", EldritchTier.Secondary),
-            ("bag", "Dest_BAG", "BAG", "backpack", EldritchTier.Secondary),
-            ("story", "Dest_STORY", "STORY", "Season 1", EldritchTier.Secondary),
-            ("bazaar", "Dest_BAZAAR", "BAZAAR", "tablet packs", EldritchTier.Secondary),
-            ("view", "Tert_VIEW", "VIEW", "Zone Mode", EldritchTier.Tertiary),
-            ("set", "Tert_SET", "SETTINGS", "options", EldritchTier.Tertiary),
+            ("deck", "Dest_DECK", "DECK", "DECK BUILDER", EldritchTier.Secondary),
+            ("bag", "Dest_BAG", "BAG", "BAG", EldritchTier.Secondary),
+            ("story", "Dest_STORY", "STORY", "DUEL", EldritchTier.Secondary),
+            ("bazaar", "Dest_BAZAAR", "BAZAAR", "PREMIUM STORE", EldritchTier.Secondary),
+            ("view", "Tert_VIEW", "VIEW", "VIEW", EldritchTier.Tertiary),
+            ("set", "Tert_SET", "SETTINGS", "SETTINGS", EldritchTier.Tertiary),
         };
 
         // The page's slates (layout_land.json stage.panels): what is left of x 960 belongs to the DUELIST slate.
-        static readonly Rect SlateLRect = new(100f, 214f, 426f, 752f);
-        static readonly Rect SlateRRect = new(1394f, 214f, 426f, 752f);
+        internal static readonly Rect SlateLRect = new(100f, 214f, 426f, 752f);
+        internal static readonly Rect SlateRRect = new(1394f, 214f, 426f, 752f);
 
         // Placed from the approved still (stage px): the avatar disc inside ava_ring (its opaque inner disc, measured
         // from the sprite), the soul gem on the ring (D15), the status line. Portrait derives them from its own ring.
@@ -714,26 +714,26 @@ namespace WRLDZ.UI.MenuV6
         {
             var c = new Controls();
 
-            // DUEL: the door (the old Hero) → OpenDuelChoice
+            // WORLD MAP: the door in the center → GoOverworld. DUEL sits on the story recess.
             c.HeroRect = Layout.HasDoor ? Layout.DoorButton : new Rect(820f, 416f, 280f, 280f);
-            c.Hero = Control(Tiles, "Hero", "DUEL", _h.OpenDuelChoice, EldritchTier.Primary, null, c.HeroRect, round: true);
+            c.Hero = Control(Tiles, "Hero", "WORLD MAP", _h.GoOverworld, EldritchTier.Primary, null, c.HeroRect, round: true);
 
             foreach (var r in RecessTable)
             {
                 var rec = Layout.RecessById(r.id);
                 var rect = rec != null && rec.HasButton ? rec.ButtonRect : Rect.zero;
-                var btn = Control(Tiles, r.unity, r.label, HandlerFor(r.id), r.tier, r.sub, rect, round: true);
+                var btn = Control(Tiles, r.unity, r.label, HandlerFor(r.id), r.tier, null, rect, round: true);
                 c.Recess[r.id] = (btn, rect, rec);
             }
 
             // WORLD MAP: the niche (the old MapBack) → GoOverworld
             c.MapRect = Layout.HasNiche ? Layout.NicheMap : new Rect(122f, 703f, 382f, 154f);
             c.MapBack = Control(Tiles, "MapBack", "WORLD MAP", _h.GoOverworld, EldritchTier.Primary,
-                "Battle City · night", c.MapRect, round: false);
+                null, c.MapRect, round: false);
 
-            // QUIT → OpenQuitConfirm (sub-line per D14; the portrait plate has no sub-line)
+            // QUIT → OpenQuitConfirm (label only)
             c.QuitRect = Layout.HasQuit ? Layout.Quit : new Rect(1416f, 757.5f, 250f, 64f);
-            c.Quit = Control(Tiles, "Quit", "QUIT", _h.OpenQuitConfirm, EldritchTier.Danger, Land ? "fold the disk" : null,
+            c.Quit = Control(Tiles, "Quit", "QUIT", _h.OpenQuitConfirm, EldritchTier.Danger, null,
                 c.QuitRect, round: false);
 
             // the Spirit Dueler plaque in the Puzzle's box → the DECK screen (D16: an existing route)
@@ -765,7 +765,7 @@ namespace WRLDZ.UI.MenuV6
         {
             "deck" => _h.OpenDeckHub,
             "bag" => _h.ShowInventory,
-            "story" => _h.OpenStory,
+            "story" => _h.OpenDuelChoice,
             "bazaar" => _h.OpenBazaar,
             "view" => _h.OpenFreeView,
             "set" => _h.OpenSettings,
@@ -1250,14 +1250,14 @@ namespace WRLDZ.UI.MenuV6
                     sub + d.StagesCleared + " / " + d.StagesTotal);
             }
 
-            MapTexts(c, "s > div.s", "Battle City · night near");
+            MapTexts(c);
             PlaqueTexts(c, "k > div.k", "THE BOX’S HIEROGLYPHS · SUGOROKU’S READING", BoxReadingLand);
 
             // NEWS: Tears from the pin count; the Bazaar's tablet packs (SystemsSheets rows)
             T(slateR, R, "NewsCap", "cap > div.cap", "News", "News");
             T(slateR, R, "News1", "t > div.t", "A Tear stirs over", "Tears open in Battle City");
             T(slateR, R, "News1Sub", "s > div.s", "3 spirits · 1 boss · 0.4 mi ·", d.TearPins + " on the map");
-            T(slateR, R, "News2", "t > div.t", "Tablet packs at the Bazaar", "Tablet packs at the Bazaar");
+            T(slateR, R, "News2", "t > div.t", "Tablet packs at the Bazaar", "Tablet packs at the Premium Store");
             T(slateR, R, "News2Sub", "s > div.s", "LOB · MRD · SRL · 1,000 SE of a set · one 10-card pack", d.BazaarLine);
 
             // THE PHARAOH'S VOICE: the one sourced line (Blueprint l.29; menu.js:61), broken where the page breaks it
@@ -1273,36 +1273,20 @@ namespace WRLDZ.UI.MenuV6
                 T(slateR, R, "EventSub", "s > div.s", "Level 20+ · starchips · Referobot referees", d.QuestReward);
             }
 
-            // QUIT: the label stays; its sub-line is "fold the disk" (D14)
             if (c.Quit != null)
-            {
                 ApplyTo(c.Quit.Title, c.QuitRect, "t > div.t", "QUIT", "QUIT");
-                ApplyTo(c.Quit.Blurb, c.QuitRect, "s > div.s", "close the game", "fold the disk");
-            }
 
             // the avatar in the gold ring: the live portrait, the old tap, the shared LiftPlate, the soul gem
             Avatar(slateL, L, AvatarDiscLand, SoulGemLand);
         }
 
-        /// <summary>WORLD MAP niche: name, place, the real Tear pin count (the Millennium site and locators have no source).</summary>
-        void MapTexts(Controls c, string placeSel, string placeKey)
+        /// <summary>WORLD MAP niche: the name only. Tear count stays on the news line.</summary>
+        void MapTexts(Controls c)
         {
             var map = c.MapBack;
             if (map == null) return;
             ApplyTo(map.Title, c.MapRect, "t > div.t", "WORLD MAP", "WORLD MAP");
-            var blurb = map.Blurb;
-            var s = Layout.Text(placeSel, placeKey);
-            if (blurb == null || s == null) return;
-            TextFx.Apply(blurb, s, "Battle City · night");
-            var line1 = s.Rect;
-            line1.height = s.LineHeight > 0f ? s.LineHeight : line1.height * 0.5f;
-            MenuV6Layout.Place(blurb.rectTransform, line1, c.MapRect);
-            blurb.alignment = TextAnchor.MiddleLeft;
-            var line2 = line1;
-            line2.y += line1.height;
-            Run(map.transform, c.MapRect, "Tears", line2,
-                ("s > b", "3 Tears", Data.TearPins + " Tears", 0f),
-                (placeSel, placeKey, "near", 5f));
+            if (map.Blurb != null) map.Blurb.gameObject.SetActive(false);
         }
 
         /// <summary>The Spirit Dueler plaque: deck name, main count / 40, the format's LP; on hover Sugoroku's reading
@@ -1625,7 +1609,7 @@ namespace WRLDZ.UI.MenuV6
             }
 
             VoiceLine(chrome, S);
-            MapTexts(c, "s > div.s", "Battle City · night near");
+            MapTexts(c);
             PlaqueTexts(c, "k > div.k", "SUGOROKU’S READING", "SUGOROKU’S READING");
 
             // NEWS: one band — the Tear pin count (the mockup's Domino Park line is a sample, §7)
@@ -1678,14 +1662,20 @@ namespace WRLDZ.UI.MenuV6
 
         void BuildControlTexts(Controls c)
         {
-            // the door: DUEL in three hard gold bands with the hard drop; the bezel's DECK n / LP readouts
+            // the door: WORLD MAP in the DUEL bands. The slot was cut for four letters, so the word uses the door's width.
             if (c.Hero != null)
             {
                 var slot = Layout.Text("t > div.t", "DUEL");
                 if (c.Hero.Title != null && slot != null)
                 {
-                    TextFx.Apply(c.Hero.Title, slot, "DUEL");
-                    MenuV6Layout.Place(c.Hero.Title.rectTransform, slot.Rect, c.HeroRect);
+                    TextFx.Apply(c.Hero.Title, slot, "WORLD MAP");
+                    var fit = slot.Rect;
+                    var doorW = Mathf.Max(fit.width, c.HeroRect.width - 28f);
+                    fit.x -= (doorW - fit.width) * 0.5f;
+                    fit.width = doorW;
+                    c.Hero.Title.fontSize = Mathf.Min(c.Hero.Title.fontSize, 36);
+                    TextFx.Spacing(c.Hero.Title, 1.6f);
+                    MenuV6Layout.Place(c.Hero.Title.rectTransform, fit, c.HeroRect);
                     var bands = MenuV6Layout.Css.Bands(slot.BgImage);
                     if (bands.Count == 0)
                         bands = new List<(Color, float, float)>
@@ -1697,19 +1687,34 @@ namespace WRLDZ.UI.MenuV6
                     TextFx.Bands(c.Hero.Title, bands);
                 }
 
-                var hero = c.Hero.transform;
-                T(hero, c.HeroRect, "DeckCap", "bez dk > i", "DECK", "DECK");
-                if (Data.DeckMain >= 0) T(hero, c.HeroRect, "DeckCount", "bez dk > b", "40", Data.DeckMain.ToString());
-                if (Data.StartingLp > 0) T(hero, c.HeroRect, "Lp", "bez lp > b", "8000", Data.StartingLp.ToString());
-                T(hero, c.HeroRect, "LpCap", "bez lp > i", "LP", "LP");
+                // Q6a: no DECK / LP bezel readouts on the door: it is WORLD MAP now (DUEL moved to the story recess, and the
+                // deck plaque already carries the deck count and the LP)
             }
 
             foreach (var r in RecessTable)
             {
                 if (!c.Recess.TryGetValue(r.id, out var e) || e.btn == null) continue;
-                ApplyTo(e.btn.Title, e.rect, "t > div.t", r.label, r.label);
-                ApplyTo(e.btn.Blurb, e.rect, "s > div.s", r.sub, r.sub);
+                ApplyTo(e.btn.Title, e.rect, "t > div.t", r.slot, r.label);
+                if (e.btn.Blurb != null) e.btn.Blurb.gameObject.SetActive(false);
+                if (r.label == r.slot) continue;
+                FitLabel(e.btn.Title, "t > div.t", r.slot);
+                if (r.id == "story")
+                {
+                    // Q6a: DUEL sits in the story recess now: the story pictogram does not belong under it
+                    var pic = StaticOf("recess_story_picto");
+                    if (pic != null) pic.gameObject.SetActive(false);
+                }
             }
+        }
+
+        /// <summary>Q6a: a label longer than its slot's own word (PREMIUM STORE in BAZAAR's place, DECK BUILDER in DECK's)
+        /// shrinks to the slot's width instead of running past its recess.</summary>
+        void FitLabel(Text t, string sel, string key)
+        {
+            if (t == null) return;
+            var slot = Layout.Text(sel, key);
+            if (slot == null || slot.Rect.width <= 1f) return;
+            TextFx.FitWidth(t, slot.Rect.width, 8);   // with the slot's tracking (LetterSpacingEffect), scaled with the font
         }
 
         void BuildPlaceholder(RectTransform ph5)
@@ -1809,6 +1814,9 @@ namespace WRLDZ.UI.MenuV6
             foreach (var kv in c.Recess)
                 if (kv.Value.btn != null)
                     ctx.RecessLabels[kv.Key] = (kv.Value.btn.Title, kv.Value.btn.Blurb);
+            foreach (var r in RecessTable)
+                if (r.id == "story" && r.label != r.slot)
+                    ctx.RecessBare.Add(r.id);   // Q6a: its pictogram is hidden (BuildControlTexts); so are its lit parts
             Life = gameObject.AddComponent<MenuV6Life>();
 
             // the room at rest: the emissive breath and the vignette (their Linear gains included)

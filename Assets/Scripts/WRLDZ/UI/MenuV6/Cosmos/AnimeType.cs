@@ -26,6 +26,8 @@ namespace WRLDZ.UI.MenuV6
 
         /// <summary>Piece titles / sub-lines / DUEL, landscape and portrait (stage px).</summary>
         public const int TitleLand = 42, TitlePort = 54, SubLand = 22, SubPort = 30, DuelLand = 88, DuelPort = 116;
+        /// <summary>The center door when it reads WORLD MAP: still the hero, small enough to stay on the piece.</summary>
+        public const int MapLand = 52, MapPort = 64;
 
         /// <summary>The ink keyline (stage px) of a title, of DUEL, of a sub-line.</summary>
         public const float KeyTitle = 2.6f, KeyDuel = 3f, KeySub = 1.6f;

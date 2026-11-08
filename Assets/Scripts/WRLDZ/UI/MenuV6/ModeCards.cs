@@ -106,6 +106,10 @@ namespace WRLDZ.UI.MenuV6
         Rect _crestRect;
         Vector2 _crestPivot;
         Image _crestImg, _doorLight;
+        RawImage _crestPuzzle;
+
+        /// <summary>Q6a: the crest is the 3D puzzle already (BuildContract runs before BuildLock).</summary>
+        protected override bool ClaspPuzzleDrawn => _crestPuzzle != null;
         Text _title, _sub, _begins;
         Rect _titleBox;
         float _titleSize = 46f;
@@ -372,16 +376,17 @@ namespace WRLDZ.UI.MenuV6
             _crestPivot = new Vector2(_F.center.x, _F.y + 8);
             _crest = SheetDraw.Node(c, "Crest", new Rect(_crestPivot.x - 1, _crestPivot.y - 1, 2, 2), StageRect);
             _crestImg = SheetDraw.Img(_crest, "Wings", SheetData.Sprite(cp), _crestRect, new Rect(_crestPivot.x - 1, _crestPivot.y - 1, 2, 2));
-            // Q5 (owner 2026-11-02: "Millennium items, stars, constellations, cracked portals"): over the universe the crest is
-            // the Millennium Eye (the map's own Eye button art), not the Stone's winged sun; it keeps the crest's place and pop
+            // Over the universe the crest is the assembled puzzle, in the winged sun's place and pop.
+            // Edit mode keeps the sun: the puzzle view does not spawn a camera there.
             if (_crestImg != null && Universe())
             {
-                var eye = WRLDZ.Presentation.ImagineAssets.IconMillenniumEyeMenu();
-                if (eye != null)
+                _crestPuzzle = AssembledPuzzle.Medallion(_crestImg.transform, "PuzzleMedallion", 0.02f);
+                if (_crestPuzzle != null)
                 {
-                    _crestImg.sprite = eye;
-                    _crestImg.type = Image.Type.Simple;
-                    _crestImg.preserveAspect = true;
+                    _crestImg.enabled = false;
+                    var fit = _crestPuzzle.gameObject.AddComponent<AspectRatioFitter>();
+                    fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+                    fit.aspectRatio = 1f;
                 }
             }
             var tspec = SheetData.Spec(texts, "ph");
@@ -776,7 +781,15 @@ namespace WRLDZ.UI.MenuV6
             if (_crest != null)
             {
                 _crest.localScale = new Vector3((float)Math.Max(0, crest), (float)Math.Max(0, Math.Min(1, crest * 1.2)), 1f);
-                SheetDraw.SetA(_crestImg, MenuV6Math.Clamp(crest * 4, 0, 1));
+                var crestA = MenuV6Math.Clamp(crest * 4, 0, 1);
+                SheetDraw.SetA(_crestImg, crestA);
+                if (_crestPuzzle != null)
+                {
+                    var ca = (float)crestA;
+                    var col = _crestPuzzle.color;
+                    if (Mathf.Abs(col.a - ca) > 0.001f)
+                        _crestPuzzle.color = new Color(col.r, col.g, col.b, ca);
+                }
             }
 
             // the title tracks in (.36 em land / .32 port → .22 em) and fades out on the close

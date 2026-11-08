@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using WRLDZ.Core;
 using WRLDZ.Data;
 using WRLDZ.Presentation;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.UI
@@ -14,6 +15,8 @@ namespace WRLDZ.UI
     public class OverworldUI : MonoBehaviour
     {
         RectTransform _mapContent, _mapRoot, _avatar, _weatherFxRoot;
+        Image _mapRootImg;
+        Color _mapNight;
         Text _status, _rankLabel, _xpLabel, _envLabel, _currencyLine, _curDigi, _curCoins, _curEnergy;
         // GDD 7.2 top band wallet (Digizeni · Duel-Coin · Set Energy), mirrors the Eye-sheet strip
         Text _topDigi, _topCoins, _topEnergy;
@@ -46,9 +49,8 @@ namespace WRLDZ.UI
         readonly List<NearbySlot> _nearbySlots = new();
         readonly List<MapPin> _nearbySort = new(16);
         GameObject _statusToast, _menuExpand, _compassPop, _deckSwitchPop, _deckSwitchCatch;
-        RectTransform _deckSwitchRt, _bagRt, _storyRt, _eyeRt, _menuBoard, _profileRt, _eyeBurstRt, _eyeFlashRt;
+        RectTransform _deckSwitchRt, _bagRt, _compassRt, _settingsRt, _eyeRt, _menuBoard, _profileRt, _eyeBurstRt, _eyeFlashRt;
         Image _mainMenuImg, _eyeWhiteGlow, _eyeBurst, _eyeFlash, _menuGlass;
-        Sprite _eyeIdleSpr;
         Material _eyeLightMat;
         MenuShell _menuShell;
         SetEnergyField _seField;
@@ -56,7 +58,7 @@ namespace WRLDZ.UI
         bool _menuOpen;
 
         // Q5d: the map's HUD in the universe style (read once at build: the Stone kill switches keep today's chrome)
-        bool _dockCosmos, _eyeLeaving;
+        bool _dockCosmos, _eyeLeaving, _puzzleOnButton;
         RectTransform _dockSky;
         Color _eyeGlowTint = Color.white;
         bool _compassOpen;
@@ -69,6 +71,8 @@ namespace WRLDZ.UI
         const float MenuGlassY0 = 0.014f;
         const float MenuGlassClosedY1 = 0.118f;
         const float MenuGlassOpenY1 = 0.78f;
+        /// <summary>The assembled puzzle on the dock. Half again the old 154 px eye.</summary>
+        const float PuzzleButtonPx = 154f * 1.5f;
         float _menuGlassClosedY1 = MenuGlassClosedY1;
 
         struct MapPin
@@ -102,14 +106,14 @@ namespace WRLDZ.UI
         static readonly MapPin[] Pins =
         {
             new() { id = "tear_a", title = "TEAR ZONE", kind = "tear", x = 0.50f, y = 0.56f },
-            new() { id = "bazaar_1", title = "BAZAAR ZONE", kind = "bazaar", x = 0.42f, y = 0.48f },
+            new() { id = "bazaar_1", title = "PREMIUM STORE", kind = "bazaar", x = 0.42f, y = 0.48f },
             new() { id = "train_1", title = "TRAINING ZONE", kind = "training", x = 0.60f, y = 0.48f },
             new() { id = "raid_1", title = "RAID ZONE", kind = "raid", x = 0.50f, y = 0.66f },
             new() { id = "pvp_1", title = "PvP ZONE", kind = "pvp", x = 0.38f, y = 0.58f },
             new() { id = "story_1", title = "STORY ZONE", kind = "story", x = 0.34f, y = 0.44f },
             new() { id = "tear_b", title = "TEAR ZONE", kind = "tear", x = 0.62f, y = 0.32f },
             new() { id = "tear_c", title = "TEAR ZONE", kind = "tear", x = 0.72f, y = 0.36f },
-            new() { id = "bazaar_2", title = "BAZAAR ZONE", kind = "bazaar", x = 0.30f, y = 0.60f },
+            new() { id = "bazaar_2", title = "PREMIUM STORE", kind = "bazaar", x = 0.30f, y = 0.60f },
         };
 
         /// <summary>How many Tear pins the map carries (read-only; the main menu's NEWS and WORLD MAP lines).</summary>
@@ -188,6 +192,8 @@ namespace WRLDZ.UI
             var mapRootImg = mapRoot.GetComponent<Image>();
             mapRootImg.raycastTarget = true;
             mapRootImg.color = night;
+            _mapRootImg = mapRootImg;
+            _mapNight = night;
 
             // Soft sky/fog wash over night city
             _atmos = BuildGoStyleAtmosphere(mapRoot,
@@ -294,8 +300,66 @@ namespace WRLDZ.UI
             // Quiet boot — bottom badge already shows level / XP
             SetStatus("");
             RefreshXpBar(account);
+            // Entry motion: zoom down from the sky into the map. Night underlay stays visible
+            // the whole time so the screen is never blank.
+            if (Application.isPlaying)
+                StartCoroutine(MapEnterCo());
             Debug.Log("[WRLDZ] Overworld ready · " + account.displayName + " · " + WrldzBuild.Stamp);
             WrldzBuild.Log();
+        }
+
+        /// <summary>Entry motion after the puzzle flash: the map starts small and centred (the world
+        /// viewed from the sky) and zooms down to full size. The night underlay stays opaque the
+        /// whole time so the screen is never blank.</summary>
+        IEnumerator MapEnterCo()
+        {
+            const float dur = 0.9f;
+            const float fromScale = 0.22f;
+            var t = 0f;
+            if (_mapContent == null) yield break;
+            _mapContent.localScale = new Vector3(fromScale, fromScale, 1f);
+            while (t < dur)
+            {
+                if (_mapContent == null) yield break;
+                t += Time.unscaledDeltaTime;
+                var s = Mathf.Lerp(fromScale, 1f, MenuMotion.OutCubic(t / dur));
+                _mapContent.localScale = new Vector3(s, s, 1f);
+                StreetBodiesAlpha(0f);
+                yield return null;
+            }
+            _mapContent.localScale = Vector3.one;
+
+            // Q6a: the street duelists' 3D bodies draw at full size whatever the map's scale, so they wait for the zoom
+            // to land and then fade in
+            t = 0f;
+            while (t < .25f)
+            {
+                t += Time.unscaledDeltaTime;
+                StreetBodiesAlpha(Mathf.Clamp01(t / .25f));
+                yield return null;
+            }
+
+            StreetBodiesAlpha(1f);
+        }
+
+        void StreetBodiesAlpha(float a) => StreetBodies.Alpha(_mapContent, a);
+
+        /// <summary>Q6a: the street duelists' one 3D render (the NPC field's NpcFigures image under the map content).</summary>
+        static class StreetBodies
+        {
+            public const string Path = "TearStreetNpcs/NpcFigures";
+
+            /// <summary>Its alpha through a CanvasGroup: the figures switch their image on and off themselves. No-op
+            /// before the field has built it.</summary>
+            public static void Alpha(RectTransform mapContent, float a)
+            {
+                var figs = mapContent != null ? mapContent.Find(Path) : null;
+                if (figs == null) return;
+                if (!figs.TryGetComponent(out CanvasGroup g)) g = figs.gameObject.AddComponent<CanvasGroup>();
+                g.alpha = a;
+                g.blocksRaycasts = false;
+                g.interactable = false;
+            }
         }
 
         /// <summary>Thin XP track. Compact = fill only (level lives on the badge pip).</summary>
@@ -831,39 +895,22 @@ namespace WRLDZ.UI
             if (img != null) img.color = baseC;
         }
 
-        /// <summary>Top chrome: trainer lives bottom-left of this band via the profile orb. Gear + compass sit up here, the way the map keeps settings off the walking bar.</summary>
+        /// <summary>Top chrome: trainer ring, wallet, GPS. Compass and settings live on the bottom bar.</summary>
         void BuildGoTopHud(Transform root, LocalAccountStore.Account account)
         {
-            var setBtn = GoTheme.CircleButton(root, "Settings",
-                ImagineAssets.IconSettings() ?? DuelystUi.IconSettings() ?? UiFoundation.WhiteSprite(),
-                Color.white,
-                0.74f, 0.90f, 0.84f, 0.98f, () =>
-                {
-                    SetMenuOpen(false);
-                    OpenSettingsOverlay();
-                });
-            var compassBtn = GoTheme.CircleButton(root, "Compass",
-                ImagineAssets.IconCompass() ?? GoTheme.Compass() ?? UiFoundation.WhiteSprite(), Color.white,
-                0.88f, 0.90f, 0.98f, 0.98f, ToggleCompassNearby);
-            if (_dockCosmos)
-            {
-                CosmosHudOrb(setBtn, null);   // the gear stays: the universe's SET piece alone does not read as settings
-                CosmosHudOrb(compassBtn, WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.MenuV6Art.Root + "Sheets/Port/ring/ring_ring"));
-            }
             BuildTopWallet(root, account);
             BuildGpsChip(root);
             BuildCompassNearby(root);
         }
 
         /// <summary>
-        /// GDD 7.2 overmap top: Digizeni · Duel-Coin · Set Energy, always visible between the
-        /// trainer ring and the Settings orb (the Eye sheet keeps its larger strip).
+        /// GDD 7.2 overmap top: Digizeni · Duel-Coin · Set Energy, across the top band.
         /// </summary>
         void BuildTopWallet(Transform root, LocalAccountStore.Account account)
         {
             var row = new GameObject("TopWallet", typeof(RectTransform), typeof(HorizontalLayoutGroup));
             row.transform.SetParent(root, false);
-            GoTheme.Place(row.GetComponent<RectTransform>(), 0.14f, 0.915f, 0.725f, 0.965f);
+            GoTheme.Place(row.GetComponent<RectTransform>(), 0.14f, 0.915f, 0.98f, 0.965f);
             var h = row.GetComponent<HorizontalLayoutGroup>();
             h.spacing = 6f;
             h.padding = new RectOffset(0, 0, 0, 0);
@@ -1008,8 +1055,8 @@ namespace WRLDZ.UI
             _nearbySlots.Clear();
             var plate = new GameObject("CompassNearby", typeof(RectTransform), typeof(Image));
             plate.transform.SetParent(root, false);
-            // Sit under the compass orb (0.90–0.98 y) so the header never collides with it.
-            GoTheme.Place(plate.GetComponent<RectTransform>(), 0.42f, 0.34f, 0.985f, 0.885f);
+            // Above the bottom bar, on the compass side. The bar owns the compass now.
+            GoTheme.Place(plate.GetComponent<RectTransform>(), 0.46f, 0.15f, 0.985f, 0.78f);
             _nearbyPlateImg = plate.GetComponent<Image>();
             _nearbyPlateImg.raycastTarget = true;
             HubChrome.PaintWell(_nearbyPlateImg);
@@ -1298,9 +1345,8 @@ namespace WRLDZ.UI
         }
 
         /// <summary>
-        /// Map chrome, Pokémon GO bar: DECK · BAG · Eye (the menu) · STORY.
-        /// Trainer ring sits top-left. Gear and compass sit on the top HUD.
-        /// Shop, tome, and settings also live inside the Eye.
+        /// Map chrome: DECK · BAG · assembled Puzzle (the menu) · COMPASS · SETTINGS.
+        /// Trainer ring sits top-left. The compass list opens off the compass button.
         /// </summary>
         void BuildGoBottomChrome(Transform root, LocalAccountStore.Account account)
         {
@@ -1345,9 +1391,14 @@ namespace WRLDZ.UI
             BuildDockOrb(dockParent, "Nav_Bag",
                 _dockCosmos ? DockArt.Bag() : ImagineAssets.IconBag() ?? DuelystUi.IconBag(),
                 OpenBag3d, out _bagRt);
-            BuildDockOrb(dockParent, "Nav_Story",
-                _dockCosmos ? DockArt.Story() : ImagineAssets.IconStory() ?? DuelystUi.IconStory(),
-                () => OpenSystemsMenu(MenuId.StorySeason), out _storyRt);
+            var compassArt = _dockCosmos
+                ? WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.MenuV6Art.Root + "Sheets/Port/ring/ring_ring")
+                : null;
+            if (compassArt == null) compassArt = ImagineAssets.IconCompass() ?? GoTheme.Compass();
+            BuildDockOrb(dockParent, "Nav_Compass", compassArt, ToggleCompassNearby, out _compassRt);
+            BuildDockOrb(dockParent, "Nav_Settings",
+                ImagineAssets.IconSettings() ?? DuelystUi.IconSettings(),
+                OpenSettingsOverlay, out _settingsRt);
 
 #if UNITY_EDITOR
             StreamingSprite.ClearCache("WRLDZ/Imagine/icons/icon_millennium_eye_menu.png");
@@ -1370,7 +1421,6 @@ namespace WRLDZ.UI
             StreamingSprite.ClearCache("WRLDZ/Imagine/fx/fx_eye_red_halo.png");
             StreamingSprite.ClearCache("WRLDZ/Imagine/fx/fx_eye_pupil_core.png");
 #endif
-            _eyeIdleSpr = ImagineAssets.IconMillenniumEyeMenu();
             _eyeLightMat = MakeEyeLightMaterial();
 
             var flashGo = new GameObject("EyeOpenFlash", typeof(RectTransform), typeof(Image));
@@ -1401,7 +1451,7 @@ namespace WRLDZ.UI
             _eyeRt.anchorMin = Vector2.zero;
             _eyeRt.anchorMax = Vector2.zero;
             _eyeRt.pivot = new Vector2(0.5f, 0.5f);
-            _eyeRt.sizeDelta = new Vector2(154f, 154f);
+            _eyeRt.sizeDelta = new Vector2(PuzzleButtonPx, PuzzleButtonPx);
             var hostRt = root as RectTransform;
             var hostW = hostRt != null && hostRt.rect.width > 32f ? hostRt.rect.width : Screen.width;
             _eyeRt.anchoredPosition = new Vector2(Mathf.Max(180f, hostW - 90f), 90f);
@@ -1503,15 +1553,16 @@ namespace WRLDZ.UI
             artGo.transform.SetParent(discGo.transform, false);
             GoTheme.Stretch(artGo.GetComponent<RectTransform>());
             _mainMenuImg = artGo.GetComponent<Image>();
-            var eyeSpr = _eyeIdleSpr
-                ?? DuelystUi.BtnGold()
-                ?? DuelystUi.BtnCircle()
-                ?? UiFoundation.WhiteSprite();
-            _mainMenuImg.sprite = eyeSpr;
+            _mainMenuImg.sprite = GoTheme.LevelRing() ?? DuelystUi.BtnCircle() ?? UiFoundation.WhiteSprite();
             _mainMenuImg.type = Image.Type.Simple;
             _mainMenuImg.preserveAspect = true;
-            _mainMenuImg.color = Color.white;
+            _mainMenuImg.color = new Color(0.83f, 0.68f, 0.34f, 0.35f);
             _mainMenuImg.raycastTarget = true;
+            // The completed puzzle, fitted inside the dock disc. Edit mode keeps the gold ring (no camera).
+            // Once the model is actually drawing, the ring and the eye glow come off so the button is one puzzle.
+            // Q6a: under the button's own art, so the hover lift and the press dip (DockIconFeel) move the puzzle too
+            var medal = WRLDZ.UI.MenuV6.AssembledPuzzle.Medallion(artGo.transform, "PuzzleMedallion", 0.08f);
+            if (medal != null) StartCoroutine(RetireEyeChrome(medal));
 
             var menuBtn = artGo.GetComponent<Button>();
             menuBtn.targetGraphic = _mainMenuImg;
@@ -1640,9 +1691,7 @@ namespace WRLDZ.UI
             if (r.width < 64f || r.height < 64f) return;   // not laid out yet: the sky would build on a stand-in stage
             var plate = _menuGlass.transform.Find("CosmosDock");
             var port = WRLDZ.UI.MenuV6.SanctuaryPaint.Lay(_menuGlass.transform) == WRLDZ.UI.MenuV6.MenuLayoutKind.Portrait;
-            _dockSky = WRLDZ.UI.MenuV6.CosmosPaint.SlateSky(_menuGlass.rectTransform, plate, 1f, port, (DockChamfer + 2f * DockRimPx) * .5f + 3f);
-            var crest = _menuGlass.transform.Find("EyeCrest");
-            if (crest != null) Destroy(crest.gameObject);
+            _dockSky = WRLDZ.UI.MenuV6.CosmosPaint.SlateSky(_menuGlass.rectTransform, plate, 1f, port, (DockChamfer + 2f * DockRimPx) * .5f + 3f, crest: false);
             // Q5e: the constellation lanes stay on the big sheets; on the dock's thin band they read as smudges
             var sky = _dockSky != null ? _dockSky.GetComponentInChildren<WRLDZ.UI.MenuV6.CosmosSky>(true) : null;
             if (sky != null)
@@ -1672,15 +1721,18 @@ namespace WRLDZ.UI
             var pr = pad.rectTransform;
             pr.anchorMin = pr.anchorMax = new Vector2(.5f, .5f);
             pr.pivot = new Vector2(.5f, .5f);
-            pr.sizeDelta = new Vector2(180f, 186f);
-            var lab = GoTheme.Label(nav, "Label", word, 26, Color.white, TextAnchor.MiddleCenter, bold: true);
-            WRLDZ.UI.MenuV6.AnimeType.Title(lab, 26, 1.6f, tracking: 1.2f);
+            // Four side buttons share the band. A 180 px pad overlaps COMPASS and SETTINGS.
+            pr.sizeDelta = new Vector2(128f, 160f);
+            var longWord = word.Length > 6;
+            var labelPx = longWord ? 16 : 22;
+            var lab = GoTheme.Label(nav, "Label", word, labelPx, Color.white, TextAnchor.MiddleCenter, bold: true);
+            WRLDZ.UI.MenuV6.AnimeType.Title(lab, labelPx, longWord ? 1.15f : 1.6f, tracking: longWord ? 0.35f : 1.1f);
             lab.alignment = TextAnchor.MiddleCenter;
             lab.raycastTarget = false;
             var lr = lab.rectTransform;
             lr.anchorMin = lr.anchorMax = new Vector2(.5f, .5f);
             lr.pivot = new Vector2(.5f, .5f);
-            lr.sizeDelta = new Vector2(180f, 34f);
+            lr.sizeDelta = new Vector2(longWord ? 132f : 148f, 32f);
         }
 
         /// <summary>Q5d: a dock object's name under it on the band, and its hit pad over the band's height.</summary>
@@ -1729,22 +1781,56 @@ namespace WRLDZ.UI
                 return s;
             }
 
-            /// <summary>Q5e: STORY is the Millennium Puzzle (the universe's STORY is a piece of it; the whole Puzzle reads on
-            /// a small dock), the tracked title render; else the map icon.</summary>
-            public static Sprite Story()
-            {
-                var s = WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.MenuV6Art.Root + "Title/Land/puzzle/A");
-                if (s == null) s = ImagineAssets.IconStory();
-                if (s == null) s = DuelystUi.IconStory();
-                return s;
-            }
         }
 
-        /// <summary>Q5d: the Eye opens the universe: a flash grows out of it, then the main menu loads.</summary>
+        /// <summary>
+        /// The assembled puzzle opens the universe. The map falls back and the puzzle grows (the world zooming out
+        /// around it), then the main menu pulls the camera back and the pieces fly to their buttons.
+        /// </summary>
         IEnumerator EyeToUniverseCo()
         {
             _eyeLeaving = true;
             if (_bag3d != null) _bag3d.Close();
+            if (_compassOpen) SetCompassOpen(false);
+            if (_menuVeil != null)
+            {
+                _menuVeil.SetActive(true);
+                if (_menuVeilCg != null)
+                {
+                    _menuVeilCg.alpha = 0f;
+                    _menuVeilCg.blocksRaycasts = true;
+                    StartCoroutine(MenuMotion.Fade(_menuVeilCg, 0f, 0.78f, 0.55f));
+                }
+            }
+
+            if (_eyeRt != null) _eyeRt.SetAsLastSibling();
+            var parent = _eyeRt != null ? _eyeRt.parent as RectTransform : null;
+            var startPos = _eyeRt != null ? _eyeRt.anchoredPosition : Vector2.zero;
+            var startSize = _eyeRt != null ? _eyeRt.sizeDelta : new Vector2(PuzzleButtonPx, PuzzleButtonPx);
+            var endPos = startPos;
+            var endSize = startSize;
+            if (parent != null && parent.rect.width > 32f && parent.rect.height > 32f)
+            {
+                endPos = new Vector2(parent.rect.width * 0.5f, parent.rect.height * 0.46f);
+                var s = Mathf.Min(parent.rect.width, parent.rect.height) * 0.56f;
+                endSize = new Vector2(s, s);
+            }
+
+            var t = 0f;
+            const float zoom = 0.55f;
+            while (t < zoom)
+            {
+                t += Time.unscaledDeltaTime;
+                var e = MenuMotion.OutCubic(Mathf.Clamp01(t / zoom));
+                if (_eyeRt != null)
+                {
+                    _eyeRt.anchoredPosition = Vector2.Lerp(startPos, endPos, e);
+                    _eyeRt.sizeDelta = Vector2.Lerp(startSize, endSize, e);
+                }
+
+                yield return null;
+            }
+
             if (_eyeFlashRt != null)
             {
                 _eyeFlashRt.SetAsLastSibling();
@@ -1752,15 +1838,23 @@ namespace WRLDZ.UI
                 _eyeFlashCo = StartCoroutine(EyeOpenFlashCo());
             }
 
-            var t = 0f;
-            while (t < .11f)
+            t = 0f;
+            while (t < .12f)
             {
                 t += Time.unscaledDeltaTime;
                 yield return null;
             }
 
-            DuelDiskMenuUI.ReturnToMap = true;
-            AppSession.Ensure().GoMainMenu();
+            // Q6a: a sign-in bounce loads Boot, not this menu; the one-shot flags would then wait for a later, unrelated menu
+            var session = AppSession.Ensure();
+            session.RefreshFromStore();
+            if (session.IsLoggedIn)
+            {
+                DuelDiskMenuUI.ReturnToMap = true;
+                DuelDiskMenuUI.DisassembleFromMap = true;
+            }
+
+            session.GoMainMenu();
             t = 0f;
             while (t < 1.5f)
             {
@@ -2071,11 +2165,12 @@ namespace WRLDZ.UI
                 sidePx = 88f;
             }
 
-            PlaceGlassOrb(_deckSwitchRt, -glassW * 0.36f, iconY, deckPx);
-            PlaceGlassOrb(_bagRt, -glassW * 0.16f, iconY, sidePx);
-            PlaceGlassOrb(_storyRt, glassW * 0.34f, iconY, sidePx);
+            PlaceGlassOrb(_deckSwitchRt, -glassW * 0.40f, iconY, deckPx);
+            PlaceGlassOrb(_bagRt, -glassW * 0.24f, iconY, sidePx);
+            PlaceGlassOrb(_compassRt, glassW * 0.24f, iconY, sidePx);
+            PlaceGlassOrb(_settingsRt, glassW * 0.40f, iconY, sidePx);
             if (_dockCosmos)
-                foreach (var nav in new[] { _deckSwitchRt, _bagRt, _storyRt })
+                foreach (var nav in new[] { _deckSwitchRt, _bagRt, _compassRt, _settingsRt })
                     PlaceDockLabel(nav, barH * .17f - iconY, midY - iconY);
 
             // Trainer ring: top-left, same job as the GO profile bubble.
@@ -2088,14 +2183,17 @@ namespace WRLDZ.UI
                 _profileRt.sizeDelta = new Vector2(112f, 112f);
             }
 
-            if (_eyeRt == null) return;
+            if (_eyeRt == null || _eyeLeaving) return;
             _eyeRt.anchorMin = Vector2.zero;
             _eyeRt.anchorMax = Vector2.zero;
             _eyeRt.pivot = new Vector2(0.5f, 0.5f);
-            _eyeRt.sizeDelta = new Vector2(orbPx, orbPx);
+            _eyeRt.sizeDelta = new Vector2(PuzzleButtonPx, PuzzleButtonPx);
+            var puzzleY = MenuGlassY0 * hudH + midY;
+            var clearance = puzzleY - PuzzleButtonPx * 0.5f;
+            if (clearance < 6f) puzzleY += 6f - clearance;
             _eyeRt.anchoredPosition = new Vector2(
                 MenuGlassX0 * hudW + glassW * 0.5f,
-                MenuGlassY0 * hudH + midY);
+                puzzleY);
         }
 
         static void PlaceGlassOrb(RectTransform rt, float x, float y, float size)
@@ -2133,8 +2231,11 @@ namespace WRLDZ.UI
                 action?.Invoke();
             });
             if (_dockCosmos)
-                DressDockObject(rt, art, name == "Nav_Bag" ? "BAG" : name == "Nav_Story" ? "STORY" : name.Replace("Nav_", "").ToUpperInvariant(),
-                    name == "Nav_Bag" ? 1.1f : 2.2f);
+            {
+                var word = name == "Nav_Bag" ? "BAG" : name.Replace("Nav_", "").ToUpperInvariant();
+                var phase = name == "Nav_Bag" ? 1.1f : name == "Nav_Compass" ? 2.2f : 3.1f;
+                DressDockObject(rt, art, word, phase);
+            }
         }
 
         void ToggleDeckSwitchMenu(Transform overlayRoot)
@@ -2263,6 +2364,7 @@ namespace WRLDZ.UI
         {
             var panel = new GameObject("EyeMenu", typeof(RectTransform), typeof(CanvasGroup));
             panel.transform.SetParent(root, false);
+            SanctuaryChrome.Mark(panel, true, SanctuaryHost.Overlay);
             // Sit ABOVE the dock. Do not parent to MenuGlass — dest tiles then
             // layout at HUD-bar height and the Eye gets covered.
             HubChrome.Place(panel.GetComponent<RectTransform>(),
@@ -2294,9 +2396,8 @@ namespace WRLDZ.UI
             KcTile(_menuBoard, "Nav_Bag", 0.35f, 0.36f, 0.65f, 0.52f,
                 NavCopy.BagShort, null, ImagineAssets.IconBag() ?? DuelystUi.IconBag(), false,
                 OpenBag3d);
-            KcTile(_menuBoard, "Nav_Story", 0.66f, 0.36f, 0.96f, 0.52f,
-                NavCopy.TitleFor(MenuId.StorySeason), null, ImagineAssets.IconStory() ?? DuelystUi.IconStory(), false,
-                () => OpenSystemsMenu(MenuId.StorySeason));
+            KcTile(_menuBoard, "Nav_Compass", 0.66f, 0.36f, 0.96f, 0.52f,
+                "COMPASS", null, ImagineAssets.IconCompass() ?? GoTheme.Compass(), false, ToggleCompassNearby);
             KcTile(_menuBoard, "Nav_Bazaar", 0.04f, 0.18f, 0.34f, 0.34f,
                 NavCopy.TitleFor(MenuId.Bazaar), null, ImagineAssets.IconBazaar(), false,
                 () => OpenSystemsMenu(MenuId.Bazaar));
@@ -2454,12 +2555,30 @@ namespace WRLDZ.UI
             _menuMotion = null;
         }
 
+        /// <summary>The 3D puzzle starts hidden until its shader is ready. The ring stays until then, then drops out.</summary>
+        IEnumerator RetireEyeChrome(RawImage medal)
+        {
+            while (medal != null && !medal.enabled)
+                yield return null;
+            if (medal == null || !medal.enabled) yield break;
+            _puzzleOnButton = true;
+            if (_eyeWhiteGlow != null) _eyeWhiteGlow.gameObject.SetActive(false);
+            if (_eyeBurst != null) _eyeBurst.gameObject.SetActive(false);
+            var shadow = _eyeRt != null ? _eyeRt.Find("EyeDisc/EyeShadow") : null;
+            if (shadow != null) shadow.gameObject.SetActive(false);
+            if (_mainMenuImg != null)
+            {
+                var c = _mainMenuImg.color;
+                _mainMenuImg.color = new Color(c.r, c.g, c.b, 0f);
+            }
+        }
+
         void SetEyeOpened(bool open)
         {
-            if (_mainMenuImg == null) return;
-            // Keep the gold idle Eye — the open sprite has a baked red pupil glow.
-            _mainMenuImg.sprite = _eyeIdleSpr ?? _mainMenuImg.sprite;
-            _mainMenuImg.color = Color.white;
+            if (_mainMenuImg == null || _puzzleOnButton) return;
+            _mainMenuImg.color = open
+                ? new Color(0.95f, 0.86f, 0.55f, 0.55f)
+                : new Color(0.83f, 0.68f, 0.34f, 0.35f);
         }
 
         IEnumerator EyeOpenFlashCo()
@@ -2525,6 +2644,7 @@ namespace WRLDZ.UI
 
         void AnimateEyeGlow()
         {
+            if (_puzzleOnButton) return;
             var pulse = 0.5f + 0.5f * Mathf.Sin(_pulseT * 2.1f);
             if (_eyeWhiteGlow != null)
             {

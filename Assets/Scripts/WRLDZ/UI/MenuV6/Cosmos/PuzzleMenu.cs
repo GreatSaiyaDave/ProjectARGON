@@ -35,7 +35,7 @@ namespace WRLDZ.UI.MenuV6
             }
         }
 
-        /// <summary>The piece each control holds (unique pieces; the eye piece is DUEL), and its box as a multiple of the
+        /// <summary>The piece each control holds (unique pieces; the eye piece is the center door), and its box as a multiple of the
         /// recess radius (the door: of the door's width).</summary>
         public static readonly (string id, string control, string piece, float k)[] Table =
         {
@@ -110,11 +110,18 @@ namespace WRLDZ.UI.MenuV6
         /// everything new first and hides the Stone's layers last, so a failure leaves the Stone whole.</summary>
         internal static PuzzleRig Apply(MenuV6Stage stage, StageParts parts)
         {
-            if (!Enabled || stage == null || parts == null || parts.Stage == null || parts.Room == null) return null;
+            if (!Enabled || stage == null || parts == null || parts.Stage == null || parts.Room == null)
+            {
+                WRLDZ.UI.DuelDiskMenuUI.DisassembleFromMap = false;
+                return null;
+            }
             var layout = stage.Layout;
             var sr = layout.StageRect;
             var kind = stage.Kind;
 
+            // The Stone entrance is already running (flat puzzle pieces locking, the title puzzle dropping into the
+            // door). The universe's own assemble replaces it; leaving both plays two puzzles at once.
+            stage.Entrance?.Finish();
             var sky = CosmosSky.Build(parts.Room, sr, kind);
             stage.Cosmos = sky;
 
@@ -172,6 +179,7 @@ namespace WRLDZ.UI.MenuV6
                 if (!parts.Recess.TryGetValue(row.id, out var btn) || btn == null) continue;
                 var rec = layout.RecessById(row.id);
                 if (rec == null || rec.R <= 0f) continue;
+                if (btn.Blurb != null) btn.Blurb.gameObject.SetActive(false);
                 var st = Stagger(kind, row.id);
                 var centre = rec.Centre + new Vector2(st.dx, st.dy);
                 // the label plate goes: the title floats on the piece
@@ -186,19 +194,16 @@ namespace WRLDZ.UI.MenuV6
                     var icon = BagIcon.Attach(btn, centre, rec.R * BagIconK, sr, rig);
                     if (icon != null)
                     {
-                        PuzzleLabel.Attach(btn, parts.Stage, sr, null, btn.Title, btn.Blurb, -rec.R * BagIconK * .05f,
+                        PuzzleLabel.Attach(btn, parts.Stage, sr, null, btn.Title, null, -rec.R * BagIconK * .05f,
                             () => rig.BagShown, () => BagIcon.BobAt(MenuV6Clock.Now), kind == MenuLayoutKind.Portrait);
                         continue;
                     }
                 }
 
-                // Q4c: the sub-lines say what the pieces do now (owner: VIEW is Zone Mode; Story is reached at Story zones)
-                if (btn.Blurb != null && row.id == "view") btn.Blurb.text = "Zone Mode";
-                if (btn.Blurb != null && row.id == "story") btn.Blurb.text = "Story zones";
                 var slot = rig.AddSlot(row.id, row.piece, centre, rec.R * row.k * st.k, btn.Button);
                 slot.Tilt = new Vector2(st.tx, st.tz);
                 slot.Spin = st.spin;
-                PuzzleLabel.Attach(btn, parts.Stage, sr, slot, btn.Title, btn.Blurb, 0f, () => slot.Shown, () => slot.Bob,
+                PuzzleLabel.Attach(btn, parts.Stage, sr, slot, btn.Title, null, 0f, () => slot.Shown, () => slot.Bob,
                     kind == MenuLayoutKind.Portrait);
             }
 
@@ -207,7 +212,9 @@ namespace WRLDZ.UI.MenuV6
 
             // Q4d: sign-out moved into SETTINGS (Pokemon GO keeps it there), and the slates' news / event lines are links
             if (parts.Quit != null) hidden.Add(parts.Quit.gameObject);
-            SlateLink.Make(parts.Stage, new[] { "News1", "News1Sub", "icon_tear" }, parts.MapBack);
+            CosmosSlateDress.Apply(stage, parts, hidden);
+            // Q6a: + the portrait NEWS bar's own '›' (NewsGo), so the row's wash reaches it (landscape has none)
+            SlateLink.Make(parts.Stage, new[] { "News1", "News1Sub", "icon_tear", "NewsGo" }, parts.MapBack);
             // Q5: the WORLD MAP card's window in the universe's gold-rim glass, not the Stone's niche
             if (parts.MapBack != null && parts.MapBack.GetComponent<CosmosNicheFrame>() == null)
                 parts.MapBack.gameObject.AddComponent<CosmosNicheFrame>();
@@ -217,7 +224,13 @@ namespace WRLDZ.UI.MenuV6
             // Q4e: the day's task opens Mr. Referobot's CHALLENGES board (its progress and reward); STORY without that route
             var openChallenges = stage.Hooks?.OpenChallenges;
             if (openChallenges != null) SlateLink.Make(parts.Stage, new[] { "Event", "EventSub", "icon_tower" }, openChallenges);
-            else if (parts.Recess.TryGetValue("story", out var sy)) SlateLink.Make(parts.Stage, new[] { "Event", "EventSub", "icon_tower" }, sy);
+            // Q6a: the chapter row opens STORY itself (the "story" recess is DUEL since the centre door became WORLD MAP)
+            var openStory = stage.Hooks?.OpenStory;
+            if (openStory != null)
+                SlateLink.Make(parts.Stage, kind == MenuLayoutKind.Portrait
+                    ? new[] { "Chapter_0", "Chapter_1", "ChapterSub", "meter", "Voice" }   // portrait: the quote is in the chapter block
+                    : new[] { "Chapter_0", "Chapter_1", "ChapterSub", "meter" }, openStory,
+                    kind == MenuLayoutKind.Portrait ? "Chapter_0" : null);
             // the Stone's label hover rig re-applies its own rest tracking and colours to the titles: the universe's labels
             // light through their pieces instead
             if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "recessLabels");
@@ -258,7 +271,13 @@ namespace WRLDZ.UI.MenuV6
             var holder = rig.gameObject.AddComponent<CosmosKeepHidden>();
             holder.Targets = hidden;
 
-            rig.Begin(Application.isPlaying && stage.Entry != MenuEntry.Mode.None);
+            if (WRLDZ.UI.DuelDiskMenuUI.DisassembleFromMap)
+            {
+                WRLDZ.UI.DuelDiskMenuUI.DisassembleFromMap = false;
+                rig.Begin(false);
+                rig.PlayDisassemble();
+            }
+            else rig.Begin(Application.isPlaying && stage.Entry != MenuEntry.Mode.None);
             return rig;
         }
 
@@ -431,12 +450,26 @@ namespace WRLDZ.UI.MenuV6
             label._bob = bob;
             // Q4a: the anime lettering first (the rects below are sized from it)
             var hero = slot != null && slot.Hero;
-            var tSize = hero ? (portrait ? AnimeType.DuelPort : AnimeType.DuelLand) : portrait ? AnimeType.TitlePort : AnimeType.TitleLand;
+            var longHero = hero && title != null && title.text != null && title.text.Length > 6;
+            var tSize = hero
+                ? (longHero ? (portrait ? AnimeType.MapPort : AnimeType.MapLand) : (portrait ? AnimeType.DuelPort : AnimeType.DuelLand))
+                : portrait ? AnimeType.TitlePort : AnimeType.TitleLand;
             var bSize = portrait ? AnimeType.SubPort : AnimeType.SubLand;
             if (title != null)
                 AnimeType.Title(title, tSize, hero ? AnimeType.KeyDuel : AnimeType.KeyTitle, keepBands: hero,
-                    tracking: hero ? 4f : 1.5f);
+                    tracking: hero ? (longHero ? 1.4f : 4f) : 1.5f);
             if (blurb != null) AnimeType.Sub(blurb, bSize);
+            // Q6a: a recess title keeps clear of the slates (landscape) and the screen's sides (portrait): PREMIUM STORE and
+            // DECK BUILDER run far wider than the one-word labels the pieces were laid out for
+            if (title != null && !hero)
+            {
+                var cx = slot != null ? slot.Centre.x : ctl.x;
+                var lo = portrait ? 16f : MenuV6Stage.SlateLRect.xMax + 16f;
+                var hi = portrait ? stageRect.width - 16f : MenuV6Stage.SlateRRect.xMin - 16f;
+                var room = 2f * Mathf.Min(cx - lo, hi - cx);
+                if (room > 0f) TextFx.FitWidth(title, room * sRect.width / Mathf.Max(1f, stageRect.width), portrait ? 24 : 20);
+            }
+
             var tH = title != null ? (hero ? tSize : tSize * 1.2f) : 0f;   // DUEL: the 1 em box its approved bands were set on
             var bH = blurb != null ? bSize * 1.3f : 0f;
             var gap = title != null && blurb != null ? 2f : 0f;
@@ -590,7 +623,10 @@ namespace WRLDZ.UI.MenuV6
         Image _line;
         readonly List<RectTransform> _targets = new();
         static readonly Vector3[] W = new Vector3[4];
-        static readonly Vector2 Pad = new(4f, 3f);
+        static readonly Vector2 Pad = new(14f, 10f);
+        Image _wash;
+        Image _mark;
+        RectTransform _markOn;
 
         /// <summary>The union of the covered lines' rects in the link's parent, padded (they rise into place during the
         /// menu's entrance, after the link was made: the link follows them).</summary>
@@ -616,6 +652,15 @@ namespace WRLDZ.UI.MenuV6
             var pos = (min + max) * .5f - parent.rect.center;
             if ((rt.sizeDelta - size).sqrMagnitude > .01f) rt.sizeDelta = size;
             if ((rt.anchoredPosition - pos).sqrMagnitude > .01f) rt.anchoredPosition = pos;
+            // Q6a: the arrow on its own line's height (portrait chapter: on "Chapter 1", not on the quote's last word)
+            if (_markOn != null && _mark != null)
+            {
+                _markOn.GetWorldCorners(W);
+                var c = ((Vector2)parent.InverseTransformPoint(W[0]) + (Vector2)parent.InverseTransformPoint(W[2])) * .5f;
+                var mrt = _mark.rectTransform;
+                var my = c.y - (min.y + max.y) * .5f;
+                if (Mathf.Abs(mrt.anchoredPosition.y - my) > .01f) mrt.anchoredPosition = new Vector2(mrt.anchoredPosition.x, my);
+            }
         }
 
         void LateUpdate() => Follow();
@@ -631,7 +676,7 @@ namespace WRLDZ.UI.MenuV6
         }
 
         /// <summary>Q4e: a slate line linked to a route (no control on the stage to press).</summary>
-        internal static SlateLink Make(RectTransform stage, string[] names, Action tap)
+        internal static SlateLink Make(RectTransform stage, string[] names, Action tap, string markOn = null)
         {
             if (stage == null || tap == null || names == null) return null;
             RectTransform first = null;
@@ -671,6 +716,47 @@ namespace WRLDZ.UI.MenuV6
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => tap());
             var link = go.AddComponent<SlateLink>();
+            var wash = new GameObject("Wash", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            wash.transform.SetParent(go.transform, false);
+            UiTheme.Stretch(wash.rectTransform);
+            wash.sprite = UiFoundation.WhiteSprite();
+            wash.color = new Color(CosmosPaint.Rim.r, CosmosPaint.Rim.g, CosmosPaint.Rim.b, .07f);
+            wash.raycastTarget = false;
+            link._wash = wash;
+            var mark = new GameObject("Go", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            mark.transform.SetParent(go.transform, false);
+            mark.sprite = UiFoundation.WhiteSprite();
+            mark.color = new Color(1f, 1f, 1f, 0f);
+            mark.raycastTarget = false;
+            var mr = mark.rectTransform;
+            mr.anchorMin = new Vector2(1f, .5f);
+            mr.anchorMax = new Vector2(1f, .5f);
+            mr.pivot = new Vector2(1f, .5f);
+            mr.sizeDelta = new Vector2(16f, 16f);
+            mr.anchoredPosition = new Vector2(-6f, 0f);
+            Image Arm(string n, float z, float y)
+            {
+                var arm = new GameObject(n, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                arm.transform.SetParent(mark.transform, false);
+                arm.sprite = UiFoundation.WhiteSprite();
+                arm.color = CosmosPaint.Rim;
+                arm.raycastTarget = false;
+                var ar = arm.rectTransform;
+                ar.anchorMin = ar.anchorMax = new Vector2(1f, .5f);
+                ar.pivot = new Vector2(1f, .5f);
+                ar.sizeDelta = new Vector2(2.2f, 9f);
+                ar.anchoredPosition = new Vector2(0f, y);
+                ar.localRotation = Quaternion.Euler(0f, 0f, z);
+                return arm;
+            }
+            // Q6a: the arms meet on the right, a forward '›' (they met on the left, a back '‹')
+            Arm("Up", 42f, 3.2f);
+            Arm("Down", -42f, -3.2f);
+            link._mark = mark;
+            // Q6a: a row that already carries its own go arrow (portrait NEWS: the Stone's NewsGo '›') keeps that one
+            foreach (var n in names)
+                if (n == "NewsGo" && FindActive(stage, n) != null)
+                    mark.gameObject.SetActive(false);
             var line = new GameObject("Underline", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
             line.transform.SetParent(go.transform, false);
             line.sprite = UiFoundation.WhiteSprite();
@@ -691,18 +777,38 @@ namespace WRLDZ.UI.MenuV6
                         break;
                     }
 
+            if (markOn != null) link._markOn = FindActive(stage, markOn);
             link.Follow();
             return link;
+        }
+
+        static RectTransform FindActive(RectTransform stage, string name)
+        {
+            foreach (var t in stage.GetComponentsInChildren<RectTransform>(true))
+                if (t != null && t.name == name && t.gameObject.activeInHierarchy)
+                    return t;
+            return null;
         }
 
         public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e)
         {
             if (_line != null) _line.enabled = true;
+            if (_wash != null) _wash.color = new Color(CosmosPaint.Rim.r, CosmosPaint.Rim.g, CosmosPaint.Rim.b, .16f);
+            TintMark(CosmosPaint.RimLit);
         }
 
         public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
         {
             if (_line != null) _line.enabled = false;
+            if (_wash != null) _wash.color = new Color(CosmosPaint.Rim.r, CosmosPaint.Rim.g, CosmosPaint.Rim.b, .07f);
+            TintMark(CosmosPaint.Rim);
+        }
+
+        void TintMark(Color c)
+        {
+            if (_mark == null) return;
+            foreach (var img in _mark.GetComponentsInChildren<Image>(true))
+                if (img != _mark) img.color = c;
         }
     }
 
@@ -778,10 +884,10 @@ namespace WRLDZ.UI.MenuV6
     /// rim and a faint inner line. Drawn by UI/Default (vertex colours), no texture.</summary>
     public sealed class GlassPlate : MaskableGraphic
     {
-        public Color Fill = new(0.020f, 0.028f, 0.070f, 0.66f);
+        public Color Fill = new(0.020f, 0.028f, 0.070f, 0.42f);
         public Color Rim = new(0.86f, 0.68f, 0.33f, 0.85f);
         public Color Inner = new(0.55f, 0.65f, 0.95f, 0.16f);
-        public float RimPx = 1.6f, InnerInset = 7f;
+        public float RimPx = 1.6f, InnerInset = 7f, Chamfer = 14f;
 
         /// <summary>A plate filling <paramref name="slate"/>, first child (under its content).</summary>
         public static GlassPlate Under(RectTransform slate, string name)
@@ -808,19 +914,58 @@ namespace WRLDZ.UI.MenuV6
         {
             vh.Clear();
             var r = rectTransform.rect;
+            if (r.width < 4f || r.height < 4f) return;
             var k = color.a;
-            Box(vh, r, Mul(Fill, k));
-            var w = RimPx;
-            Box(vh, new Rect(r.xMin, r.yMax - w, r.width, w), Mul(Rim, k));
-            Box(vh, new Rect(r.xMin, r.yMin, r.width, w), Mul(Rim, k));
-            Box(vh, new Rect(r.xMin, r.yMin + w, w, r.height - 2f * w), Mul(Rim, k));
-            Box(vh, new Rect(r.xMax - w, r.yMin + w, w, r.height - 2f * w), Mul(Rim, k));
+            Fan(vh, r, Chamfer, Mul(Fill, k));
+            Ring(vh, r, Chamfer, RimPx, Mul(Rim, k));
             var i = new Rect(r.xMin + InnerInset, r.yMin + InnerInset, r.width - 2f * InnerInset, r.height - 2f * InnerInset);
-            if (i.width <= 2f || i.height <= 2f) return;
-            Box(vh, new Rect(i.xMin, i.yMax - 1f, i.width, 1f), Mul(Inner, k));
-            Box(vh, new Rect(i.xMin, i.yMin, i.width, 1f), Mul(Inner, k));
-            Box(vh, new Rect(i.xMin, i.yMin + 1f, 1f, i.height - 2f), Mul(Inner, k));
-            Box(vh, new Rect(i.xMax - 1f, i.yMin + 1f, 1f, i.height - 2f), Mul(Inner, k));
+            if (i.width > 8f && i.height > 8f)
+                Ring(vh, i, Mathf.Max(0f, Chamfer - InnerInset), 1f, Mul(Inner, k));
+        }
+
+        static void Outline(Rect r, float c, Vector2[] o)
+        {
+            c = Mathf.Min(c, Mathf.Min(r.width, r.height) * .3f);
+            o[0] = new Vector2(r.xMin + c, r.yMin);
+            o[1] = new Vector2(r.xMax - c, r.yMin);
+            o[2] = new Vector2(r.xMax, r.yMin + c);
+            o[3] = new Vector2(r.xMax, r.yMax - c);
+            o[4] = new Vector2(r.xMax - c, r.yMax);
+            o[5] = new Vector2(r.xMin + c, r.yMax);
+            o[6] = new Vector2(r.xMin, r.yMax - c);
+            o[7] = new Vector2(r.xMin, r.yMin + c);
+        }
+
+        static void Fan(VertexHelper vh, Rect r, float chamfer, Color c)
+        {
+            var o = new Vector2[8];
+            Outline(r, chamfer, o);
+            var b = vh.currentVertCount;
+            vh.AddVert(r.center, c, Vector2.zero);
+            for (var n = 0; n < 8; n++) vh.AddVert(o[n], c, Vector2.zero);
+            for (var n = 0; n < 8; n++) vh.AddTriangle(b, b + 1 + n, b + 1 + (n + 1) % 8);
+        }
+
+        static void Ring(VertexHelper vh, Rect r, float chamfer, float w, Color c)
+        {
+            var o = new Vector2[8];
+            var i = new Vector2[8];
+            Outline(r, chamfer, o);
+            Outline(new Rect(r.xMin + w, r.yMin + w, r.width - 2f * w, r.height - 2f * w), Mathf.Max(0f, chamfer - w), i);
+            var b = vh.currentVertCount;
+            for (var n = 0; n < 8; n++)
+            {
+                vh.AddVert(o[n], c, Vector2.zero);
+                vh.AddVert(i[n], c, Vector2.zero);
+            }
+
+            for (var n = 0; n < 8; n++)
+            {
+                var a0 = b + n * 2;
+                var a1 = b + ((n + 1) % 8) * 2;
+                vh.AddTriangle(a0, a1, a1 + 1);
+                vh.AddTriangle(a1 + 1, a0 + 1, a0);
+            }
         }
 
         static Color Mul(Color c, float a) => new(c.r, c.g, c.b, c.a * a);

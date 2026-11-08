@@ -721,7 +721,7 @@ namespace WRLDZ.UI
             Section("Anime sculpts", sculpts);
             Section("Signature pieces", shells);
             Section("Basics", basics);
-            if (owned.Count <= 1) _flow.Hint("More pieces come from the Bazaar and the story.");
+            if (owned.Count <= 1) _flow.Hint("More pieces come from the Premium Store and the story.");
         }
 
         // ------------------------------------------------------------------ COLOURS

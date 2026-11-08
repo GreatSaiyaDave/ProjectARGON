@@ -154,7 +154,7 @@ namespace WRLDZ.UI.MenuV6
         float _tStart = float.NaN, _softStart = float.NaN, _awaySince = float.NaN;
         Mode _from, _to, _softFrom;
         Action _atFlash;
-        bool _flashed;
+        bool _flashed, _pullBack;
         int _rtCheck;
         static readonly Vector3[] Corners = new Vector3[4];
         static readonly int DimId = Shader.PropertyToID("_Dim"), HoverId = Shader.PropertyToID("_Hover"),
@@ -330,6 +330,24 @@ namespace WRLDZ.UI.MenuV6
                 _flashed = false;
             }
 
+            Apply(MenuV6Clock.Now);
+        }
+
+        /// <summary>
+        /// From the map's assembled puzzle: start already whole, pull the camera back, and let the pieces
+        /// fly out to their menu places. The flash has already happened on the map, so this half does not flash again.
+        /// </summary>
+        public void PlayDisassemble()
+        {
+            if (!Application.isPlaying || _cam == null || _items.Count == 0 || MenuV6Clock.Frozen) return;
+            _from = Mode.Away;
+            _to = Mode.Main;
+            Current = Mode.Main;
+            _flashed = true;
+            _atFlash = null;
+            _pullBack = true;
+            _softStart = float.NaN;
+            _tStart = MenuV6Clock.Now - RevealStart;
             Apply(MenuV6Clock.Now);
         }
 
@@ -730,6 +748,19 @@ namespace WRLDZ.UI.MenuV6
                 it.B.SetFloat(ExtentId, it.P.Extent);
                 it.R.SetPropertyBlock(it.B);
                 it.R.enabled = _goldReady;
+            }
+
+            if (_cam != null)
+            {
+                var z = -Dist;
+                if (_pullBack && busy)
+                {
+                    var e = Ease(Mathf.InverseLerp(RevealStart, End, u));
+                    z = Mathf.Lerp(-Dist * 0.40f, -Dist, e);
+                }
+                else _pullBack = false;
+
+                _cam.transform.localPosition = new Vector3(0f, 0f, z);
             }
 
             if (_auras != null) _auras.Tick();

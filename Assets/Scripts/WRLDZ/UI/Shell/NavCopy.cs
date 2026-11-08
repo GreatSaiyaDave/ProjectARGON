@@ -25,7 +25,7 @@ namespace WRLDZ.UI.Shell
             MenuId.Artifacts => "ARTIFACTS",
             MenuId.Settings => "SETTINGS",
             MenuId.TomeRaid => "TOME",
-            MenuId.Bazaar => "BAZAAR",
+            MenuId.Bazaar => "PREMIUM STORE",
             MenuId.StorySeason => "STORY",
             MenuId.AvatarProfile => "PROFILE",
             MenuId.ArDuelCreate => "VS AI",

@@ -737,6 +737,21 @@ namespace WRLDZ.UI.Shell
             Sprite icon, Action onClick, bool gold, string propStem = null)
         {
             var kind = gold ? MenuCommandButton.Kind.Gold : MenuCommandButton.Kind.Primary;
+            if (SanctuaryPaint.On(parent))
+            {
+                var quiet = SanctuaryPaint.CreateQuiet(parent, title, onClick, kind, blurb, false, 24);
+                if (quiet == null) return null;
+                var titleRtQ = quiet.transform.Find("Title") as RectTransform;
+                if (titleRtQ != null) Place(titleRtQ, 0.06f, 0.46f, 0.62f, 0.92f);
+                var blurbRtQ = quiet.transform.Find("Blurb") as RectTransform;
+                if (blurbRtQ != null) Place(blurbRtQ, 0.06f, 0.10f, 0.62f, 0.46f);
+                if (quiet.GetComponent<RectMask2D>() == null)
+                    quiet.gameObject.AddComponent<RectMask2D>();
+                MountIcon(quiet.transform, icon, 0.68f, 0.16f, 0.94f, 0.84f);
+                SanctuaryPaint.Capsule(quiet, kind);
+                return quiet;
+            }
+
             var btn = MenuCommandButton.Create(parent, title, onClick, kind, blurb, plated: true);
             MenuCommandButton.ApplyHubType(btn, 24,
                 gold ? EldritchPalette.GoldHot : EldritchPalette.TextCream, displayTitle: true,
@@ -754,16 +769,7 @@ namespace WRLDZ.UI.Shell
             if (btn.GetComponent<RectMask2D>() == null)
                 btn.gameObject.AddComponent<RectMask2D>();
 
-            if (icon != null)
-            {
-                var ico = new GameObject("Ico", typeof(RectTransform), typeof(Image));
-                ico.transform.SetParent(btn.transform, false);
-                Place(ico.GetComponent<RectTransform>(), 0.68f, 0.16f, 0.94f, 0.84f);
-                var img = ico.GetComponent<Image>();
-                img.sprite = icon;
-                img.preserveAspect = true;
-                img.raycastTarget = false;
-            }
+            MountIcon(btn.transform, icon, 0.68f, 0.16f, 0.94f, 0.84f);
 
             return btn;
         }
@@ -775,6 +781,22 @@ namespace WRLDZ.UI.Shell
         public static Button MountDest(Transform parent, string title, Sprite icon,
             Action onClick, string propStem = null)
         {
+            if (SanctuaryPaint.On(parent))
+            {
+                var quiet = SanctuaryPaint.CreateQuiet(parent, title, onClick,
+                    MenuCommandButton.Kind.Primary, null, true, 20);
+                if (quiet == null) return null;
+                if (quiet.GetComponent<RectMask2D>() == null)
+                    quiet.gameObject.AddComponent<RectMask2D>();
+                MountIcon(quiet.transform, icon, 0.28f, 0.38f, 0.72f, 0.90f);
+                var titleRtQ = quiet.transform.Find("Title") as RectTransform;
+                if (titleRtQ != null) Place(titleRtQ, 0.06f, 0.06f, 0.94f, 0.34f);
+                var titleTxtQ = titleRtQ != null ? titleRtQ.GetComponent<Text>() : null;
+                if (titleTxtQ != null) titleTxtQ.alignment = TextAnchor.MiddleCenter;
+                SanctuaryPaint.Capsule(quiet, MenuCommandButton.Kind.Primary);
+                return quiet;
+            }
+
             var btn = MenuCommandButton.Create(parent, title, onClick,
                 MenuCommandButton.Kind.Primary, centerTitle: true, plated: true);
             var face = btn.GetComponent<Image>();
@@ -784,16 +806,7 @@ namespace WRLDZ.UI.Shell
             if (btn.GetComponent<RectMask2D>() == null)
                 btn.gameObject.AddComponent<RectMask2D>();
 
-            if (icon != null)
-            {
-                var ico = new GameObject("Ico", typeof(RectTransform), typeof(Image));
-                ico.transform.SetParent(btn.transform, false);
-                Place(ico.GetComponent<RectTransform>(), 0.28f, 0.38f, 0.72f, 0.90f);
-                var iimg = ico.GetComponent<Image>();
-                iimg.sprite = icon;
-                iimg.preserveAspect = true;
-                iimg.raycastTarget = false;
-            }
+            MountIcon(btn.transform, icon, 0.28f, 0.38f, 0.72f, 0.90f);
 
             MenuCommandButton.CarveGlyph(btn.transform, 0.80f, 0.04f, 0.50f, 0.19f, 0.92f);
 
@@ -805,6 +818,18 @@ namespace WRLDZ.UI.Shell
                 titleTxt.alignment = TextAnchor.MiddleCenter;
 
             return btn;
+        }
+
+        static void MountIcon(Transform parent, Sprite icon, float x0, float y0, float x1, float y1)
+        {
+            if (parent == null || icon == null) return;
+            var ico = new GameObject("Ico", typeof(RectTransform), typeof(Image));
+            ico.transform.SetParent(parent, false);
+            Place(ico.GetComponent<RectTransform>(), x0, y0, x1, y1);
+            var img = ico.GetComponent<Image>();
+            img.sprite = icon;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
         }
     }
 }
