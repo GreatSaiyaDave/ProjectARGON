@@ -318,6 +318,10 @@ namespace WRLDZ.UI
             const float fromScale = 0.22f;
             var t = 0f;
             if (_mapContent == null) yield break;
+            // Q7c: the player's own body and companion sit in the HUD's avatar slot, not on the map, so they keep their
+            // full size while the map zooms; like the street duelists' bodies they wait for the zoom to land
+            var you = PlayerBody.Group(_avatar);
+            var youAlpha = you != null ? you.alpha : 1f;
             if (SkyDescent.Running)
             {
                 // Q7: from the menu's WORLD MAP the sky descent drives the zoom: the map waits far below under the sky, comes
@@ -328,6 +332,7 @@ namespace WRLDZ.UI
                     var s = SkyDescent.MapScale;
                     _mapContent.localScale = new Vector3(s, s * SkyDescent.PitchY, 1f);
                     StreetBodiesAlpha(0f);
+                    if (you != null) you.alpha = 0f;
                     yield return null;
                 }
             }
@@ -341,6 +346,7 @@ namespace WRLDZ.UI
                     var s = Mathf.Lerp(fromScale, 1f, MenuMotion.OutCubic(t / dur));
                     _mapContent.localScale = new Vector3(s, s, 1f);
                     StreetBodiesAlpha(0f);
+                    if (you != null) you.alpha = 0f;
                     yield return null;
                 }
             }
@@ -349,16 +355,31 @@ namespace WRLDZ.UI
             _mapContent.localScale = Vector3.one;
 
             // Q6a: the street duelists' 3D bodies draw at full size whatever the map's scale, so they wait for the zoom
-            // to land and then fade in
+            // to land and then fade in (Q7c: the player's with them)
             t = 0f;
             while (t < .25f)
             {
                 t += Time.unscaledDeltaTime;
-                StreetBodiesAlpha(Mathf.Clamp01(t / .25f));
+                var k = Mathf.Clamp01(t / .25f);
+                StreetBodiesAlpha(k);
+                if (you != null) you.alpha = youAlpha * k;
                 yield return null;
             }
 
             StreetBodiesAlpha(1f);
+            if (you != null) you.alpha = youAlpha;
+        }
+
+        /// <summary>Q7c: the player's body, token and companion, which all draw under the HUD's avatar slot.</summary>
+        static class PlayerBody
+        {
+            /// <summary>The slot's CanvasGroup, added the first time; null before the slot is built.</summary>
+            public static CanvasGroup Group(RectTransform slot)
+            {
+                if (slot == null) return null;
+                if (!slot.TryGetComponent(out CanvasGroup g)) g = slot.gameObject.AddComponent<CanvasGroup>();
+                return g;
+            }
         }
 
         void StreetBodiesAlpha(float a) => StreetBodies.Alpha(_mapContent, a);

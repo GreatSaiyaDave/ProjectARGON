@@ -46,7 +46,7 @@ Shader "WRLDZ/UI/CosmosSky"
         CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma target 3.5   // Q7c: integer maths (H21)
             #include "UnityCG.cginc"
             #include "UnityUI.cginc"
             #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
@@ -71,7 +71,20 @@ Shader "WRLDZ/UI/CosmosSky"
             }
 
             float3 ToLin(float3 c) { return lerp(pow(max((c + 0.055) / 1.055, 1e-5), 2.4), c / 12.92, step(c, 0.04045)); }
-            float H21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+            // Q7c: the lattice point's value from an exact integer hash (pcg2d, Jarzynski & Olano 2020). The float hash it
+            // replaces (frac of products near 1e5) gave one shared corner two values on Vulkan, where the compiler re-orders
+            // the float maths, so the noise broke into straight-edged slabs along its cells; integer maths is the same on
+            // every API. p is always a lattice point (floor(p), + 0 / 1).
+            float H21(float2 p)
+            {
+                uint2 v = (uint2)(int2)p;
+                v = v * 1664525u + 1013904223u;
+                v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+                v ^= v >> 16u;
+                v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+                v ^= v >> 16u;
+                return (float)(v.x ^ v.y) * (1.0 / 4294967296.0);
+            }
             float VN(float2 p)
             {
                 float2 i = floor(p), f = frac(p);

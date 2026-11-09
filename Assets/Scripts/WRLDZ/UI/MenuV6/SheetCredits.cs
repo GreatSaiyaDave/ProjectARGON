@@ -111,7 +111,11 @@ namespace WRLDZ.UI.MenuV6
                 Open(modalHost);
             });
             AddSignOut(pair != null ? pair : foot.transform);
-            if (pair != null) Share(pair, credits);
+            if (pair != null)
+            {
+                Share(pair, credits);
+                AlignTitles(pair, body.rect.width - v.padding.left - v.padding.right);
+            }
             LayoutRebuilder.ForceRebuildLayoutImmediate(frt);
             var footH = LayoutUtility.GetPreferredHeight(frt);
 
@@ -181,6 +185,20 @@ namespace WRLDZ.UI.MenuV6
             }
 
             if (hmax > 0f && pair.TryGetComponent(out LayoutElement pl)) pl.minHeight = pl.preferredHeight = hmax;
+        }
+
+        /// <summary>Q7c: the pair's words start where every full-width row's do. ListRow insets a title by 6 % of its own row,
+        /// so in the narrow CREDITS half the word sat against its border, ~33 px left of the column above.</summary>
+        static void AlignTitles(Transform pair, float fullRowW)
+        {
+            if (pair == null || fullRowW <= 0f) return;
+            var inset = Mathf.Round(fullRowW * .06f);
+            for (var i = 0; i < pair.childCount; i++)
+            {
+                if (!(pair.GetChild(i).Find("Title") is RectTransform t)) continue;
+                t.anchorMin = new Vector2(0f, t.anchorMin.y);
+                t.offsetMin = new Vector2(inset, t.offsetMin.y);
+            }
         }
 
         /// <summary>

@@ -108,7 +108,9 @@ namespace WRLDZ.UI.MenuV6
         public static readonly string[] HiddenCrackNodes =
             { "CracksGrade_live", "Dread_bolts", "NutCrackClip", "breach_fissure", "Dread_fissure", "Breach_fissureGlow" };
 
-        public const string PlaceholderText = "◇ placeholder art · Ring · Rod · awaiting existing models";
+        /// <summary>The bottom strip's D17 note in the universe (the Stone's own lists the Stone too). Q7c: without the Ring, which
+        /// the universe no longer draws (Q7).</summary>
+        public const string PlaceholderText = "◇ placeholder art · Rod · awaiting existing models";
 
         /// <summary>Tests: build the universe in edit mode too (MenuSmokeTest's edit-mode menus keep the Stone otherwise, so
         /// the Stone's own checks keep judging the Stone).</summary>
