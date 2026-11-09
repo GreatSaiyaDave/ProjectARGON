@@ -75,9 +75,13 @@ Shader "WRLDZ/UI/CosmosSky"
             // replaces (frac of products near 1e5) gave one shared corner two values on Vulkan, where the compiler re-orders
             // the float maths, so the noise broke into straight-edged slabs along its cells; integer maths is the same on
             // every API. p is always a lattice point (floor(p), + 0 / 1).
+            // Q7e: the seed picks which clouds the window shows. Of 6,000 seeds measured over the landscape and portrait windows
+            // (0-180 s of drift), this one puts its clouds where the float hash had them, with the same weight: the brightest
+            // cloud upper left, ~18 % of the sky on the lighter steps, mostly violet (the look approved through Q6; the
+            // unseeded hash drew ~30-35 % there, bluer).
             float H21(float2 p)
             {
-                uint2 v = (uint2)(int2)p;
+                uint2 v = (uint2)(int2)p + uint2(78429u, 223450u);
                 v = v * 1664525u + 1013904223u;
                 v.x += v.y * 1664525u; v.y += v.x * 1664525u;
                 v ^= v >> 16u;
