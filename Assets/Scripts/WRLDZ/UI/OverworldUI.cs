@@ -44,7 +44,7 @@ namespace WRLDZ.UI
         int _spiritRank = 1;
         float _fxTimer, _pulseT, _statusHideAt;
         Vector2 _panCurrent, _panTarget;
-        readonly List<RectTransform> _weatherDrops = new();
+        MapWeatherFx _weatherFx;
         readonly List<PinView> _pinViews = new();
         readonly List<NearbySlot> _nearbySlots = new();
         readonly List<MapPin> _nearbySort = new(16);
@@ -846,74 +846,24 @@ namespace WRLDZ.UI
             _ => new Color(1f, 1f, 1f, 0f)
         };
 
+        /// <summary>The live weather's rain / storm streaks and snow flakes (<see cref="MapWeatherFx"/>), screen space over the
+        /// map. Replaces 28 flat tinted rectangles that read as a rendering glitch, not as rain.</summary>
         void BuildWeatherDrops()
         {
-            _weatherDrops.Clear();
-            for (var i = 0; i < 28; i++)
-            {
-                var drop = WrldzTheme.StretchFill(_weatherFxRoot, "Drop" + i, Color.white);
-                var w = 0.008f + (i % 3) * 0.004f;
-                var h = 0.02f + (i % 4) * 0.01f;
-                var x = (i * 0.037f) % 1f;
-                var y = (i * 0.11f) % 1f;
-                WrldzTheme.Place(drop, x, y, x + w, y + h);
-                drop.GetComponent<Image>().raycastTarget = false;
-                _weatherDrops.Add(drop);
-            }
-
+            _weatherFx = MapWeatherFx.Create(_weatherFxRoot);
             RefreshWeatherDropVisibility();
         }
 
         void RefreshWeatherDropVisibility()
         {
-            if (_env == null) return;
-            var show = _env.Weather is WeatherKind.Rain or WeatherKind.Storm or WeatherKind.Snow;
-            var col = _env.Weather switch
-            {
-                WeatherKind.Snow => new Color(0.95f, 0.97f, 1f, 0.65f),
-                WeatherKind.Storm => new Color(0.55f, 0.7f, 1f, 0.55f),
-                _ => new Color(0.6f, 0.8f, 1f, 0.45f)
-            };
-            foreach (var d in _weatherDrops)
-            {
-                if (d == null) continue;
-                d.gameObject.SetActive(show);
-                var img = d.GetComponent<Image>();
-                if (img != null) img.color = col;
-            }
+            if (_env == null || _weatherFx == null) return;
+            _weatherFx.SetWeather(_env.Weather);
         }
 
+        /// <summary>The drops move themselves (MapWeatherFx.Update); the storm adds its lightning flash on the overlay.</summary>
         void AnimateWeatherFx()
         {
-            if (_env == null || _weatherDrops.Count == 0) return;
-            if (_env.Weather is not (WeatherKind.Rain or WeatherKind.Storm or WeatherKind.Snow))
-                return;
-
-            var speed = _env.Weather == WeatherKind.Storm ? 0.55f :
-                _env.Weather == WeatherKind.Snow ? 0.12f : 0.35f;
-            var dt = Time.unscaledDeltaTime * speed;
-            foreach (var d in _weatherDrops)
-            {
-                if (d == null || !d.gameObject.activeSelf) continue;
-                var min = d.anchorMin;
-                var max = d.anchorMax;
-                var h = max.y - min.y;
-                min.y -= dt;
-                max.y -= dt;
-                if (max.y < 0f)
-                {
-                    min.y += 1.1f;
-                    max.y = min.y + h;
-                    var x = Random.value * 0.95f;
-                    var w = max.x - min.x;
-                    min.x = x;
-                    max.x = x + w;
-                }
-
-                d.anchorMin = min;
-                d.anchorMax = max;
-            }
-
+            if (_env == null) return;
             if (_env.Weather == WeatherKind.Storm && _atmos?.WeatherOverlay != null)
             {
                 _fxTimer += Time.unscaledDeltaTime;
