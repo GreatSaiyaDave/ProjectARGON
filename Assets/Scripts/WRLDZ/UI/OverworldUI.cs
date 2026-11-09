@@ -3085,7 +3085,10 @@ namespace WRLDZ.UI
             rt.offsetMax = Vector2.zero;
             var hit = go.GetComponent<Image>();
             hit.sprite = UiFoundation.WhiteSprite();
-            hit.color = new Color(1f, 1f, 1f, 0.01f);
+            // Clear: it only takes the tap (white at 0.01 drew a light box round every pin in linear colour). No
+            // cullTransparentMesh: a culled graphic gets no depth and the raycaster would skip it (as OverworldNpcField).
+            hit.color = new Color(1f, 1f, 1f, 0f);
+            hit.canvasRenderer.cullTransparentMesh = false;
             hit.raycastTarget = true;
 
             // Soft ground blob only — unique silhouettes must not sit in a circle.
@@ -3093,7 +3096,7 @@ namespace WRLDZ.UI
             discGo.transform.SetParent(go.transform, false);
             GoTheme.Place(discGo.GetComponent<RectTransform>(), 0.18f, -0.06f, 0.82f, 0.18f);
             var disc = discGo.GetComponent<Image>();
-            disc.sprite = UiFoundation.WhiteSprite();
+            disc.sprite = PinShadow.Get();
             disc.color = new Color(0f, 0f, 0f, 0.38f);
             disc.raycastTarget = false;
 
@@ -3115,6 +3118,45 @@ namespace WRLDZ.UI
                 disc = disc,
                 kind = zk
             });
+        }
+
+        /// <summary>
+        /// The pins' ground shadow: an ellipse filling the Disc's rect, full in the middle and fading smoothly to nothing at
+        /// its rim (the WhiteSprite square drew a hard dark box under every pin). White, so the Disc's black tint and its
+        /// 0.32-0.48 alpha work as before. Made once, shared by every pin.
+        /// </summary>
+        static class PinShadow
+        {
+            const int Size = 64;
+            const float Core = 0.35f;   // radius (of the rim's 1) that keeps the full alpha
+            static Sprite _sprite;
+
+            public static Sprite Get()
+            {
+                if (_sprite != null) return _sprite;   // Unity's ==: a destroyed texture is made again
+                var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+                {
+                    name = "WRLDZ_PinShadow", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.DontSave
+                };
+                var px = new Color32[Size * Size];
+                for (var y = 0; y < Size; y++)
+                for (var x = 0; x < Size; x++)
+                {
+                    var dx = (x + 0.5f) / Size * 2f - 1f;
+                    var dy = (y + 0.5f) / Size * 2f - 1f;
+                    var t = Mathf.InverseLerp(Core, 1f, Mathf.Sqrt(dx * dx + dy * dy));
+                    var a = 1f - t * t * (3f - 2f * t);   // smoothstep: no step at the core or at the rim
+                    px[y * Size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
+                }
+
+                tex.SetPixels32(px);
+                tex.Apply(false, true);
+                _sprite = Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+                _sprite.name = "WRLDZ_PinShadow";
+                _sprite.hideFlags = HideFlags.DontSave;
+                return _sprite;
+            }
         }
 
         RectTransform MakeAvatar(LocalAccountStore.Account account)
