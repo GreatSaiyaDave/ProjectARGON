@@ -104,7 +104,7 @@ namespace WRLDZ.UI.MenuV6
             foot.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             HubChrome.ListHead(foot.transform, "ABOUT");
             // Q7: on a wide sheet CREDITS and the sign-out share one line (the list above keeps the room)
-            var pair = PairRow(foot.transform, body, list);
+            var pair = AboutPair.Make(foot.transform, body, list);
             var credits = HubChrome.ListRow(pair != null ? pair : foot.transform, RowLabel, () =>
             {
                 FreeUiKit.PlaySelect();
@@ -113,8 +113,8 @@ namespace WRLDZ.UI.MenuV6
             AddSignOut(pair != null ? pair : foot.transform);
             if (pair != null)
             {
-                Share(pair, credits);
-                AlignTitles(pair, body.rect.width - v.padding.left - v.padding.right);
+                AboutPair.Share(pair, credits);
+                AboutPair.AlignLeft(pair, body.rect.width - v.padding.left - v.padding.right);
             }
             LayoutRebuilder.ForceRebuildLayoutImmediate(frt);
             var footH = LayoutUtility.GetPreferredHeight(frt);
@@ -139,65 +139,66 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>Q7: a scrolling list's rows fade into the viewport's edges (px) instead of being cut.</summary>
         const int ScrollSoftness = 22;
 
-        /// <summary>Q7: a one-line pair under ABOUT when the body is wide enough for both words on one line (about 26 times
-        /// the list rows' title size); null on a narrow sheet (the two rows stack, as before).</summary>
-        static Transform PairRow(Transform foot, RectTransform body, RectTransform list)
+        /// <summary>Q7: the ABOUT line's pair (CREDITS + the sign-out on one line on a wide sheet).</summary>
+        static class AboutPair
         {
-            if (foot == null || body == null) return null;
-            var fs = 0f;
-            if (list != null)
-                foreach (var b in list.GetComponentsInChildren<Button>(true))
-                {
-                    var t = b.transform.Find("Title");
-                    var tt = t != null ? t.GetComponent<Text>() : null;
-                    if (tt == null) continue;
-                    fs = tt.fontSize;
-                    break;
-                }
-
-            var w = body.rect.width;
-            if (fs <= 0f || w < fs * 26f) return null;
-            var go = new GameObject("AboutPair", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-            go.transform.SetParent(foot, false);
-            var h = go.GetComponent<HorizontalLayoutGroup>();
-            h.spacing = Mathf.Round(fs * .5f);
-            h.childControlWidth = true;
-            h.childControlHeight = true;
-            h.childForceExpandWidth = false;
-            h.childForceExpandHeight = true;
-            go.GetComponent<LayoutElement>().flexibleWidth = 1f;
-            return go.transform;
-        }
-
-        /// <summary>Q7: CREDITS takes the short share of the pair, the sign-out (the longer words) the rest; the pair is as tall
-        /// as its taller row.</summary>
-        static void Share(Transform pair, Button credits)
-        {
-            var hmax = 0f;
-            for (var i = 0; i < pair.childCount; i++)
+            /// <summary>Q7: a one-line pair under ABOUT when the body is wide enough for both words on one line (about 26 times
+            /// the list rows' title size); null on a narrow sheet (the two rows stack, as before).</summary>
+            public static Transform Make(Transform foot, RectTransform body, RectTransform list)
             {
-                var c = pair.GetChild(i);
-                if (!c.TryGetComponent(out LayoutElement le)) le = c.gameObject.AddComponent<LayoutElement>();
-                le.flexibleWidth = credits != null && c == credits.transform ? 1f : 1.9f;
-                le.minWidth = 0f;
-                le.preferredWidth = 0f;
-                hmax = Mathf.Max(hmax, Mathf.Max(le.minHeight, le.preferredHeight));
+                if (foot == null || body == null) return null;
+                var fs = 0f;
+                if (list != null)
+                    foreach (var b in list.GetComponentsInChildren<Button>(true))
+                    {
+                        var t = b.transform.Find("Title");
+                        var tt = t != null ? t.GetComponent<Text>() : null;
+                        if (tt == null) continue;
+                        fs = tt.fontSize;
+                        break;
+                    }
+
+                var w = body.rect.width;
+                if (fs <= 0f || w < fs * 26f) return null;
+                var go = new GameObject("AboutPair", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+                go.transform.SetParent(foot, false);
+                var h = go.GetComponent<HorizontalLayoutGroup>();
+                h.spacing = Mathf.Round(fs * .5f);
+                h.childControlWidth = true;
+                h.childControlHeight = true;
+                h.childForceExpandWidth = false;
+                h.childForceExpandHeight = true;
+                go.GetComponent<LayoutElement>().flexibleWidth = 1f;
+                return go.transform;
             }
 
-            if (hmax > 0f && pair.TryGetComponent(out LayoutElement pl)) pl.minHeight = pl.preferredHeight = hmax;
-        }
-
-        /// <summary>Q7c: the pair's words start where every full-width row's do. ListRow insets a title by 6 % of its own row,
-        /// so in the narrow CREDITS half the word sat against its border, ~33 px left of the column above.</summary>
-        static void AlignTitles(Transform pair, float fullRowW)
-        {
-            if (pair == null || fullRowW <= 0f) return;
-            var inset = Mathf.Round(fullRowW * .06f);
-            for (var i = 0; i < pair.childCount; i++)
+            /// <summary>Q7: CREDITS takes the short share of the pair, the sign-out (the longer words) the rest; the pair is as tall
+            /// as its taller row.</summary>
+            public static void Share(Transform pair, Button credits)
             {
-                if (!(pair.GetChild(i).Find("Title") is RectTransform t)) continue;
+                var hmax = 0f;
+                for (var i = 0; i < pair.childCount; i++)
+                {
+                    var c = pair.GetChild(i);
+                    if (!c.TryGetComponent(out LayoutElement le)) le = c.gameObject.AddComponent<LayoutElement>();
+                    le.flexibleWidth = credits != null && c == credits.transform ? 1f : 1.9f;
+                    le.minWidth = 0f;
+                    le.preferredWidth = 0f;
+                    hmax = Mathf.Max(hmax, Mathf.Max(le.minHeight, le.preferredHeight));
+                }
+
+                if (hmax > 0f && pair.TryGetComponent(out LayoutElement pl)) pl.minHeight = pl.preferredHeight = hmax;
+            }
+
+            /// <summary>Q7c: the pair's left word (CREDITS) starts where every full-width row's does. ListRow insets a title by 6 % of
+            /// its own row, so in the narrow CREDITS half the word sat against its border, ~33 px left of the column above. Q7d: only
+            /// the left half: the sign-out starts mid-line anyway, and the wider inset wrapped its words on a portrait sheet.</summary>
+            public static void AlignLeft(Transform pair, float fullRowW)
+            {
+                if (pair == null || fullRowW <= 0f || pair.childCount == 0) return;
+                if (!(pair.GetChild(0).Find("Title") is RectTransform t)) return;
                 t.anchorMin = new Vector2(0f, t.anchorMin.y);
-                t.offsetMin = new Vector2(inset, t.offsetMin.y);
+                t.offsetMin = new Vector2(Mathf.Round(fullRowW * .06f), t.offsetMin.y);
             }
         }
 
