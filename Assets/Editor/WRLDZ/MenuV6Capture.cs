@@ -1862,6 +1862,28 @@ namespace WRLDZ.EditorTools
 
                     Click(map.gameObject);
                     var tw = Time.realtimeSinceStartup;
+                    // Q8b: the descent's far beats too (the far map: the painting alone, its edges into the night, no copies)
+                    while (!SkyDescent.Started && Time.realtimeSinceStartup - tw < 20f) yield return null;
+                    if (SkyDescent.Started)
+                    {
+                        var I = CultureInfo.InvariantCulture;
+                        try
+                        {
+                            foreach (var t in new[] { 1.25f, 1.4f, 1.55f, 1.7f, 1.85f, 2.0f })
+                            {
+                                SkyDescent.ScrubT = t;
+                                yield return null;
+                                yield return null;
+                                yield return new WaitForEndOfFrame();
+                                Shot("q8_land_descent_t" + t.ToString("0.00", I), 1);
+                            }
+                        }
+                        finally
+                        {
+                            SkyDescent.ScrubT = float.NaN;
+                        }
+                    }
+
                     while ((SceneManager.GetActiveScene().name != WRLDZ.Core.AppSession.SceneOverworld || SkyDescent.Running) &&
                            Time.realtimeSinceStartup - tw < 25f)
                         yield return null;

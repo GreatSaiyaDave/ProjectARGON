@@ -15,6 +15,11 @@ namespace WRLDZ.UI
     public class OverworldUI : MonoBehaviour
     {
         RectTransform _mapContent, _mapRoot, _avatar, _weatherFxRoot;
+
+        /// <summary>Q8b: the map content's parent, stretched over MapRoot with its pivot on the player's screen point: the sky
+        /// transitions scale this, so they zoom about the player's spot whatever the GPS pan (the content itself keeps scale 1
+        /// and its pan position).</summary>
+        RectTransform _mapZoom;
         Image _mapRootImg;
         Color _mapNight;
         Text _status, _rankLabel, _xpLabel, _envLabel, _currencyLine, _curDigi, _curCoins, _curEnergy;
@@ -84,14 +89,16 @@ namespace WRLDZ.UI
         /// <summary>Q8 (owner 2026-11-09: "Increase these button sizes to better match the height of the menu bar"): on the
         /// universe dock the button is the drawn puzzle's box (its hit area stays inside the band), and the medallion overhangs
         /// it: AssembledPuzzle's camera draws the puzzle .427 of its texture tall, its middle .543 up from the bottom (over a
-        /// turn, q8/puzzle_sil.py), so a 352 px medallion draws it ~150 px tall, centred on the button in the 186 px band.</summary>
-        const float CosmosPuzzleBoxPx = 164f, CosmosPuzzleMedalPx = 352f, MedalPuzzleMid = .543f;
+        /// turn, q8/puzzle_sil.py), so a 336 px medallion draws it ~143 px tall, centred on the button in the 186 px band (Q8b:
+        /// 352 left its hovered ring and tip a few px off the slate's rim).</summary>
+        const float CosmosPuzzleBoxPx = 164f, CosmosPuzzleMedalPx = 336f, MedalPuzzleMid = .543f;
 
         float PuzzleBoxPx => _dockCosmos ? CosmosPuzzleBoxPx : PuzzleButtonPx;
 
         /// <summary>Q8: the dock objects' drawn art (their sprites' ink, <see cref="DockInk"/>): at most this tall and wide, its
-        /// middle this far up the band (between the names' tops at ~.23 and the rim).</summary>
-        const float DockInkH = 120f, DockInkW = 150f, DockInkMid = .59f;
+        /// middle this far up the band (between the names' tops at ~.23 and the rim). Q8b: 112 at .575 (120 at .59 reached the
+        /// slate's rim on the float's ±5 px bob and the hover lift).</summary>
+        const float DockInkH = 112f, DockInkW = 150f, DockInkMid = .575f;
         float _menuGlassClosedY1 = MenuGlassClosedY1;
 
         struct MapPin
@@ -223,8 +230,15 @@ namespace WRLDZ.UI
             // Map content: a square MapWidthScreens canvas-widths wide, centred on the fixed avatar.
             // UV (0.5, 0.5) sits under the avatar and one UV = MetersPerMapWidth metres on both axes,
             // so the GPS pan (ApplyMapPanSmooth) and the pin/NPC/mote UV anchors share one scale.
+            _mapZoom = new GameObject("MapZoom", typeof(RectTransform)).GetComponent<RectTransform>();
+            _mapZoom.SetParent(mapRoot, false);
+            _mapZoom.anchorMin = Vector2.zero;
+            _mapZoom.anchorMax = Vector2.one;
+            _mapZoom.offsetMin = Vector2.zero;
+            _mapZoom.offsetMax = Vector2.zero;
+            _mapZoom.pivot = AvatarScreen;
             _mapContent = new GameObject("MapContent", typeof(RectTransform)).GetComponent<RectTransform>();
-            _mapContent.SetParent(mapRoot, false);
+            _mapContent.SetParent(_mapZoom, false);
             _mapContent.anchorMin = AvatarScreen;
             _mapContent.anchorMax = AvatarScreen;
             _mapContent.pivot = new Vector2(0.5f, 0.5f);
@@ -364,7 +378,7 @@ namespace WRLDZ.UI
                 {
                     if (_mapContent == null) yield break;
                     var s = SkyDescent.MapScale;
-                    _mapContent.localScale = new Vector3(s, s * SkyDescent.PitchY, 1f);
+                    SetMapZoom(s, s * SkyDescent.PitchY, OverworldMapWorld.FarFor(s, SkyDescent.PitchY, _panTarget));
                     StreetBodiesAlpha(0f);
                     if (you != null) you.alpha = 0f;
                     yield return null;
@@ -372,13 +386,13 @@ namespace WRLDZ.UI
             }
             else
             {
-                _mapContent.localScale = new Vector3(fromScale, fromScale, 1f);
+                SetMapZoom(fromScale, fromScale, OverworldMapWorld.FarFor(fromScale, 1f, _panTarget));
                 while (t < dur)
                 {
                     if (_mapContent == null) yield break;
                     t += Time.unscaledDeltaTime;
                     var s = Mathf.Lerp(fromScale, 1f, MenuMotion.OutCubic(t / dur));
-                    _mapContent.localScale = new Vector3(s, s, 1f);
+                    SetMapZoom(s, s, OverworldMapWorld.FarFor(s, 1f, _panTarget));
                     StreetBodiesAlpha(0f);
                     if (you != null) you.alpha = 0f;
                     yield return null;
@@ -386,7 +400,7 @@ namespace WRLDZ.UI
             }
 
             if (_mapContent == null) yield break;
-            _mapContent.localScale = Vector3.one;
+            SetMapZoom(1f, 1f, 0f);
             // Q8: landed; a puzzle tap waiting for the entry goes now, and its ascent fades the bodies from where this left them
             _mapEntering = false;
 
@@ -405,6 +419,17 @@ namespace WRLDZ.UI
 
             StreetBodiesAlpha(1f);
             if (you != null) you.alpha = youAlpha;
+        }
+
+        /// <summary>Q8b: the sky transitions' zoom and squash of the map (about the player's screen point, <see cref="_mapZoom"/>)
+        /// and its far look (<see cref="OverworldMapWorld.SetFar"/>). (1, 1, 0) is the map at rest. Callers judge the far look by
+        /// the player's real spot (_panTarget), not the smoothed pan, which starts at 0 on every map build.</summary>
+        void SetMapZoom(float x, float y, float far)
+        {
+            var z = _mapZoom != null ? _mapZoom : _mapContent;
+            if (z == null) return;
+            z.localScale = new Vector3(x, y, 1f);
+            OverworldMapWorld.SetFar(_mapContent, far, new Vector2(x, y));
         }
 
         /// <summary>Q7c: the player's body, token and companion, which all draw under the HUD's avatar slot.</summary>
@@ -1887,7 +1912,7 @@ namespace WRLDZ.UI
                     if (_mapContent != null)
                     {
                         var sc = SkyAscent.MapScale;
-                        _mapContent.localScale = new Vector3(sc, sc * SkyAscent.PitchY, 1f);
+                        SetMapZoom(sc, sc * SkyAscent.PitchY, OverworldMapWorld.FarFor(sc, SkyAscent.PitchY, _panTarget));
                     }
 
                     var bodies = SkyAscent.BodiesAlpha;
@@ -1898,7 +1923,7 @@ namespace WRLDZ.UI
                 }
 
                 // still here: the menu did not load; the map comes back as it was (under the clearing white)
-                if (_mapContent != null) _mapContent.localScale = Vector3.one;
+                SetMapZoom(1f, 1f, 0f);
                 StreetBodiesAlpha(1f);
                 if (you != null) you.alpha = youAlpha;
                 if (button != null) button.alpha = 1f;
@@ -2298,7 +2323,7 @@ namespace WRLDZ.UI
             {
                 // Q5d: the objects ride a little high so their names sit under them on the band. Q8 (owner 2026-11-09:
                 // "Increase these button sizes to better match the height of the menu bar"): each object is sized by its drawn
-                // art (DockInk), not its padded square: about 120 px tall in the 186 px band (61-75 px before)
+                // art (DockInk), not its padded square: about 112 px tall in the 186 px band (61-75 px before)
                 var inkY = barH * DockInkMid;
                 PlaceDockObject(_deckSwitchRt, -glassW * 0.40f, inkY, barH * .17f, midY);
                 PlaceDockObject(_bagRt, -glassW * 0.24f, inkY, barH * .17f, midY);
