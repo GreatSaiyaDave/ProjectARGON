@@ -58,8 +58,8 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
-            phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") || phase.StartsWith("q6") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
+            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") || phase.StartsWith("q7") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
+            phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") || phase.StartsWith("q6") || phase.StartsWith("q7") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
         static MenuV6Capture()
@@ -494,17 +494,22 @@ namespace WRLDZ.EditorTools
             // assemble-and-flash frame-stepped out and back (q1_trans_land/*.jpg, 30 fps), the DUEL choice opened through the
             // puzzle and the way back, both plans
             if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q1") || _phase.StartsWith("q2") || _phase.StartsWith("q3") ||
-                                                  _phase.StartsWith("q4") || _phase.StartsWith("q5") || _phase.StartsWith("q6")))
+                                                  _phase.StartsWith("q4") || _phase.StartsWith("q5") || _phase.StartsWith("q6") ||
+                                                  _phase.StartsWith("q7")))
                 yield return Q1Shots();
             // Q3 (2026-11-01, the Tesla cracks, the constellation lanes, the staggered turning pieces with floating titles, the
             // aura, the bag's fade, the eye flash): stills, a 14 s idle sequence (q3_idle_land/*.jpg, 15 fps), every piece lit,
             // the transition out and back (q3_trans_land/*.jpg, 30 fps) with the flash's centre and the bag / label alphas
             if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q3") || _phase.StartsWith("q4") || _phase.StartsWith("q5") ||
-                                                  _phase.StartsWith("q6")))
+                                                  _phase.StartsWith("q6") || _phase.StartsWith("q7")))
                 yield return Q3Shots();
             // Q4a: each piece opens its screen in one tap (a still 2.2 s after the tap: past the flash)
-            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q4") || _phase.StartsWith("q5") || _phase.StartsWith("q6")))
+            if (!string.IsNullOrEmpty(_phase) && (_phase.StartsWith("q4") || _phase.StartsWith("q5") || _phase.StartsWith("q6") ||
+                                                  _phase.StartsWith("q7")))
                 yield return Q4Shots();
+            // Q7: no floating piece reaches his eye over three minutes of menu time; the Ring is gone (both plans)
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q7"))
+                yield return Q7Checks();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q2"))
@@ -519,7 +524,12 @@ namespace WRLDZ.EditorTools
             var mapRoute = "missing";
             if (map != null)
             {
+                // Q7: the menu -> map transition as the owner sees it (the clock running): the assemble and the flash in real
+                // time, then the sky descent's beats held one by one
+                var q7 = !string.IsNullOrEmpty(_phase) && _phase.StartsWith("q") && string.CompareOrdinal(_phase, "q7") >= 0;
+                if (q7) MenuV6Clock.Unfreeze();
                 Click(map.gameObject);
+                if (q7) yield return Q7Descent();
                 var tm = Time.realtimeSinceStartup;
                 while (SceneManager.GetActiveScene().name != "Overworld" && Time.realtimeSinceStartup - tm < 15f)
                     yield return null;
@@ -562,6 +572,114 @@ namespace WRLDZ.EditorTools
             try { File.WriteAllText(Path.Combine(_out, "session.json"), j.ToString()); }
             catch (Exception ex) { _notes.Add("session.json: " + ex.Message); }
             Finish(ok, fail);
+        }
+
+        /// <summary>Q7: the floating pieces never reach his eye (menu time 0..180 s, every .25 s, both plans: expected 0) and no
+        /// Ring node is left showing; a still per plan with the eye open.</summary>
+        IEnumerator Q7Checks()
+        {
+            foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+            {
+                yield return SetSize(w, h);
+                var menu = Rebuild();
+                yield return Wait(1.6f);
+                var stone = menu != null ? menu.Stone : null;
+                var rig = stone != null ? stone.Puzzle : null;
+                if (rig == null)
+                {
+                    _notes.Add("q7 " + lay + ": no puzzle rig");
+                    continue;
+                }
+
+                // the loops' arithmetic, then the pieces as drawn (their meshes projected through the rig's camera) against
+                // the eye itself and against the whole kept zone (the breach + margin)
+                int arith = 0, eyeHits = 0, eyeBoxes = 0, zoneHits = 0;
+                float eyeWorst = 0f, zoneWorst = 0f, eyeWorstT = 0f;
+                var eye = PuzzleMenu.EyeRect(stone.Layout);
+                for (var t = 0f; t <= 180f; t += 1f)
+                {
+                    if (rig.FloatsInKeepClear(t) > 0) arith++;
+                    rig.PoseAt(t);
+                    var n = rig.DrawnFloatsOver(eye, out var ew, out var eb);
+                    eyeHits += n;
+                    eyeBoxes += eb;
+                    if (ew > eyeWorst)
+                    {
+                        eyeWorst = ew;
+                        eyeWorstT = t;
+                    }
+
+                    zoneHits += rig.DrawnFloatsOver(rig.KeepClear, out var zw, out _);
+                    zoneWorst = Mathf.Max(zoneWorst, zw);
+                }
+
+                var shown = new List<string>();
+                foreach (var tr in menu.MenuCanvas.GetComponentsInChildren<Transform>(false))
+                    if (tr != null && PuzzleMenu.IsRingNode(tr.name))
+                        shown.Add(tr.name);
+                var I = CultureInfo.InvariantCulture;
+                _notes.Add("q7 " + lay + ": eye " + eye + ", kept zone " + rig.KeepClear + "; over 0..180 s (1 s steps, " +
+                           rig.PieceCount + " pieces): loop arithmetic in the zone " + arith + " samples; drawn pieces over the eye " +
+                           eyeHits + " (deepest " + eyeWorst.ToString("0.0", I) + " px at t " + eyeWorstT.ToString("0", I) +
+                           "; projected boxes touching it " + eyeBoxes + "), over the kept zone " + zoneHits + " (deepest " +
+                           zoneWorst.ToString("0.0", I) + " px); Ring nodes showing: " + (shown.Count == 0 ? "none" : string.Join(", ", shown)));
+                foreach (var t in new[] { 9f, 38f, 61f })
+                {
+                    MenuV6Clock.Freeze(t);
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Shot("q7_" + lay + "_idle_t" + t.ToString("0", CultureInfo.InvariantCulture), 1);
+                }
+
+                MenuV6Clock.Unfreeze();
+            }
+        }
+
+        /// <summary>Q7: WORLD MAP has just been tapped (the clock running): the assemble at .45 / .85 s, then, once the map has
+        /// loaded and settled under the white, the sky descent's timeline held at its beats (q7_land_descent_t*.png), then let
+        /// go to its end.</summary>
+        IEnumerator Q7Descent()
+        {
+            var I = CultureInfo.InvariantCulture;
+            var t0 = Time.realtimeSinceStartup;
+            foreach (var at in new[] { .45f, .85f })
+            {
+                while (Time.realtimeSinceStartup - t0 < at && !SkyDescent.Running) yield return null;
+                yield return new WaitForEndOfFrame();
+                Shot("q7_land_descent_asm" + at.ToString("0.00", I), 1);
+            }
+
+            var tw = Time.realtimeSinceStartup;
+            while (!SkyDescent.Started && Time.realtimeSinceStartup - tw < 20f) yield return null;
+            if (!SkyDescent.Started)
+            {
+                _notes.Add("q7: the sky descent never started (running " + SkyDescent.Running + ", scene " +
+                           SceneManager.GetActiveScene().name + ")");
+                yield break;
+            }
+
+            _notes.Add("q7: the sky descent started " + (Time.realtimeSinceStartup - t0).ToString("0.00", I) +
+                       " s after the tap (the map loaded under the white)");
+            try
+            {
+                foreach (var t in new[] { 0f, .18f, .35f, .6f, .9f, 1.1f, 1.25f, 1.4f, 1.55f, 1.7f, 1.85f, 2.0f, 2.2f })
+                {
+                    SkyDescent.ScrubT = t;
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Shot("q7_land_descent_t" + t.ToString("0.00", I), 1);
+                }
+            }
+            finally
+            {
+                SkyDescent.ScrubT = float.NaN;
+            }
+
+            tw = Time.realtimeSinceStartup;
+            while (SkyDescent.Running && Time.realtimeSinceStartup - tw < 10f) yield return null;
+            _notes.Add("q7: the sky descent " + (SkyDescent.Running ? "is STILL running after 10 s" : "ended"));
         }
 
         /// <summary>

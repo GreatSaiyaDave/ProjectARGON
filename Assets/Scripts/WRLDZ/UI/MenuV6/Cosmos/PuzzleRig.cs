@@ -118,6 +118,12 @@ namespace WRLDZ.UI.MenuV6
         public int PieceCount => _items.Count;
         public RenderTexture Texture => _rt;
 
+        /// <summary>Q7 (owner, 2026-11-08: "Make sure none of the floating pieces obscure the blinking Umbrax eye on the main
+        /// menu"): the stage rect (px, y down) no floating piece may enter, his eye in its breach; set before <see cref="Begin"/>
+        /// (an empty rect: none). Each floating loop that would cross it is moved clear once, at build (<see cref="KeepOut"/>),
+        /// so the loops stay smooth.</summary>
+        public Rect KeepClear;
+
         /// <summary>Q3: the highlighted pieces' aura (null without its shader).</summary>
         public PuzzleAuras Auras => _auras;
         public Camera Cam => _cam;
@@ -286,6 +292,8 @@ namespace WRLDZ.UI.MenuV6
                     FloatPx = 90f + 80f * R()
                 };
                 if (it.Axis.sqrMagnitude < 1e-4f) it.Axis = Vector3.up;
+                if (KeepClear.width > 0f && KeepClear.height > 0f)
+                    it.C = KeepOut.Clear(it.C, it.A, KeepOut.Reach(it.FloatPx, p.Radius), KeepClear, _stage);
                 _items.Add(it);
             }
 
@@ -567,6 +575,133 @@ namespace WRLDZ.UI.MenuV6
                 return Quaternion.Euler(s.Tilt.x + Mathf.Sin(t * .29f + seed * 5f) * 10f,
                     Mathf.Sin(t * .21f + seed * 7f) * 18f, s.Tilt.y + t * s.Spin + seed * 360f);
             }
+        }
+
+        /// <summary>
+        /// Q7: keeps the floating loops off a stage rect (his eye). A floating piece's centre runs a Lissajous loop inside
+        /// C ± A (<see cref="FloatPose"/>) and its drawn size is its FloatPx on screen whatever its depth (<see cref="World"/>
+        /// keeps the screen place), so the loop's box grown by the piece's reach never meeting the rect means the piece never
+        /// covers it. A loop that would is moved the shortest way clear, its centre on the stage when it can be (else up to a
+        /// reach past its edge).
+        /// </summary>
+        public static class KeepOut
+        {
+            /// <summary>How far a piece reaches from its centre on screen (px): its longest side (Extent) is drawn FloatPx long and
+            /// it turns about its pivot, so its farthest vertex (<paramref name="radius"/> Extents out, at least .5) can point
+            /// anywhere; + 6 % for the perspective of its near side.</summary>
+            public static float Reach(float floatPx, float radius) => floatPx * Mathf.Max(.5f, radius) * 1.06f;
+
+            public static bool Meets(Vector3 c, Vector3 a, float reach, Rect k) =>
+                c.x + a.x + reach > k.xMin && c.x - a.x - reach < k.xMax &&
+                c.y + a.y + reach > k.yMin && c.y - a.y - reach < k.yMax;
+
+            public static Vector3 Clear(Vector3 c, Vector3 a, float reach, Rect k, Rect stage)
+            {
+                if (!Meets(c, a, reach, k)) return c;
+                // the four ways out at full sway: on the stage first, then up to a reach past its edge (a piece may hang off
+                // the screen), then any
+                var ways = new[]
+                {
+                    new Vector2(k.xMin - a.x - reach - 1f, c.y), new Vector2(k.xMax + a.x + reach + 1f, c.y),
+                    new Vector2(c.x, k.yMin - a.y - reach - 1f), new Vector2(c.x, k.yMax + a.y + reach + 1f)
+                };
+                foreach (var slack in new[] { 0f, reach, float.MaxValue })
+                {
+                    var best = Vector2.zero;
+                    var bestD = float.MaxValue;
+                    foreach (var w in ways)
+                    {
+                        if (w.x < -slack || w.x > stage.width + slack || w.y < -slack || w.y > stage.height + slack) continue;
+                        var d = Mathf.Abs(w.x - c.x) + Mathf.Abs(w.y - c.y);
+                        if (d >= bestD) continue;
+                        bestD = d;
+                        best = w;
+                    }
+
+                    if (bestD < float.MaxValue) return new Vector3(best.x, best.y, c.z);
+                }
+
+                return c;
+            }
+        }
+
+        /// <summary>Q7 (tests, captures): the floating pieces (in the menu: the ones that hold no button) whose loop reaches
+        /// into <see cref="KeepClear"/> at menu time <paramref name="t"/>, by <see cref="KeepOut.Reach"/>. 0 when no rect is
+        /// set or the pieces are not built (edit mode).</summary>
+        public int FloatsInKeepClear(float t)
+        {
+            var k = KeepClear;
+            if (k.width <= 0f || k.height <= 0f) return 0;
+            var n = 0;
+            foreach (var it in _items)
+            {
+                if (it.Slot >= 0 && it.Slot < Slots.Count) continue;
+                var x = it.C.x + it.A.x * Mathf.Sin(t * it.W.x + it.Ph.x);
+                var y = it.C.y + it.A.y * Mathf.Sin(t * it.W.y + it.Ph.y);
+                var r = KeepOut.Reach(it.FloatPx, it.P.Radius);
+                if (x + r > k.xMin && x - r < k.xMax && y + r > k.yMin && y - r < k.yMax) n++;
+            }
+
+            return n;
+        }
+
+        /// <summary>Q7 (captures): pose every piece at menu time <paramref name="t"/> now (as the next frame would).</summary>
+        public void PoseAt(float t)
+        {
+            if (_cam == null) return;
+            Apply(t);
+        }
+
+        /// <summary>Q7 (captures): the floating pieces as drawn this pose, measured: each one's mesh projected through the rig's
+        /// camera onto the stage (px, y down). Returns how many have a vertex inside <paramref name="r"/> (and how deep, px);
+        /// <paramref name="boxes"/> counts the pieces whose projected box merely touches it (a conservative bound: 0 boxes means
+        /// certainly clear). Independent of <see cref="KeepOut"/>'s arithmetic.</summary>
+        public int DrawnFloatsOver(Rect r, out float worstPx, out int boxes)
+        {
+            worstPx = 0f;
+            boxes = 0;
+            if (_cam == null) return 0;
+            var n = 0;
+            foreach (var it in _items)
+            {
+                if (it.Slot >= 0 && it.Slot < Slots.Count && Current == Mode.Main) continue;
+                if (it.R == null || !it.R.enabled || it.P.Mesh == null) continue;
+                var verts = it.P.Mesh.vertices;
+                var m = it.T.localToWorldMatrix;
+                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                foreach (var v in verts)
+                {
+                    var vp = _cam.WorldToViewportPoint(m.MultiplyPoint3x4(v));
+                    var sx = vp.x * _stage.width;
+                    var sy = (1f - vp.y) * _stage.height;
+                    if (sx < x0) x0 = sx;
+                    if (sx > x1) x1 = sx;
+                    if (sy < y0) y0 = sy;
+                    if (sy > y1) y1 = sy;
+                }
+
+                var ox = Mathf.Min(x1, r.xMax) - Mathf.Max(x0, r.xMin);
+                var oy = Mathf.Min(y1, r.yMax) - Mathf.Max(y0, r.yMin);
+                if (ox <= 0f || oy <= 0f) continue;
+                boxes++;
+                // the projected box overlaps: count it only if a vertex itself lands inside (the box of a turned piece is
+                // larger than the piece)
+                var inside = 0f;
+                foreach (var v in verts)
+                {
+                    var vp = _cam.WorldToViewportPoint(m.MultiplyPoint3x4(v));
+                    var sx = vp.x * _stage.width;
+                    var sy = (1f - vp.y) * _stage.height;
+                    if (sx <= r.xMin || sx >= r.xMax || sy <= r.yMin || sy >= r.yMax) continue;
+                    inside = Mathf.Max(inside, Mathf.Min(Mathf.Min(sx - r.xMin, r.xMax - sx), Mathf.Min(sy - r.yMin, r.yMax - sy)));
+                }
+
+                if (inside <= 0f) continue;
+                n++;
+                worstPx = Mathf.Max(worstPx, inside);
+            }
+
+            return n;
         }
 
         /// <summary>Q3: a slot's float this frame (stage px, y down), shared by its piece and its label.</summary>

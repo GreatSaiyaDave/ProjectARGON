@@ -243,11 +243,14 @@ namespace WRLDZ.UI
             // Puzzle transition: the pieces assemble into the whole puzzle, the screen flashes once,
             // and the world map loads at the flash. Without the rig (edit mode, Battery Saver, kill
             // switch) the map loads at once, as before.
+            // Q7 (owner 2026-11-08: "the puzzle assembling, flashing, then show a sky before zooming downward to the world
+            // map. Think the Skyrim skills menu transition"): at the flash the sky takes the screen and the map loads under
+            // it (SkyDescent), then the view tilts down onto the map
             var rig = _v6 != null ? _v6.Puzzle : null;
             Debug.Log($"[WRLDZ] GoOverworld: v6={_v6 != null} rig={rig != null} canTransition={rig != null && rig.CanTransition} frozen={MenuV6Clock.Frozen}");
             if (rig != null && rig.CanTransition && !MenuV6Clock.Frozen)
             {
-                rig.Transition(() => AppSession.Ensure().GoOverworld(), PuzzleRig.Mode.Away);
+                rig.Transition(() => SkyDescent.Begin(() => AppSession.Ensure().GoOverworld()), PuzzleRig.Mode.Away);
                 return;
             }
             AppSession.Ensure().GoOverworld();

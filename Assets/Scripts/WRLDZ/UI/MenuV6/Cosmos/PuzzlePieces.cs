@@ -15,6 +15,10 @@ namespace WRLDZ.UI.MenuV6
         public Vector3 Home;
         public Vector3 Face;
         public float Extent;
+
+        /// <summary>Q7: the farthest vertex from the piece's pivot (its mesh origin, which it turns about), in Extents (the
+        /// owner's pieces: .61 to .84).</summary>
+        public float Radius;
     }
 
     /// <summary>
@@ -103,10 +107,12 @@ namespace WRLDZ.UI.MenuV6
             m.RecalculateBounds();
             var b = m.bounds;
             var ext = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+            var far = 0f;
+            foreach (var v in pos) far = Mathf.Max(far, v.sqrMagnitude);
             return new PuzzlePiece
             {
                 Name = name, Mesh = m, Home = home, Face = face.sqrMagnitude > 1e-6f ? face.normalized : Vector3.back,
-                Extent = Mathf.Max(1e-3f, ext)
+                Extent = Mathf.Max(1e-3f, ext), Radius = Mathf.Sqrt(far) / Mathf.Max(1e-3f, ext)
             };
         }
 

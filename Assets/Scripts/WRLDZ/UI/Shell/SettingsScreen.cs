@@ -8,6 +8,8 @@ namespace WRLDZ.UI.Shell
     /// <summary>
     /// Settings sheet — same Battle City capsule chrome as hub overlays.
     /// Menu size & transparency prefs apply live to deck + systems menus (AR + phone).
+    /// Q7 (owner, 2026-11-08): the rows are <see cref="SettingsRows"/>: an on / off option carries an ON / OFF switch, a
+    /// many-way option its value at the right end.
     /// </summary>
     public static class SettingsScreen
     {
@@ -29,7 +31,7 @@ namespace WRLDZ.UI.Shell
             }
 
             frame = DualMenuPresenter.BuildFrame(
-                parent, "SETTINGS", "Menu size · device", Close);
+                parent, "SETTINGS", "Tap a row to change it", Close);
             var body = frame.BodyHost;
             var well = frame.Root != null ? frame.Root.Find("BodyWell")?.GetComponent<Image>() : null;
 
@@ -73,38 +75,11 @@ namespace WRLDZ.UI.Shell
             return frame.Root;
         }
 
-        static void CycleRow(Transform list, System.Func<string> labelFn, System.Action onCycle)
-        {
-            Button btn = null;
-            btn = HubChrome.ListRow(list, labelFn(), () =>
-            {
-                onCycle?.Invoke();
-                var t = btn.transform.Find("Title")?.GetComponent<Text>();
-                if (t != null) t.text = labelFn();
-            });
-        }
+        static void CycleRow(Transform list, System.Func<string> labelFn, System.Action onCycle) =>
+            SettingsRows.Cycle(list, labelFn, onCycle);
 
-        /// <summary>On/off row that starts from the stored value (<paramref name="initial"/>).</summary>
-        static void Toggle(Transform list, string label, bool initial, System.Action<bool> onChange = null)
-        {
-            var on = initial;
-            Button btn = null;
-            void Paint()
-            {
-                var t = btn.transform.Find("Title")?.GetComponent<Text>();
-                if (t != null)
-                    t.color = on ? DuelystUi.Cyan : DuelystUi.TextCream;
-                HubChrome.LiftPlate(btn.GetComponent<Image>(),
-                    on ? DuelystUi.Gold : DuelystUi.Cyan);
-            }
-
-            btn = HubChrome.ListRow(list, label, () =>
-            {
-                on = !on;
-                Paint();
-                onChange?.Invoke(on);
-            });
-            if (on) Paint();
-        }
+        /// <summary>On/off row that starts from the stored value (<paramref name="initial"/>): its ON / OFF switch.</summary>
+        static void Toggle(Transform list, string label, bool initial, System.Action<bool> onChange = null) =>
+            SettingsRows.Toggle(list, label, initial, onChange);
     }
 }

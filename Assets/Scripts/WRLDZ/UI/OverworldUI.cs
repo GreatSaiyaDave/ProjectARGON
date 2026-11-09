@@ -310,23 +310,42 @@ namespace WRLDZ.UI
 
         /// <summary>Entry motion after the puzzle flash: the map starts small and centred (the world
         /// viewed from the sky) and zooms down to full size. The night underlay stays opaque the
-        /// whole time so the screen is never blank.</summary>
+        /// whole time so the screen is never blank. Q7: from the menu's WORLD MAP, <see cref="SkyDescent"/>
+        /// drives it (the sky, then the tilt down onto the map).</summary>
         IEnumerator MapEnterCo()
         {
             const float dur = 0.9f;
             const float fromScale = 0.22f;
             var t = 0f;
             if (_mapContent == null) yield break;
-            _mapContent.localScale = new Vector3(fromScale, fromScale, 1f);
-            while (t < dur)
+            if (SkyDescent.Running)
             {
-                if (_mapContent == null) yield break;
-                t += Time.unscaledDeltaTime;
-                var s = Mathf.Lerp(fromScale, 1f, MenuMotion.OutCubic(t / dur));
-                _mapContent.localScale = new Vector3(s, s, 1f);
-                StreetBodiesAlpha(0f);
-                yield return null;
+                // Q7: from the menu's WORLD MAP the sky descent drives the zoom: the map waits far below under the sky, comes
+                // up at a grazing angle (squashed) and straightens as it zooms in
+                while (SkyDescent.Running)
+                {
+                    if (_mapContent == null) yield break;
+                    var s = SkyDescent.MapScale;
+                    _mapContent.localScale = new Vector3(s, s * SkyDescent.PitchY, 1f);
+                    StreetBodiesAlpha(0f);
+                    yield return null;
+                }
             }
+            else
+            {
+                _mapContent.localScale = new Vector3(fromScale, fromScale, 1f);
+                while (t < dur)
+                {
+                    if (_mapContent == null) yield break;
+                    t += Time.unscaledDeltaTime;
+                    var s = Mathf.Lerp(fromScale, 1f, MenuMotion.OutCubic(t / dur));
+                    _mapContent.localScale = new Vector3(s, s, 1f);
+                    StreetBodiesAlpha(0f);
+                    yield return null;
+                }
+            }
+
+            if (_mapContent == null) yield break;
             _mapContent.localScale = Vector3.one;
 
             // Q6a: the street duelists' 3D bodies draw at full size whatever the map's scale, so they wait for the zoom

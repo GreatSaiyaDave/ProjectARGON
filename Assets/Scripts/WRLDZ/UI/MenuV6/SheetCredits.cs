@@ -103,12 +103,15 @@ namespace WRLDZ.UI.MenuV6
             v.padding = src != null ? new RectOffset(src.padding.left, src.padding.right, 2, src.padding.bottom) : new RectOffset(4, 4, 2, 4);
             foot.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             HubChrome.ListHead(foot.transform, "ABOUT");
-            HubChrome.ListRow(foot.transform, RowLabel, () =>
+            // Q7: on a wide sheet CREDITS and the sign-out share one line (the list above keeps the room)
+            var pair = PairRow(foot.transform, body, list);
+            var credits = HubChrome.ListRow(pair != null ? pair : foot.transform, RowLabel, () =>
             {
                 FreeUiKit.PlaySelect();
                 Open(modalHost);
             });
-            AddSignOut(foot.transform);
+            AddSignOut(pair != null ? pair : foot.transform);
+            if (pair != null) Share(pair, credits);
             LayoutRebuilder.ForceRebuildLayoutImmediate(frt);
             var footH = LayoutUtility.GetPreferredHeight(frt);
 
@@ -119,11 +122,65 @@ namespace WRLDZ.UI.MenuV6
             var vrt = view.GetComponent<RectTransform>();
             vrt.anchorMin = Vector2.zero;
             vrt.anchorMax = Vector2.one;
-            vrt.offsetMin = new Vector2(0f, footH + 4f);
+            vrt.offsetMin = new Vector2(0f, footH + FootGap);
             vrt.offsetMax = Vector2.zero;
             list.SetParent(vrt, false);
             FitList(list);
             return true;
+        }
+
+        /// <summary>Q7: the room between the list's viewport and the pinned footer.</summary>
+        const float FootGap = 12f;
+
+        /// <summary>Q7: a scrolling list's rows fade into the viewport's edges (px) instead of being cut.</summary>
+        const int ScrollSoftness = 22;
+
+        /// <summary>Q7: a one-line pair under ABOUT when the body is wide enough for both words on one line (about 26 times
+        /// the list rows' title size); null on a narrow sheet (the two rows stack, as before).</summary>
+        static Transform PairRow(Transform foot, RectTransform body, RectTransform list)
+        {
+            if (foot == null || body == null) return null;
+            var fs = 0f;
+            if (list != null)
+                foreach (var b in list.GetComponentsInChildren<Button>(true))
+                {
+                    var t = b.transform.Find("Title");
+                    var tt = t != null ? t.GetComponent<Text>() : null;
+                    if (tt == null) continue;
+                    fs = tt.fontSize;
+                    break;
+                }
+
+            var w = body.rect.width;
+            if (fs <= 0f || w < fs * 26f) return null;
+            var go = new GameObject("AboutPair", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            go.transform.SetParent(foot, false);
+            var h = go.GetComponent<HorizontalLayoutGroup>();
+            h.spacing = Mathf.Round(fs * .5f);
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            h.childForceExpandWidth = false;
+            h.childForceExpandHeight = true;
+            go.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            return go.transform;
+        }
+
+        /// <summary>Q7: CREDITS takes the short share of the pair, the sign-out (the longer words) the rest; the pair is as tall
+        /// as its taller row.</summary>
+        static void Share(Transform pair, Button credits)
+        {
+            var hmax = 0f;
+            for (var i = 0; i < pair.childCount; i++)
+            {
+                var c = pair.GetChild(i);
+                if (!c.TryGetComponent(out LayoutElement le)) le = c.gameObject.AddComponent<LayoutElement>();
+                le.flexibleWidth = credits != null && c == credits.transform ? 1f : 1.9f;
+                le.minWidth = 0f;
+                le.preferredWidth = 0f;
+                hmax = Mathf.Max(hmax, Mathf.Max(le.minHeight, le.preferredHeight));
+            }
+
+            if (hmax > 0f && pair.TryGetComponent(out LayoutElement pl)) pl.minHeight = pl.preferredHeight = hmax;
         }
 
         /// <summary>
@@ -151,6 +208,8 @@ namespace WRLDZ.UI.MenuV6
             rt.pivot = new Vector2(rt.pivot.x, 1f);
             rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, 0f);
             rt.sizeDelta = new Vector2(rt.sizeDelta.x, need);
+            // Q7: the rows fade into the viewport's edges (a row half under the edge no longer reads as cut)
+            if (vp.TryGetComponent(out RectMask2D vm)) vm.softness = new Vector2Int(0, ScrollSoftness);
             var sr = vp.gameObject.AddComponent<ScrollRect>();
             sr.horizontal = false;
             sr.vertical = true;

@@ -9,7 +9,8 @@ namespace WRLDZ.UI.MenuV6
     /// <summary>
     /// Q1: the main menu in the universe. Applied to the built Stone (<see cref="MenuV6Stage"/>, its last build step): the
     /// stone room, the Stone and its torch give way to <see cref="CosmosSky"/>; the breach with his eye (still blinking),
-    /// the Millennium Ring's echo, the vignette and the slates' content stay; the slates stand on glass plates
+    /// the vignette and the slates' content stay (Q7, owner 2026-11-08: "Remove the blue millennium ring from the main menu":
+    /// the Ring's echo and the Ring over the WORLD MAP card's city go, <see cref="HideRing"/>); the slates stand on glass plates
     /// (<see cref="GlassPlate"/>); each main-menu control holds one piece of the owner's puzzle (<see cref="Table"/>,
     /// <see cref="PuzzleRig"/>) and keeps its name, hit area and handler.
     /// <para>Q3 (owner, 2026-11-01): the pieces stand staggered (<see cref="Stagger"/>: each its own offset, size, lean and
@@ -86,11 +87,20 @@ namespace WRLDZ.UI.MenuV6
             "room", "nut", "stone_A", "stone_B", "torch_pool_b0", "torch_pool_b1", "stone_emiBlur", "stone_emi",
             "recess_bazaar_picto", "recess_story_picto", "recess_view_picto", "door_ring_add", "smoke", "motes_add",
             "flame_glow_add", "flame_tongues", "nut_twinkle_add", "keystone_over_f0", "keystone_over_f1",
-            "keystone_add_flick0"
+            "keystone_add_flick0", "ring_refract", "ring_echo_add"   // Q7: the Ring's echo
         };
 
         /// <summary>The Stone's idle rigs that go with them (by rig name).</summary>
-        public static readonly string[] HiddenRigs = { "recess", "door", "motes", "flame", "nut", "keystone" };
+        public static readonly string[] HiddenRigs = { "recess", "door", "motes", "flame", "nut", "keystone", "ringEcho" };
+
+        /// <summary>Q7: the blue Millennium Ring's own nodes, by name prefix, anywhere under the stage: the echo's hover zone
+        /// ("RingEcho") and its drawn layers ("RingEcho_ring", "RingEcho_rays" ...), and the Ring over the WORLD MAP card's
+        /// city ("Niche_Ring_..."; RingDraw names each layer "&lt;name&gt;_&lt;part&gt;").</summary>
+        public static readonly string[] RingNodes = { "RingEcho", "Niche_Ring" };
+
+        /// <summary>Q7: the margin (stage px) kept round his eye's breach, and the breach's largest growth on the omen
+        /// (DreadMath.BreachGrow: 1 + .02 x the omen).</summary>
+        public const float EyeMargin = 18f, EyeGrow = 1.12f;
 
         /// <summary>Q3: the Stone's crack nodes the Tesla cracks replace (by name, anywhere under the stage): the grade's
         /// crack copy, the black bolts that strike along the old breaks, Nut's fracture (Nut is gone) and (Q3c) the purple
@@ -244,6 +254,13 @@ namespace WRLDZ.UI.MenuV6
             // Q3 (owner: "remove 'Season 1 duelist kingdom'"): the slate's season caption and its rule
             HideSeasonCaption(parts.Stage, hidden);
 
+            // Q7: the blue Millennium Ring goes (its echo, its hover zone, the WORLD MAP card's Ring), and its rig stops
+            HideRing(parts.Stage, hidden);
+            if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "ringEcho");
+            // ... and when the WORLD MAP card's live window did not build (no rigs file, a missing part), its baked still
+            // carries the same Ring: the card keeps its frame and its words, without the picture
+            HideNicheStillWithoutRig(parts, hidden);
+
             // the Stone's layers that the universe replaces, last
             Hide(parts, hidden);
             if (tesla != null)
@@ -270,6 +287,10 @@ namespace WRLDZ.UI.MenuV6
             stage.CosmosHidden.AddRange(hidden);
             var holder = rig.gameObject.AddComponent<CosmosKeepHidden>();
             holder.Targets = hidden;
+
+            // Q7 (owner: "Make sure none of the floating pieces obscure the blinking Umbrax eye"): the loops keep off his eye
+            rig.KeepClear = EyeZone(layout);
+            WarnIfSlotsMeet(rig, EyeRect(layout));
 
             if (WRLDZ.UI.DuelDiskMenuUI.DisassembleFromMap)
             {
@@ -303,6 +324,92 @@ namespace WRLDZ.UI.MenuV6
             var lpTop = pieceBottom + 4f;
             Move(new[] { "Lp", "LpCap" }, layout.DoorLp, lpTop);
             Move(new[] { "DeckCap", "DeckCount" }, layout.DoorDeck, lpTop + Mathf.Max(layout.DoorLp.height, 16f) + 4f);
+        }
+
+        /// <summary>Q7: his eye's place on the stage (px, y down): the breach around it (the lid layers and the eye), grown to
+        /// the omen's largest breach about its centre, plus <see cref="EyeMargin"/>. Empty when the layout has none.</summary>
+        public static Rect EyeZone(MenuV6Layout layout)
+        {
+            if (layout == null) return Rect.zero;
+            var any = false;
+            var r = Rect.zero;
+            foreach (var id in new[] { "breach_over", "breach_under", "eye_11", "eye_13" })
+            {
+                var L = layout.LayerById(id);
+                if (L == null || L.Rect.width <= 0f || L.Rect.height <= 0f) continue;
+                r = any ? Rect.MinMaxRect(Mathf.Min(r.xMin, L.Rect.xMin), Mathf.Min(r.yMin, L.Rect.yMin),
+                    Mathf.Max(r.xMax, L.Rect.xMax), Mathf.Max(r.yMax, L.Rect.yMax)) : L.Rect;
+                any = true;
+            }
+
+            if (!any) return Rect.zero;
+            var c = r.center;
+            var half = r.size * (.5f * EyeGrow) + Vector2.one * EyeMargin;
+            return Rect.MinMaxRect(c.x - half.x, c.y - half.y, c.x + half.x, c.y + half.y);
+        }
+
+        /// <summary>Q7: the eye itself on the stage (px, y down): its flipbook layers (eye_11, eye_13), no margin. Empty when the
+        /// layout has none.</summary>
+        public static Rect EyeRect(MenuV6Layout layout)
+        {
+            if (layout == null) return Rect.zero;
+            var any = false;
+            var r = Rect.zero;
+            foreach (var id in new[] { "eye_11", "eye_13" })
+            {
+                var L = layout.LayerById(id);
+                if (L == null || L.Rect.width <= 0f || L.Rect.height <= 0f) continue;
+                r = any ? Rect.MinMaxRect(Mathf.Min(r.xMin, L.Rect.xMin), Mathf.Min(r.yMin, L.Rect.yMin),
+                    Mathf.Max(r.xMax, L.Rect.xMax), Mathf.Max(r.yMax, L.Rect.yMax)) : L.Rect;
+                any = true;
+            }
+
+            return any ? r : Rect.zero;
+        }
+
+        /// <summary>Q7: a menu button's piece (they sway in place, a lit one grows 12 %) that can reach his eye is a layout
+        /// fault: said once. The piece's reach is its box x .84 (the owner's pieces reach at most .84 of their longest side
+        /// from their pivot), tested as a circle against the eye's rect.</summary>
+        static void WarnIfSlotsMeet(PuzzleRig rig, Rect eye)
+        {
+            if (eye.width <= 0f) return;
+            foreach (var s in rig.Slots)
+            {
+                var reach = s.Box * .84f * 1.12f + 8f;
+                var dx = s.Centre.x - Mathf.Clamp(s.Centre.x, eye.xMin, eye.xMax);
+                var dy = s.Centre.y - Mathf.Clamp(s.Centre.y, eye.yMin, eye.yMax);
+                if (dx * dx + dy * dy < reach * reach)
+                    Debug.LogWarning("[WRLDZ MenuV6] the " + s.Id + " piece can reach his eye (" + eye + ")");
+            }
+        }
+
+        /// <summary>Q7: the WORLD MAP card's baked still (niche_still: the city with the Ring over it), hidden when its live
+        /// window (the "niche" rig, which replaces the still) did not build.</summary>
+        static void HideNicheStillWithoutRig(StageParts parts, List<GameObject> hidden)
+        {
+            if (parts.MapBack == null) return;
+            var live = parts.Hosts != null && parts.Hosts.TryGetValue("niche", out var h) && h != null;
+            if (live) return;
+            var still = FindDeep(parts.MapBack.transform, "niche_still");
+            if (still != null) hidden.Add(still.gameObject);
+        }
+
+        /// <summary>Q7: the Ring's nodes (<see cref="RingNodes"/>) under the stage.</summary>
+        static void HideRing(RectTransform stage, List<GameObject> hidden)
+        {
+            if (stage == null) return;
+            foreach (var t in stage.GetComponentsInChildren<Transform>(true))
+                if (t != null && IsRingNode(t.name))
+                    hidden.Add(t.gameObject);
+        }
+
+        public static bool IsRingNode(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            foreach (var p in RingNodes)
+                if (name == p || name.StartsWith(p + "_", StringComparison.Ordinal))
+                    return true;
+            return false;
         }
 
         /// <summary>Q3: every SeasonCap node and the slate rule on its row (the landscape caption's trailing rule).</summary>
