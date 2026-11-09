@@ -119,33 +119,45 @@ namespace WRLDZ.UI.MenuV6
             _skyGroup.blocksRaycasts = false;
             _skyGroup.interactable = false;
 
-            // the strip that slides up: the sky on top, the air under it
-            _strip = new GameObject("SkyStrip", typeof(RectTransform)).GetComponent<RectTransform>();
-            _strip.SetParent(_frame, false);
-            _strip.anchorMin = new Vector2(0f, 1f);
-            _strip.anchorMax = new Vector2(1f, 1f);
-            _strip.pivot = new Vector2(.5f, 1f);
-            _strip.sizeDelta = new Vector2(0f, _stage.y * (AirTop + AirK));
-            _strip.anchoredPosition = Vector2.zero;
+            _strip = BuildStrip(_frame, _stage, kind);
+
+            // taps wait for the map; the flash over everything
+            _blocker = Full("Blocker", new Color(0f, 0f, 0f, 0f), true);
+            _flash = Full("Flash", new Color(1f, .98f, .92f, .8f), false);
+        }
+
+        /// <summary>The strip that slides (Q8: shared with <see cref="SkyAscent"/>): the sky on top (one stage tall, the menu's
+        /// universe), the air under it (<see cref="AirK"/> stages, its top <see cref="AirTop"/> stages down), its top on
+        /// <paramref name="frame"/>'s top. Its anchoredPosition.y is the pan: 0 the sky fills the frame, <paramref name="stage"/>.y x
+        /// (AirTop + AirK) the strip has left past the top.</summary>
+        internal static RectTransform BuildStrip(RectTransform frame, Vector2 stage, MenuLayoutKind kind)
+        {
+            var strip = new GameObject("SkyStrip", typeof(RectTransform)).GetComponent<RectTransform>();
+            strip.SetParent(frame, false);
+            strip.anchorMin = new Vector2(0f, 1f);
+            strip.anchorMax = new Vector2(1f, 1f);
+            strip.pivot = new Vector2(.5f, 1f);
+            strip.sizeDelta = new Vector2(0f, stage.y * (AirTop + AirK));
+            strip.anchoredPosition = Vector2.zero;
 
             // the sky clips to its own rect (RectMask2D): the star shader places the background stars itself, wrapped round a
             // stage-sized window on the canvas's centre (MenuV6CosmosStars kind 0), so a star the pan carries past the top
             // comes back at the bottom; clipped to the moving sky, every star moves with it and the wrapped ones stay hidden
             var sky = new GameObject("Sky", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
-            sky.SetParent(_strip, false);
+            sky.SetParent(strip, false);
             sky.anchorMin = new Vector2(0f, 1f);
             sky.anchorMax = new Vector2(1f, 1f);
             sky.pivot = new Vector2(.5f, 1f);
-            sky.sizeDelta = new Vector2(0f, _stage.y);
+            sky.sizeDelta = new Vector2(0f, stage.y);
             sky.anchoredPosition = Vector2.zero;
             try
             {
-                CosmosSky.Build(sky, new Rect(0f, 0f, _stage.x, _stage.y), kind);
+                CosmosSky.Build(sky, new Rect(0f, 0f, stage.x, stage.y), kind);
             }
             catch (Exception ex)
             {
                 // the plain night (the air's own top colour) when the universe cannot build
-                Debug.LogWarning("[WRLDZ MenuV6] the descent's sky is plain: " + ex.Message);
+                Debug.LogWarning("[WRLDZ MenuV6] the sky strip's sky is plain: " + ex.Message);
                 var plain = new GameObject("PlainSky", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
                 plain.transform.SetParent(sky, false);
                 plain.sprite = UiFoundation.WhiteSprite();
@@ -155,18 +167,15 @@ namespace WRLDZ.UI.MenuV6
             }
 
             var air = new GameObject("Air", typeof(RectTransform), typeof(CanvasRenderer), typeof(SkyAir)).GetComponent<SkyAir>();
-            air.transform.SetParent(_strip, false);
+            air.transform.SetParent(strip, false);
             air.raycastTarget = false;
             var ar = air.rectTransform;
             ar.anchorMin = new Vector2(0f, 1f);
             ar.anchorMax = new Vector2(1f, 1f);
             ar.pivot = new Vector2(.5f, 1f);
-            ar.sizeDelta = new Vector2(0f, _stage.y * AirK);
-            ar.anchoredPosition = new Vector2(0f, -_stage.y * AirTop);
-
-            // taps wait for the map; the flash over everything
-            _blocker = Full("Blocker", new Color(0f, 0f, 0f, 0f), true);
-            _flash = Full("Flash", new Color(1f, .98f, .92f, .8f), false);
+            ar.sizeDelta = new Vector2(0f, stage.y * AirK);
+            ar.anchoredPosition = new Vector2(0f, -stage.y * AirTop);
+            return strip;
         }
 
         Image Full(string name, Color c, bool ray)

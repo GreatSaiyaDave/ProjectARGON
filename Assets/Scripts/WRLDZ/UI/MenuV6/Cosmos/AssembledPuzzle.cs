@@ -19,6 +19,16 @@ namespace WRLDZ.UI.MenuV6
 
         public static bool Live => Current != null && Current._rt != null && Current._shown;
 
+        /// <summary>The texture's side (px) for the small medallions (the dock button, the sheets' crests).</summary>
+        public const int BaseResolution = 512;
+
+        /// <summary>Q8 (the sky ascent): NaN, the puzzle turns slowly; else it eases round to this total yaw (deg; 0: the eye
+        /// face square to the camera) and holds it.</summary>
+        public static float FaceYaw = float.NaN;
+
+        /// <summary>Q8 (the sky ascent's charge before its flash): added to the pieces' resting glow.</summary>
+        public static float ExtraGlow;
+
         RenderTexture _rt;
         Camera _cam;
         Transform _root;
@@ -30,7 +40,9 @@ namespace WRLDZ.UI.MenuV6
         readonly List<MaterialPropertyBlock> _blocks = new();
         readonly List<float> _extents = new();
         readonly List<RawImage> _views = new();
-        Transform _pivot;
+        Transform _pivot, _eyeT;
+        Vector3 _eyeLocal;
+        bool _owner;
 
         static readonly int DimId = Shader.PropertyToID("_Dim");
         static readonly int HoverId = Shader.PropertyToID("_Hover");
@@ -107,7 +119,7 @@ namespace WRLDZ.UI.MenuV6
 
             _gold = CosmosShaders.Make(goldShader, "AssembledPuzzleGold");
             _viewMat = CosmosShaders.Make(viewShader, "AssembledPuzzleView");
-            var pieces = PuzzlePieces.Load(out _);
+            var pieces = PuzzlePieces.Load(out _owner);
             if (pieces == null || pieces.Count == 0)
             {
                 Current = null;
@@ -158,6 +170,12 @@ namespace WRLDZ.UI.MenuV6
                 _renderers.Add(mr);
                 _blocks.Add(new MaterialPropertyBlock());
                 _extents.Add(p.Extent);
+                if (p.Name == PuzzleRig.EyePiece)
+                {
+                    // Q8: the eye's centre on its piece, as PuzzleRig finds it (the owner's pupil; the plain pieces' face)
+                    _eyeT = go.transform;
+                    _eyeLocal = _owner ? PuzzleRig.OwnerEyeLocal : p.Face * .03f;
+                }
             }
 
             var camGo = new GameObject("AssembledCam", typeof(Camera));
@@ -176,15 +194,47 @@ namespace WRLDZ.UI.MenuV6
             _cam.allowHDR = false;
             _cam.allowMSAA = true;
             _cam.useOcclusionCulling = false;
-            _rt = new RenderTexture(512, 512, 16, RenderTextureFormat.ARGB32)
+            _rt = MakeTexture(BaseResolution);
+            _cam.targetTexture = _rt;
+            _pivot.localRotation = Quaternion.Euler(16f, 18f, 0f);
+        }
+
+        static RenderTexture MakeTexture(int px)
+        {
+            var rt = new RenderTexture(px, px, 16, RenderTextureFormat.ARGB32)
             {
                 name = "AssembledPuzzleRT",
                 antiAliasing = Application.isMobilePlatform ? 2 : 4,
                 hideFlags = HideFlags.DontSave
             };
-            _rt.Create();
+            rt.Create();
+            return rt;
+        }
+
+        /// <summary>Q8: the texture's side (px), every medallion re-pointed at the new one. The sky ascent raises it while its
+        /// puzzle is screen-sized and puts <see cref="BaseResolution"/> back after.</summary>
+        public void SetResolution(int px)
+        {
+            px = Mathf.Clamp(px, 128, 2048);
+            if (_cam == null || _rt == null || _rt.width == px) return;
+            var old = _rt;
+            _rt = MakeTexture(px);
             _cam.targetTexture = _rt;
-            _pivot.localRotation = Quaternion.Euler(16f, 18f, 0f);
+            foreach (var v in _views)
+                if (v != null)
+                    v.texture = _rt;
+            old.Release();
+            Destroy(old);
+        }
+
+        /// <summary>Q8: the eye's centre in the texture (viewport: 0..1 from the bottom left; z = its depth). False before the
+        /// pieces draw or without the eye piece.</summary>
+        public bool EyeViewport(out Vector3 vp)
+        {
+            vp = new Vector3(.5f, .5f, 1f);
+            if (_cam == null || _eyeT == null || !_shown) return false;
+            vp = _cam.WorldToViewportPoint(_eyeT.TransformPoint(_eyeLocal));
+            return vp.z > 0f;
         }
 
         void LateUpdate()
@@ -204,7 +254,9 @@ namespace WRLDZ.UI.MenuV6
             if (_cam.enabled != wanted) _cam.enabled = wanted;
             if (!wanted) return;
             KeepOffOtherCameras();
-            if (!WrldzTheme.BatterySaver)
+            if (!float.IsNaN(FaceYaw))
+                _yaw += Mathf.DeltaAngle(_yaw, FaceYaw - 18f) * (1f - Mathf.Exp(-Time.unscaledDeltaTime * 4f));
+            else if (!WrldzTheme.BatterySaver)
                 _yaw += Time.unscaledDeltaTime * 12f;
             _pivot.localRotation = Quaternion.Euler(16f, 18f + _yaw, 0f);
             for (var i = 0; i < _renderers.Count; i++)
@@ -212,7 +264,7 @@ namespace WRLDZ.UI.MenuV6
                 var b = _blocks[i];
                 b.SetFloat(DimId, 0f);
                 b.SetFloat(HoverId, 0f);
-                b.SetFloat(GlowId, 0.15f);
+                b.SetFloat(GlowId, 0.15f + ExtraGlow);
                 b.SetFloat(ShineId, 0f);
                 b.SetFloat(ExtentId, _extents[i]);
                 _renderers[i].SetPropertyBlock(b);

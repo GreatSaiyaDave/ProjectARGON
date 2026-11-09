@@ -59,6 +59,13 @@ namespace WRLDZ.UI
 
         // Q5d: the map's HUD in the universe style (read once at build: the Stone kill switches keep today's chrome)
         bool _dockCosmos, _eyeLeaving, _puzzleOnButton;
+
+        /// <summary>Q8: true while the map's entry zoom runs (MapEnterCo, until the map has landed): the puzzle button's ascent
+        /// waits for it.</summary>
+        bool _mapEntering;
+
+        /// <summary>Q8: the player's body's resting alpha (its slot's CanvasGroup before the entry hid it).</summary>
+        float _youRest = 1f;
         RectTransform _dockSky;
         Color _eyeGlowTint = Color.white;
         bool _compassOpen;
@@ -73,6 +80,18 @@ namespace WRLDZ.UI
         const float MenuGlassOpenY1 = 0.78f;
         /// <summary>The assembled puzzle on the dock. Half again the old 154 px eye.</summary>
         const float PuzzleButtonPx = 154f * 1.5f;
+
+        /// <summary>Q8 (owner 2026-11-09: "Increase these button sizes to better match the height of the menu bar"): on the
+        /// universe dock the button is the drawn puzzle's box (its hit area stays inside the band), and the medallion overhangs
+        /// it: AssembledPuzzle's camera draws the puzzle .427 of its texture tall, its middle .543 up from the bottom (over a
+        /// turn, q8/puzzle_sil.py), so a 352 px medallion draws it ~150 px tall, centred on the button in the 186 px band.</summary>
+        const float CosmosPuzzleBoxPx = 164f, CosmosPuzzleMedalPx = 352f, MedalPuzzleMid = .543f;
+
+        float PuzzleBoxPx => _dockCosmos ? CosmosPuzzleBoxPx : PuzzleButtonPx;
+
+        /// <summary>Q8: the dock objects' drawn art (their sprites' ink, <see cref="DockInk"/>): at most this tall and wide, its
+        /// middle this far up the band (between the names' tops at ~.23 and the rim).</summary>
+        const float DockInkH = 120f, DockInkW = 150f, DockInkMid = .59f;
         float _menuGlassClosedY1 = MenuGlassClosedY1;
 
         struct MapPin
@@ -311,8 +330,22 @@ namespace WRLDZ.UI
         /// <summary>Entry motion after the puzzle flash: the map starts small and centred (the world
         /// viewed from the sky) and zooms down to full size. The night underlay stays opaque the
         /// whole time so the screen is never blank. Q7: from the menu's WORLD MAP, <see cref="SkyDescent"/>
-        /// drives it (the sky, then the tilt down onto the map).</summary>
+        /// drives it (the sky, then the tilt down onto the map). Q8: <see cref="_mapEntering"/> is set while it runs.</summary>
         IEnumerator MapEnterCo()
+        {
+            _mapEntering = true;
+            try
+            {
+                var e = MapEnterBody();
+                while (e.MoveNext()) yield return e.Current;
+            }
+            finally
+            {
+                _mapEntering = false;
+            }
+        }
+
+        IEnumerator MapEnterBody()
         {
             const float dur = 0.9f;
             const float fromScale = 0.22f;
@@ -322,6 +355,7 @@ namespace WRLDZ.UI
             // full size while the map zooms; like the street duelists' bodies they wait for the zoom to land
             var you = PlayerBody.Group(_avatar);
             var youAlpha = you != null ? you.alpha : 1f;
+            _youRest = youAlpha;
             if (SkyDescent.Running)
             {
                 // Q7: from the menu's WORLD MAP the sky descent drives the zoom: the map waits far below under the sky, comes
@@ -353,12 +387,15 @@ namespace WRLDZ.UI
 
             if (_mapContent == null) yield break;
             _mapContent.localScale = Vector3.one;
+            // Q8: landed; a puzzle tap waiting for the entry goes now, and its ascent fades the bodies from where this left them
+            _mapEntering = false;
 
             // Q6a: the street duelists' 3D bodies draw at full size whatever the map's scale, so they wait for the zoom
             // to land and then fade in (Q7c: the player's with them)
             t = 0f;
             while (t < .25f)
             {
+                if (SkyAscent.Running) yield break;   // Q8: the ascent fades them out from here
                 t += Time.unscaledDeltaTime;
                 var k = Mathf.Clamp01(t / .25f);
                 StreetBodiesAlpha(k);
@@ -388,6 +425,13 @@ namespace WRLDZ.UI
         static class StreetBodies
         {
             public const string Path = "TearStreetNpcs/NpcFigures";
+
+            /// <summary>Q8: their alpha now (1 before the field has built them, or with no group yet).</summary>
+            public static float Current(RectTransform mapContent)
+            {
+                var figs = mapContent != null ? mapContent.Find(Path) : null;
+                return figs != null && figs.TryGetComponent(out CanvasGroup g) ? g.alpha : 1f;
+            }
 
             /// <summary>Its alpha through a CanvasGroup: the figures switch their image on and off themselves. No-op
             /// before the field has built it.</summary>
@@ -1441,7 +1485,7 @@ namespace WRLDZ.UI
             _eyeRt.anchorMin = Vector2.zero;
             _eyeRt.anchorMax = Vector2.zero;
             _eyeRt.pivot = new Vector2(0.5f, 0.5f);
-            _eyeRt.sizeDelta = new Vector2(PuzzleButtonPx, PuzzleButtonPx);
+            _eyeRt.sizeDelta = new Vector2(PuzzleBoxPx, PuzzleBoxPx);
             var hostRt = root as RectTransform;
             var hostW = hostRt != null && hostRt.rect.width > 32f ? hostRt.rect.width : Screen.width;
             _eyeRt.anchoredPosition = new Vector2(Mathf.Max(180f, hostW - 90f), 90f);
@@ -1552,6 +1596,19 @@ namespace WRLDZ.UI
             // Once the model is actually drawing, the ring and the eye glow come off so the button is one puzzle.
             // Q6a: under the button's own art, so the hover lift and the press dip (DockIconFeel) move the puzzle too
             var medal = WRLDZ.UI.MenuV6.AssembledPuzzle.Medallion(artGo.transform, "PuzzleMedallion", 0.08f);
+            if (medal != null && _dockCosmos)
+            {
+                // Q8: the medallion overhangs the button (relative, so the old zoom still grows it with the button) and rides
+                // down so the drawn puzzle's middle sits on the button's
+                var mr = medal.rectTransform;
+                var over = (CosmosPuzzleMedalPx / CosmosPuzzleBoxPx - 1f) * .5f;
+                var down = (MedalPuzzleMid - .5f) * CosmosPuzzleMedalPx / CosmosPuzzleBoxPx;
+                mr.anchorMin = new Vector2(-over, -over - down);
+                mr.anchorMax = new Vector2(1f + over, 1f + over - down);
+                mr.offsetMin = Vector2.zero;
+                mr.offsetMax = Vector2.zero;
+            }
+
             if (medal != null) StartCoroutine(RetireEyeChrome(medal));
 
             var menuBtn = artGo.GetComponent<Button>();
@@ -1563,6 +1620,17 @@ namespace WRLDZ.UI
                 var feel = artGo.AddComponent<DockIconFeel>();
                 feel.Tint = false;   // the owner's Eye keeps its own pixels
                 feel.Lift = .05f;
+                // Q8 review: the drawn puzzle is wider than its 164 px box (.54-.72 of the 352 px medallion over a turn): a clear
+                // pad as wide as its widest, the box's height (inside the band); the click bubbles to the Button
+                var pad = new GameObject("HitPad", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                pad.transform.SetParent(artGo.transform, false);
+                pad.sprite = UiFoundation.WhiteSprite();
+                pad.color = new Color(0f, 0f, 0f, 0f);
+                pad.raycastTarget = true;
+                var pr = pad.rectTransform;
+                pr.anchorMin = pr.anchorMax = new Vector2(.5f, .5f);
+                pr.pivot = new Vector2(.5f, .5f);
+                pr.sizeDelta = new Vector2(Mathf.Round(CosmosPuzzleMedalPx * .75f), CosmosPuzzleBoxPx);
             }
 
             menuGo.transform.SetAsLastSibling();
@@ -1703,6 +1771,9 @@ namespace WRLDZ.UI
             var feel = art.gameObject.AddComponent<DockIconFeel>();
             feel.Float = true;
             feel.Phase = phase;
+            // Q8 review: the art's square is now sized by its ink and reaches past the band's top and over its neighbour; only
+            // the pad (inside the band) takes the taps
+            art.raycastTarget = false;
             var pad = new GameObject("HitPad", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
             pad.transform.SetParent(art.transform, false);
             pad.sprite = UiFoundation.WhiteSprite();
@@ -1725,15 +1796,16 @@ namespace WRLDZ.UI
             lr.sizeDelta = new Vector2(longWord ? 132f : 148f, 32f);
         }
 
-        /// <summary>Q5d: a dock object's name under it on the band, and its hit pad over the band's height.</summary>
-        static void PlaceDockLabel(RectTransform nav, float labelDy, float padDy)
+        /// <summary>Q5d: a dock object's name under it on the band, and its hit pad over the band's height. Q8: both centred
+        /// <paramref name="dx"/> from the object's middle (under its ink).</summary>
+        static void PlaceDockLabel(RectTransform nav, float labelDy, float padDy, float dx = 0f)
         {
             if (nav == null) return;
             var lab = nav.Find("Label") as RectTransform;
-            if (lab != null) lab.anchoredPosition = new Vector2(0f, labelDy);
+            if (lab != null) lab.anchoredPosition = new Vector2(dx, labelDy);
             foreach (var pad in nav.GetComponentsInChildren<Image>(true))
                 if (pad != null && pad.name == "HitPad")
-                    pad.rectTransform.anchoredPosition = new Vector2(0f, padDy);
+                    pad.rectTransform.anchoredPosition = new Vector2(dx, padDy);
         }
 
         /// <summary>Q5d: a top-bar orb in the universe style: no Eldritch rune halo, the universe's own object, its pixels
@@ -1776,12 +1848,64 @@ namespace WRLDZ.UI
         /// <summary>
         /// The assembled puzzle opens the universe. The map falls back and the puzzle grows (the world zooming out
         /// around it), then the main menu pulls the camera back and the pieces fly to their buttons.
+        /// Q8 (owner 2026-11-09: "implement an appropriate transition effect for the world map button on the main menu as the
+        /// main menu button on the world map"): the menu's WORLD MAP descent backwards (<see cref="SkyAscent"/>): the map falls
+        /// away and tips to a grazing angle while the sky comes down over it, the puzzle rises with the view into the sky,
+        /// flashes, and the menu's puzzle flies apart into its buttons. The old grow-and-flash stays for Battery Saver and for
+        /// an ascent that cannot build.
         /// </summary>
         IEnumerator EyeToUniverseCo()
         {
             _eyeLeaving = true;
             if (_bag3d != null) _bag3d.Close();
             if (_compassOpen) SetCompassOpen(false);
+            var saver = WrldzTheme.BatterySaver;
+            if (!saver && (_mapEntering || SkyDescent.Running))
+            {
+                // the map's own entry (the descent's zoom in, or the plain zoom) lands first: two zooms on one map would fight
+                // over its scale (under a second: the descent lets taps through from 1.41 s, its zoom lands at 2.27 s); the
+                // puzzle stays pressed meanwhile
+                var feel = _eyeRt != null ? _eyeRt.GetComponentInChildren<DockIconFeel>(true) : null;
+                if (feel != null) feel.Held = true;
+                while (_mapEntering || SkyDescent.Running) yield return null;
+                if (feel != null) feel.Held = false;
+            }
+
+            var ascent = saver ? null : SkyAscent.Begin(DockMedallion(), LoadUniverseMenu);
+            if (ascent != null)
+            {
+                // the map is read from the ascent each frame (the descent's MapEnterCo backwards); the street duelists' and the
+                // player's full-size bodies fade out (from where the entry left them) before the zoom gets going (the descent
+                // fades them in after it lands), and the overlay's own puzzle takes the button's place
+                var you = PlayerBody.Group(_avatar);
+                var youAlpha = _youRest;
+                var you0 = you != null ? you.alpha : 1f;
+                var street0 = StreetBodies.Current(_mapContent);
+                var button = PlayerBody.Group(_eyeRt);
+                while (SkyAscent.Running && !SkyAscent.LoadFailed)
+                {
+                    if (_mapContent != null)
+                    {
+                        var sc = SkyAscent.MapScale;
+                        _mapContent.localScale = new Vector3(sc, sc * SkyAscent.PitchY, 1f);
+                    }
+
+                    var bodies = SkyAscent.BodiesAlpha;
+                    StreetBodiesAlpha(street0 * bodies);
+                    if (you != null) you.alpha = you0 * bodies;
+                    if (button != null) button.alpha = SkyAscent.Lifted ? 0f : 1f;
+                    yield return null;
+                }
+
+                // still here: the menu did not load; the map comes back as it was (under the clearing white)
+                if (_mapContent != null) _mapContent.localScale = Vector3.one;
+                StreetBodiesAlpha(1f);
+                if (you != null) you.alpha = youAlpha;
+                if (button != null) button.alpha = 1f;
+                _eyeLeaving = false;
+                yield break;
+            }
+
             if (_menuVeil != null)
             {
                 _menuVeil.SetActive(true);
@@ -1803,6 +1927,9 @@ namespace WRLDZ.UI
             {
                 endPos = new Vector2(parent.rect.width * 0.5f, parent.rect.height * 0.46f);
                 var s = Mathf.Min(parent.rect.width, parent.rect.height) * 0.56f;
+                // Q8: the cosmos button is the puzzle's box with the medallion 352/164 of it; the drawn puzzle ends the size it
+                // always did (the medallion .84 of the old box), so its 512 px texture is not blown up
+                if (_dockCosmos) s *= .84f * CosmosPuzzleBoxPx / CosmosPuzzleMedalPx;
                 endSize = new Vector2(s, s);
             }
 
@@ -1835,16 +1962,7 @@ namespace WRLDZ.UI
                 yield return null;
             }
 
-            // Q6a: a sign-in bounce loads Boot, not this menu; the one-shot flags would then wait for a later, unrelated menu
-            var session = AppSession.Ensure();
-            session.RefreshFromStore();
-            if (session.IsLoggedIn)
-            {
-                DuelDiskMenuUI.ReturnToMap = true;
-                DuelDiskMenuUI.DisassembleFromMap = true;
-            }
-
-            session.GoMainMenu();
+            LoadUniverseMenu();
             t = 0f;
             while (t < 1.5f)
             {
@@ -1855,12 +1973,42 @@ namespace WRLDZ.UI
             _eyeLeaving = false;   // still here: the load did not happen (a second tap may try again)
         }
 
+        /// <summary>The universe main menu, opened from this map (one-shot flags: its back key returns here, its puzzle flies
+        /// apart from whole).</summary>
+        static void LoadUniverseMenu()
+        {
+            // Q6a: a sign-in bounce loads Boot, not this menu; the one-shot flags would then wait for a later, unrelated menu
+            var session = AppSession.Ensure();
+            session.RefreshFromStore();
+            if (session.IsLoggedIn)
+            {
+                DuelDiskMenuUI.ReturnToMap = true;
+                DuelDiskMenuUI.DisassembleFromMap = true;
+            }
+
+            session.GoMainMenu();
+        }
+
+        /// <summary>Q8: the dock button's puzzle while it draws (the ascent's puzzle starts there), else null.</summary>
+        RectTransform DockMedallion()
+        {
+            if (_eyeRt == null || !_puzzleOnButton) return null;
+            foreach (var raw in _eyeRt.GetComponentsInChildren<RawImage>(false))
+                if (raw != null && raw.name == "PuzzleMedallion" && raw.enabled)
+                    return raw.rectTransform;
+            return null;
+        }
+
         /// <summary>Q5d: a dock object's feel (the universe menu's BagIcon): it lifts and brightens under the pointer, dips on
         /// press, and (the side objects) floats on the band.</summary>
         sealed class DockIconFeel : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler,
             IPointerUpHandler
         {
             public bool Float, Tint = true;
+
+            /// <summary>Q8: held pressed (the puzzle while its tap waits for the map's entry to land).</summary>
+            public bool Held;
+
             public float Phase, Lift = .08f;
             float _hover, _press, _h, _p;
             RectTransform _rt;
@@ -1894,7 +2042,7 @@ namespace WRLDZ.UI
                 if (_rt == null) return;
                 var k = 1f - Mathf.Exp(-Time.unscaledDeltaTime * 12f);
                 _h += (_hover - _h) * k;
-                _p += (_press - _p) * k;
+                _p += ((Held ? 1f : _press) - _p) * k;
                 var s = 1f + Lift * _h - .06f * _p;
                 _rt.localScale = new Vector3(s, s, 1f);
                 if (Tint && _img != null)
@@ -2146,22 +2294,24 @@ namespace WRLDZ.UI
             var midY = barH * 0.5f;
 
             var sidePx = orbPx * 0.62f;
-            var iconY = midY;
             if (_dockCosmos)
             {
-                // Q5d: the objects ride a little high so their names sit under them on the band
-                iconY = barH * .60f;
-                deckPx = 104f;
-                sidePx = 88f;
+                // Q5d: the objects ride a little high so their names sit under them on the band. Q8 (owner 2026-11-09:
+                // "Increase these button sizes to better match the height of the menu bar"): each object is sized by its drawn
+                // art (DockInk), not its padded square: about 120 px tall in the 186 px band (61-75 px before)
+                var inkY = barH * DockInkMid;
+                PlaceDockObject(_deckSwitchRt, -glassW * 0.40f, inkY, barH * .17f, midY);
+                PlaceDockObject(_bagRt, -glassW * 0.24f, inkY, barH * .17f, midY);
+                PlaceDockObject(_compassRt, glassW * 0.24f, inkY, barH * .17f, midY);
+                PlaceDockObject(_settingsRt, glassW * 0.40f, inkY, barH * .17f, midY);
             }
-
-            PlaceGlassOrb(_deckSwitchRt, -glassW * 0.40f, iconY, deckPx);
-            PlaceGlassOrb(_bagRt, -glassW * 0.24f, iconY, sidePx);
-            PlaceGlassOrb(_compassRt, glassW * 0.24f, iconY, sidePx);
-            PlaceGlassOrb(_settingsRt, glassW * 0.40f, iconY, sidePx);
-            if (_dockCosmos)
-                foreach (var nav in new[] { _deckSwitchRt, _bagRt, _compassRt, _settingsRt })
-                    PlaceDockLabel(nav, barH * .17f - iconY, midY - iconY);
+            else
+            {
+                PlaceGlassOrb(_deckSwitchRt, -glassW * 0.40f, midY, deckPx);
+                PlaceGlassOrb(_bagRt, -glassW * 0.24f, midY, sidePx);
+                PlaceGlassOrb(_compassRt, glassW * 0.24f, midY, sidePx);
+                PlaceGlassOrb(_settingsRt, glassW * 0.40f, midY, sidePx);
+            }
 
             // Trainer ring: top-left, same job as the GO profile bubble.
             if (_profileRt != null)
@@ -2177,9 +2327,9 @@ namespace WRLDZ.UI
             _eyeRt.anchorMin = Vector2.zero;
             _eyeRt.anchorMax = Vector2.zero;
             _eyeRt.pivot = new Vector2(0.5f, 0.5f);
-            _eyeRt.sizeDelta = new Vector2(PuzzleButtonPx, PuzzleButtonPx);
+            _eyeRt.sizeDelta = new Vector2(PuzzleBoxPx, PuzzleBoxPx);
             var puzzleY = MenuGlassY0 * hudH + midY;
-            var clearance = puzzleY - PuzzleButtonPx * 0.5f;
+            var clearance = puzzleY - PuzzleBoxPx * 0.5f;
             if (clearance < 6f) puzzleY += 6f - clearance;
             _eyeRt.anchoredPosition = new Vector2(
                 MenuGlassX0 * hudW + glassW * 0.5f,
@@ -2194,6 +2344,108 @@ namespace WRLDZ.UI
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = new Vector2(size, size);
             rt.anchoredPosition = new Vector2(x, y);
+        }
+
+        /// <summary>Q8: a dock object whose drawn art (its sprite's ink) is at most <see cref="DockInkW"/> x <see cref="DockInkH"/>,
+        /// its middle at (<paramref name="x"/>, <paramref name="inkY"/>); its name under the ink at <paramref name="labelY"/>,
+        /// its hit pad over the ink, centred on the band's <paramref name="padY"/> (band px from the glass's bottom).</summary>
+        static void PlaceDockObject(RectTransform nav, float x, float inkY, float labelY, float padY)
+        {
+            if (nav == null) return;
+            var btn = nav.GetComponentInChildren<Button>(true);
+            var art = btn != null ? btn.targetGraphic as Image : null;
+            var fit = DockInk.Fit(art != null ? art.sprite : null, DockInkW, DockInkH);
+            var navX = x - fit.Offset.x;
+            var navY = inkY - fit.Offset.y;
+            PlaceGlassOrb(nav, navX, navY, fit.Side);
+            PlaceDockLabel(nav, labelY - navY, padY - navY, fit.Offset.x);
+            foreach (var pad in nav.GetComponentsInChildren<Image>(true))
+                if (pad != null && pad.name == "HitPad")
+                    pad.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(fit.Ink.x + 16f, 128f, 156f), 160f);
+        }
+
+        /// <summary>
+        /// Q8: the dock's pictures measured by their ink, the part of each sprite with alpha over 32, as a rect of fractions of
+        /// the sprite from its bottom left. The universe's own pictures are measured offline (their textures are not readable;
+        /// q8/ink.py over the PNGs); a readable texture (the map's streamed icons) is measured here once; anything else counts
+        /// as all ink (the old square fit).
+        /// </summary>
+        static class DockInk
+        {
+            static readonly Dictionary<string, Rect> Known = new()
+            {
+                { "box_rest", new Rect(.0067f, 0f, .9200f, .7617f) },
+                { "box_fallback", new Rect(.0100f, 0f, .9000f, .7695f) },
+                { "bag_icon", new Rect(.2383f, .1309f, .5801f, .6914f) },
+                { "ring_ring", new Rect(.0931f, .0931f, .8139f, .8333f) }
+            };
+
+            static readonly Dictionary<Sprite, Rect> Measured = new();
+
+            public static Rect Of(Sprite s)
+            {
+                var all = new Rect(0f, 0f, 1f, 1f);
+                if (s == null) return all;
+                if (Known.TryGetValue(s.name, out var k)) return k;
+                if (Measured.TryGetValue(s, out var m)) return m;
+                m = all;
+                try
+                {
+                    var tex = s.texture;
+                    if (tex != null && tex.isReadable)
+                    {
+                        var tr = s.textureRect;
+                        int x0 = Mathf.RoundToInt(tr.x), y0 = Mathf.RoundToInt(tr.y);
+                        int w = Mathf.RoundToInt(tr.width), h = Mathf.RoundToInt(tr.height);
+                        var px = tex.GetPixels32();
+                        int minX = w, minY = h, maxX = -1, maxY = -1;
+                        for (var y = 0; y < h; y++)
+                        for (var xx = 0; xx < w; xx++)
+                        {
+                            if (px[(y0 + y) * tex.width + x0 + xx].a <= 32) continue;
+                            if (xx < minX) minX = xx;
+                            if (xx > maxX) maxX = xx;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+
+                        if (maxX >= minX && w > 0 && h > 0)
+                            m = new Rect((float)minX / w, (float)minY / h, (float)(maxX - minX + 1) / w, (float)(maxY - minY + 1) / h);
+                    }
+                }
+                catch
+                {
+                    m = all;
+                }
+
+                Measured[s] = m;
+                return m;
+            }
+
+            public struct Fitted
+            {
+                /// <summary>The square box's side; the ink's centre from the box's centre; the ink's drawn size (px).</summary>
+                public float Side;
+                public Vector2 Offset, Ink;
+            }
+
+            /// <summary>The square box that draws <paramref name="s"/> (preserveAspect) with its ink at most
+            /// <paramref name="maxW"/> x <paramref name="maxH"/>.</summary>
+            public static Fitted Fit(Sprite s, float maxW, float maxH)
+            {
+                var ink = Of(s);
+                var aspect = s != null && s.rect.height > 0f ? s.rect.width / s.rect.height : 1f;
+                // the picture drawn in a unit box: its long side fills it
+                var dw = aspect >= 1f ? 1f : aspect;
+                var dh = aspect >= 1f ? 1f / aspect : 1f;
+                var side = Mathf.Min(maxW / Mathf.Max(.05f, ink.width * dw), maxH / Mathf.Max(.05f, ink.height * dh));
+                return new Fitted
+                {
+                    Side = side,
+                    Offset = new Vector2((ink.center.x - .5f) * dw * side, (ink.center.y - .5f) * dh * side),
+                    Ink = new Vector2(ink.width * dw * side, ink.height * dh * side)
+                };
+            }
         }
 
         void BuildDockOrb(Transform parent, string name, Sprite icon, System.Action action, out RectTransform rt)

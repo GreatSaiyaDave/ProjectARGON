@@ -58,7 +58,7 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") || phase.StartsWith("q7") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
+            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") || phase.StartsWith("q7") || phase.StartsWith("q8") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
             phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") || phase.StartsWith("q6") || phase.StartsWith("q7") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
@@ -1842,6 +1842,39 @@ namespace WRLDZ.EditorTools
                     }
                 }
 
+                // Q8: the puzzle button's sky ascent into the universe main menu, landscape (the owner's layout), then portrait
+                // after WORLD MAP has brought the map back
+                if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q") && string.CompareOrdinal(_phase, "q8") >= 0)
+                {
+                    yield return SetSize(1920, 1080);
+                    RebuildOverworld();
+                    yield return WaitDock(10f);
+                    yield return Wait(1.0f);
+                    yield return Q8Ascent("land");
+                    if (_mapFail != null) yield break;
+                    var menu = FindAnyObjectByType<DuelDiskMenuUI>();
+                    var map = menu != null && menu.MenuCanvas != null ? Find(menu.MenuCanvas, "Hero") : null;
+                    if (map == null)
+                    {
+                        _mapFail = "q8: no WORLD MAP on the menu after the ascent";
+                        yield break;
+                    }
+
+                    Click(map.gameObject);
+                    var tw = Time.realtimeSinceStartup;
+                    while ((SceneManager.GetActiveScene().name != WRLDZ.Core.AppSession.SceneOverworld || SkyDescent.Running) &&
+                           Time.realtimeSinceStartup - tw < 25f)
+                        yield return null;
+                    _notes.Add("q8: WORLD MAP back to " + SceneManager.GetActiveScene().name + " (descent " +
+                               (SkyDescent.Running ? "STILL running" : "ended") + ")");
+                    yield return SetSize(1080, 2340);
+                    RebuildOverworld();
+                    yield return WaitDock(10f);
+                    yield return Wait(1.0f);
+                    yield return Q8Ascent("port");
+                    yield break;
+                }
+
                 // the Eye: its flash, then the universe main menu
                 var eyeGo = GameObject.Find("MainMenuEye");
                 if (!Tap(eyeGo != null ? eyeGo.transform : null))
@@ -1881,6 +1914,79 @@ namespace WRLDZ.EditorTools
             {
                 PuzzleMenu.ForceOff = true;
             }
+        }
+
+        /// <summary>Q8 (owner 2026-11-09): the map's puzzle button -> the sky ascent -> the universe main menu, in this layout: the
+        /// dock just before (q8_&lt;lay&gt;_dock.png), the ascent's beats held one by one (q8_&lt;lay&gt;_ascent_s*.png: s from the
+        /// tap), then real time through the flash and the load, and the menu's puzzle flying apart as the white clears
+        /// (q8_&lt;lay&gt;_reveal_*.png: s after the hold ended).</summary>
+        IEnumerator Q8Ascent(string lay)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var eyeGo = GameObject.Find("MainMenuEye");
+            yield return ShotEof("q8_" + lay + "_dock");
+            var hud = GameObject.Find("HudRoot");
+            Rects("q8_" + lay + "_dock", hud != null ? hud.transform : null);
+            if (!Tap(eyeGo != null ? eyeGo.transform : null))
+            {
+                _mapFail = "q8 " + lay + ": no puzzle button";
+                yield break;
+            }
+
+            var t0 = Time.realtimeSinceStartup;
+            while (!SkyAscent.Running && Time.realtimeSinceStartup - t0 < 2f) yield return null;
+            if (!SkyAscent.Running)
+            {
+                _mapFail = "q8 " + lay + ": the sky ascent never started (scene " + SceneManager.GetActiveScene().name + ")";
+                yield break;
+            }
+
+            try
+            {
+                foreach (var s in new[] { 0f, .25f, .5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 1.9f, 1.97f, 2.03f, 2.07f })
+                {
+                    SkyAscent.ScrubT = s;
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    Shot("q8_" + lay + "_ascent_s" + s.ToString("0.00", I), 1);
+                    if (Mathf.Approximately(s, 1f) || Mathf.Approximately(s, 1.9f))
+                        _notes.Add("q8 " + lay + " ascent s " + s.ToString("0.00", I) + ": lifted " + SkyAscent.Lifted + ", map scale " +
+                                   SkyAscent.MapScale.ToString("0.000", I) + ", pitch " + SkyAscent.PitchY.ToString("0.000", I));
+                }
+            }
+            finally
+            {
+                SkyAscent.ScrubT = float.NaN;
+            }
+
+            // real time from here: the flash's peak, the menu's load under the white, the hold, the reveal
+            var tm = Time.realtimeSinceStartup;
+            while (SceneManager.GetActiveScene().name != WRLDZ.Core.AppSession.SceneMainMenu && Time.realtimeSinceStartup - tm < 15f)
+                yield return null;
+            var tl = Time.realtimeSinceStartup;
+            while (SkyAscent.Holding && Time.realtimeSinceStartup - tl < 8f) yield return null;
+            var te = Time.realtimeSinceStartup;
+            _notes.Add("q8 " + lay + ": scene " + SceneManager.GetActiveScene().name + " " + (tl - tm).ToString("0.00", I) +
+                       " s after the scrub; the white held " + (te - tl).ToString("0.00", I) + " s more" +
+                       (SkyAscent.Holding ? " (STILL holding)" : ""));
+            foreach (var dt in new[] { 0f, .1f, .2f, .35f, .55f, .8f, 1.2f, 2f })
+            {
+                while (Time.realtimeSinceStartup - te < dt) yield return null;
+                yield return new WaitForEndOfFrame();
+                Shot("q8_" + lay + "_reveal_" + dt.ToString("0.00", I), 1);
+            }
+
+            var m = FindAnyObjectByType<DuelDiskMenuUI>();
+            var fm = typeof(DuelDiskMenuUI).GetField("_fromMap", BindingFlags.Instance | BindingFlags.NonPublic);
+            var fromMap = m != null && fm != null && (bool)fm.GetValue(m);
+            var rig = m != null && m.Stone != null ? m.Stone.Puzzle : null;
+            _notes.Add("q8 " + lay + ": menu " + (m != null) + ", fromMap " + fromMap + ", rig " +
+                       (rig == null ? "none" : rig.Current + (rig.Busy ? " busy" : " settled") + (rig.Drawn ? ", drawn" : ", NOT drawn")) +
+                       ", ascent " + (SkyAscent.Running ? "STILL running" : "gone"));
+            if (m == null || !fromMap)
+                _mapFail = (_mapFail == null ? "" : _mapFail + "; ") + "q8 " + lay + ": puzzle button -> " +
+                           SceneManager.GetActiveScene().name + (m == null ? " (no menu)" : " (fromMap False)");
         }
 
         IEnumerator ShotEof(string name)

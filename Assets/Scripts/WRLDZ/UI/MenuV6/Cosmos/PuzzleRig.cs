@@ -46,7 +46,7 @@ namespace WRLDZ.UI.MenuV6
         /// puzzle_pieces.bytes: the pupil's rings, in the piece's own frame, pivot = its centroid).</summary>
         public const string EyePiece = "key-front-1";
 
-        static readonly Vector3 OwnerEyeLocal = new(0f, -0.0337f, -0.1062f);
+        internal static readonly Vector3 OwnerEyeLocal = new(0f, -0.0337f, -0.1062f);
 
         // a transition's beats (s from its start)
         public const float AssembleEnd = 0.80f, FlashAt = 0.94f, RevealStart = 1.00f, End = 1.90f;
@@ -141,6 +141,9 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>Navigation can run the assemble-and-flash (play mode, the rig built, not Battery Saver).</summary>
         public bool CanTransition => Application.isPlaying && _cam != null && isActiveAndEnabled && !WrldzTheme.BatterySaver;
 
+        /// <summary>Q8: the pieces draw (their shaders compiled) and the view shows them.</summary>
+        public bool Drawn => _goldReady && _viewReady && _cam != null && _items.Count > 0;
+
         Rect _stage;
         MenuLayoutKind _kind;
         RawImage _view;
@@ -160,6 +163,7 @@ namespace WRLDZ.UI.MenuV6
         float _tStart = float.NaN, _softStart = float.NaN, _awaySince = float.NaN;
         Mode _from, _to, _softFrom;
         Action _atFlash;
+        Func<bool> _hold;
         bool _flashed, _pullBack;
         int _rtCheck;
         static readonly Vector3[] Corners = new Vector3[4];
@@ -344,8 +348,11 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>
         /// From the map's assembled puzzle: start already whole, pull the camera back, and let the pieces
         /// fly out to their menu places. The flash has already happened on the map, so this half does not flash again.
+        /// Q8: <paramref name="pullBack"/> false keeps the camera where it rests (the whole puzzle at its assembled place and
+        /// size: the sky ascent's puzzle hands over there); while <paramref name="hold"/> returns true the puzzle waits whole
+        /// (the ascent's white still covers the menu), and the pieces leave once it returns false.
         /// </summary>
-        public void PlayDisassemble()
+        public void PlayDisassemble(bool pullBack = true, Func<bool> hold = null)
         {
             if (!Application.isPlaying || _cam == null || _items.Count == 0 || MenuV6Clock.Frozen) return;
             _from = Mode.Away;
@@ -353,7 +360,8 @@ namespace WRLDZ.UI.MenuV6
             Current = Mode.Main;
             _flashed = true;
             _atFlash = null;
-            _pullBack = true;
+            _pullBack = pullBack;
+            _hold = hold;
             _softStart = float.NaN;
             _tStart = MenuV6Clock.Now - RevealStart;
             Apply(MenuV6Clock.Now);
@@ -481,6 +489,23 @@ namespace WRLDZ.UI.MenuV6
                 var target = Mathf.Max(s.HoverTarget, s.Selected ? 1f : 0f) * (s.Shown > .5f ? 1f : 0f);
                 s.Hover += (target - s.Hover) * (1f - Mathf.Exp(-dt * 12f));
                 if (s.Press > 0f && s.HoverTarget <= 0f) s.Press = 0f;
+            }
+
+            if (_hold != null)
+            {
+                // Q8: the disassemble's clock waits at its start (the puzzle whole) while the hold lasts
+                var h = false;
+                try
+                {
+                    h = Busy && _hold();
+                }
+                catch
+                {
+                    h = false;
+                }
+
+                if (h) _tStart = now - RevealStart;
+                else _hold = null;
             }
 
             if (Busy)
@@ -772,7 +797,7 @@ namespace WRLDZ.UI.MenuV6
             };
         }
 
-        float GlowAt(float u)
+        public static float GlowAt(float u)
         {
             if (u < AssembleEnd - .15f) return 0f;
             if (u < FlashAt) return Mathf.SmoothStep(0f, 1f, (u - (AssembleEnd - .15f)) / (FlashAt - AssembleEnd + .15f));
@@ -789,7 +814,7 @@ namespace WRLDZ.UI.MenuV6
         static float MainOf(Mode m) => m == Mode.Main ? 1f : 0f;
 
         /// <summary>Q3: the charge of the eye's star before the flash, and its fall after.</summary>
-        static float ChargeAt(float u)
+        public static float ChargeAt(float u)
         {
             if (u < AssembleEnd - .1f) return 0f;
             if (u < FlashAt) return Mathf.SmoothStep(0f, 1f, (u - (AssembleEnd - .1f)) / (FlashAt - AssembleEnd + .1f));

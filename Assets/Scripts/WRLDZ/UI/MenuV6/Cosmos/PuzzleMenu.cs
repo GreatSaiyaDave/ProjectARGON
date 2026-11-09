@@ -298,7 +298,10 @@ namespace WRLDZ.UI.MenuV6
             {
                 WRLDZ.UI.DuelDiskMenuUI.DisassembleFromMap = false;
                 rig.Begin(false);
-                rig.PlayDisassemble();
+                // Q8: under the sky ascent's white the puzzle waits whole at its assembled place (where the ascent's puzzle
+                // flashed), then the pieces fly out as the white clears
+                if (SkyAscent.Running) rig.PlayDisassemble(false, () => SkyAscent.Holding);
+                else rig.PlayDisassemble();
             }
             else rig.Begin(Application.isPlaying && stage.Entry != MenuEntry.Mode.None);
             return rig;
