@@ -516,24 +516,40 @@ namespace WRLDZ.EditorTools
                 yield return Q2Shots();
 
             // 4. WORLD MAP last: it leaves the scene
+            // Q7: the menu -> map transition as the owner sees it: from the universe (the shipped state; the session's Stone
+            // default has no puzzle, so WORLD MAP would load the map at once), the clock running
+            var q7 = !string.IsNullOrEmpty(_phase) && _phase.StartsWith("q") && string.CompareOrdinal(_phase, "q7") >= 0;
+            var universe = q7 ? UniverseOn.Begin() : default;
             yield return SetSize(1920, 1080);
             menu = Rebuild();
-            yield return Wait(1.0f);
+            yield return Wait(q7 ? 1.6f : 1.0f);
             var map = Find(menu.MenuCanvas, "Hero");   // Q6a: the centre door is WORLD MAP (owner, via Grok 2026-11-04)
             if (map == null) map = Find(menu.MenuCanvas, "MapBack");
             var mapRoute = "missing";
             if (map != null)
             {
-                // Q7: the menu -> map transition as the owner sees it (the clock running): the assemble and the flash in real
-                // time, then the sky descent's beats held one by one
-                var q7 = !string.IsNullOrEmpty(_phase) && _phase.StartsWith("q") && string.CompareOrdinal(_phase, "q7") >= 0;
-                if (q7) MenuV6Clock.Unfreeze();
+                // Q7: the assemble and the flash in real time, then the sky descent's beats held one by one
+                if (q7)
+                {
+                    var rig = menu.Stone != null ? menu.Stone.Puzzle : null;
+                    _notes.Add("q7: WORLD MAP tapped from " + (rig == null ? "the Stone (no puzzle rig: the map loads at once)"
+                        : "the universe (rig " + rig.Current + (rig.CanTransition ? ", can transition" : ", CANNOT transition") + ")"));
+                    MenuV6Clock.Unfreeze();
+                }
+
                 Click(map.gameObject);
                 if (q7) yield return Q7Descent();
                 var tm = Time.realtimeSinceStartup;
                 while (SceneManager.GetActiveScene().name != "Overworld" && Time.realtimeSinceStartup - tm < 15f)
                     yield return null;
                 mapRoute = "scene " + SceneManager.GetActiveScene().name;
+            }
+
+            // Q5d's first map shot is the dock the Stone's session built: back to the Stone default, the map's HUD rebuilt under it
+            if (q7)
+            {
+                universe.Dispose();
+                if (mapRoute == "scene Overworld") RebuildOverworld();
             }
 
             routesV6["MapBack"] = mapRoute;
@@ -574,9 +590,42 @@ namespace WRLDZ.EditorTools
             Finish(ok, fail);
         }
 
-        /// <summary>Q7: the floating pieces never reach his eye (menu time 0..180 s, every .25 s, both plans: expected 0) and no
+        /// <summary>Q7b: the universe on (PuzzleMenu.ForceOff false, the shipped state) for one block of shots, and the
+        /// session's own setting back when the block ends. Run() starts the session on the Stone (ForceOff true): a block that
+        /// judges the puzzle menu without this measures the Stone, which has no puzzle (q7 06:47: "no puzzle rig", and WORLD
+        /// MAP loaded the map at once).</summary>
+        struct UniverseOn : IDisposable
+        {
+            bool _armed, _was;
+
+            public static UniverseOn Begin()
+            {
+                var s = new UniverseOn { _armed = true, _was = PuzzleMenu.ForceOff };
+                PuzzleMenu.ForceOff = false;
+                return s;
+            }
+
+            public void Dispose()
+            {
+                if (!_armed) return;
+                _armed = false;
+                PuzzleMenu.ForceOff = _was;
+                MenuV6Clock.Unfreeze();
+            }
+        }
+
+        /// <summary>Q7: the floating pieces never reach his eye (menu time 0..180 s, every 1 s, both plans: expected 0) and no
         /// Ring node is left showing; a still per plan with the eye open.</summary>
         IEnumerator Q7Checks()
+        {
+            using (UniverseOn.Begin())
+            {
+                var e = Q7ChecksBody();
+                while (e.MoveNext()) yield return e.Current;
+            }
+        }
+
+        IEnumerator Q7ChecksBody()
         {
             foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
             {
