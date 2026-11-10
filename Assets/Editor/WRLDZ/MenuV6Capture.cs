@@ -16,6 +16,7 @@ using UnityEngine.UI;
 using WRLDZ.UI;
 using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
+using DuelCin = WRLDZ.Presentation.ArInteraction.PreDuelCinematic;
 
 namespace WRLDZ.EditorTools
 {
@@ -236,6 +237,13 @@ namespace WRLDZ.EditorTools
             {
                 if (EditorApplication.isPlaying) EditorApplication.ExitPlaymode();
             };
+        }
+
+        /// <summary>Q9c: seconds left before this session's watchdog (the duel block skips a pass that would not fit).</summary>
+        internal static float SessionLeft(string phase)
+        {
+            var t0 = SessionState.GetFloat(KRunStart, SessionState.GetFloat(KStartTime, 0f));
+            return (float)(Watchdog(phase) - (EditorApplication.timeSinceStartup - t0));
         }
 
         internal static void NoteAddedSize(int totalIndex)
@@ -576,6 +584,11 @@ namespace WRLDZ.EditorTools
                     fail = (fail == null ? "" : fail + "; ") + _mapFail;
                 }
             }
+
+            // Q9c (owner 2026-11-10: "Be sure to include preduel and duel UI."): DUEL SETUP, the pre-duel beats and the duel's own
+            // UI in lab duels (q9d_<lay>_<screen>.png). Last: it leaves the menu for DuelSlice. Its failures are notes only
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q9") && string.CompareOrdinal(_phase, "q9c") >= 0)
+                yield return Q9DuelShots();
 
             // 5. session.json, then leave Play
             var j = new StringBuilder();
@@ -1084,6 +1097,494 @@ namespace WRLDZ.EditorTools
             var sb = new StringBuilder();
             foreach (var kv in l) sb.Append(sb.Length > 0 ? " " : "").Append(kv.Key).Append('×').Append(kv.Value);
             return sb.ToString();
+        }
+
+        // ------------------------------------------------------------------ Q9c: the pre-duel and duel UI
+
+        /// <summary>Q9c (owner 2026-11-10: "Be sure to include preduel and duel UI."): on the universe, a lab duel started as
+        /// DesktopLabApp.LaunchQuickDuel starts its AR Sim duel (PreferDigital, the cinematic on): DUEL SETUP step by step through
+        /// its own buttons, START DUEL, the VS sting and the pre-duel beats as they come (first turn, the deploy cut-in, the
+        /// shuffle, DRAW HAND, the draw); in the player's Main Phase the HUD at rest, a hand card's inspect / action popup, the
+        /// leave confirm (closed with KEEP DUELING; FORFEIT is never pressed), the GY browser; then the opponent's LP to 0 and the
+        /// result 1 s / 3 s after it shows (q9d_&lt;lay&gt;_&lt;screen&gt;.png + rects). Landscape, then portrait in a second duel,
+        /// then, time allowing, an instant duel without PreferDigital for the AR companion HUD (SYS / MAP). Each pass is skipped
+        /// when the session's watchdog would not leave room for it; a failure is a note and the next pass starts.</summary>
+        IEnumerator Q9DuelShots()
+        {
+            var t0 = Time.realtimeSinceStartup;
+            var shots0 = _shots.Count;
+            using (UniverseOn.Begin())
+            {
+                foreach (var (w, h, lay, digital, cinematic, minLeft, maxBlock) in new[]
+                         {
+                             // a cinematic pass takes ~1.5 min, ~4.5 min at worst (every wait to its timeout); an instant one less
+                             (1920, 1080, "land", true, true, 300f, 9999f),
+                             (1080, 2340, "port", true, true, 300f, 200f),
+                             (1920, 1080, "land_ar", false, false, 200f, 260f)
+                         })
+                {
+                    var block = Time.realtimeSinceStartup - t0;
+                    var left = MenuV6Capture.SessionLeft(_phase);
+                    if (block > maxBlock || left < minLeft)
+                    {
+                        _notes.Add("q9d " + lay + ": skipped (block " + block.ToString("0", CultureInfo.InvariantCulture) + " s, " +
+                                   left.ToString("0", CultureInfo.InvariantCulture) + " s left before the watchdog)");
+                        continue;
+                    }
+
+                    yield return Q9Step("q9d " + lay, Q9DuelPass(lay, w, h, digital, cinematic));
+                }
+            }
+
+            _notes.Add("q9d: " + (_shots.Count - shots0) + " shots in " +
+                       (Time.realtimeSinceStartup - t0).ToString("0", CultureInfo.InvariantCulture) + " s");
+        }
+
+        /// <summary>Q9c: one duel in one layout. <paramref name="cinematic"/> false = the lab's Instant Duel (no setup, no beats).</summary>
+        IEnumerator Q9DuelPass(string lay, int w, int h, bool digital, bool cinematic)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var pre = "q9d_" + lay + "_";
+            yield return SetSize(w, h);
+            var session = WRLDZ.Core.AppSession.Ensure();
+            session.RefreshFromStore();
+            if (!session.IsLoggedIn)
+            {
+                // this tool creates no account and switches none (LaunchQuickDuel's EnsureLabTestAccount would)
+                _notes.Add(pre + "skipped: not logged in");
+                yield break;
+            }
+
+            // DesktopLabApp.LaunchQuickDuel's match, as is (the companion pass only drops PreferDigital)
+            var c = WRLDZ.Core.ArDuelMatchConfig.Practice();
+            c.Launch = WRLDZ.Core.ArDuelLaunchKind.LabTest;
+            c.Opponent = WRLDZ.Core.ArDuelOpponentKind.AiLocal;
+            c.PreferDigital = digital;
+            c.SkipPreDuelCinematic = !cinematic;
+            c.SeparationMeters = WRLDZ.Core.ArDuelMatchConfig.DefaultStandM;
+            c.FormatTitle = cinematic ? "Desktop Lab · AR Sim Duel" : "Desktop Lab · Instant Duel";
+            c.EntrySource = WRLDZ.Core.AppSession.SceneBoot;
+            c.ClampSeparation();
+            WRLDZ.Presentation.ArPresentationTarget.SetOverride(null);   // EditorSim
+            var handle = SceneManager.GetActiveScene().handle;
+            var tw = Time.realtimeSinceStartup;
+            session.StartArDuel(c);
+            while ((SceneManager.GetActiveScene().name != WRLDZ.Core.AppSession.SceneDuel || SceneManager.GetActiveScene().handle == handle) &&
+                   Time.realtimeSinceStartup - tw < 25f)
+                yield return null;
+            if (SceneManager.GetActiveScene().name != WRLDZ.Core.AppSession.SceneDuel || SceneManager.GetActiveScene().handle == handle)
+            {
+                _notes.Add(pre + "no new DuelSlice within 25 s (scene " + SceneManager.GetActiveScene().name + ")");
+                yield break;
+            }
+
+            _notes.Add(pre + "DuelSlice " + (Time.realtimeSinceStartup - tw).ToString("0.0", I) + " s after StartArDuel (" +
+                       (digital ? "digital" : "AR companion") + (cinematic ? ", cinematic" : ", instant") + ")");
+
+            if (cinematic)
+            {
+                _q9dSetupOk = false;
+                yield return Q9Step(pre + "setup", Q9dSetup(pre));
+                if (!_q9dSetupOk) yield break;
+            }
+
+            // DuelBootstrap binds the duel's UI once the setup has closed
+            DuelUI ui = null;
+            tw = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - tw < 30f && (ui = FindAnyObjectByType<DuelUI>()) == null) yield return null;
+            if (ui == null)
+            {
+                var again = GameObject.Find(PreDuelSetupScreen.CanvasName);
+                _notes.Add(pre + "no DuelUI within 30 s" + (again != null ? " (DUEL SETUP is open: \"" + Q9dLine(again.transform, "SetupStatus") + "\")" : ""));
+                yield break;
+            }
+
+            // the VS sting (Bind: a 0.22 s pop-in, a 0.9 s hold)
+            GameObject sting = null;
+            tw = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - tw < 3f && ui != null)
+            {
+                sting = Q9dGet<GameObject>(ui, "_vsSting");
+                if (sting != null && sting.activeInHierarchy) break;
+                yield return null;
+            }
+
+            if (sting != null && sting.activeInHierarchy)
+            {
+                yield return Wait(.3f);
+                _notes.Add(pre + "vs: " + (sting != null ? Q9Probe(sting.transform) : "gone"));
+                yield return ShotEof(pre + "vs");
+            }
+            else _notes.Add(pre + "vs: no VS sting seen");
+
+            if (cinematic && ui != null) yield return Q9Step(pre + "beats", Q9dBeats(ui, pre));
+
+            // the player's own Main Phase ("player=True main=True", as the Play-mode test recipe polls it)
+            var ef = typeof(DuelUI).GetField("_engine", Q9Any);
+            var pf = typeof(DuelUI).GetField("_preDuelComplete", Q9Any);
+            WRLDZ.Duel.DuelEngine eng = null;
+            var main = false;
+            tw = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - tw < 90f && ui != null)
+            {
+                eng = ef != null ? ef.GetValue(ui) as WRLDZ.Duel.DuelEngine : null;
+                if (eng != null && eng.GameOver) break;
+                var done = pf == null || pf.GetValue(ui) is bool b && b;
+                if (eng != null && done && !eng.OpeningSequenceActive && eng.TurnPlayer == eng.Player && eng.InMainPhase && !eng.IsAwaitingResponse)
+                {
+                    main = true;
+                    break;
+                }
+
+                yield return null;
+            }
+
+            if (ui == null || eng == null || eng.Player == null || eng.Opponent == null)
+            {
+                _notes.Add(pre + "no duel to shoot (" + (ui == null ? "DuelUI gone" : "no engine") + ")");
+                yield break;
+            }
+
+            _notes.Add(pre + "player=" + (eng.TurnPlayer == eng.Player) + " main=" + eng.InMainPhase + " after " +
+                       (Time.realtimeSinceStartup - tw).ToString("0.0", I) + " s (turn " + eng.TurnNumber + ", phase " + eng.Phase +
+                       (main ? ")" : "; the Main Phase was NOT reached)"));
+
+            // the HUD at rest
+            yield return Wait(1.6f);
+            yield return Q9Compiled();
+            if (ui == null)
+            {
+                _notes.Add(pre + "the DuelUI went away before the HUD shot (scene " + SceneManager.GetActiveScene().name + ")");
+                yield break;
+            }
+
+            var canvas = GameObject.Find("DuelCanvas");
+            var root = canvas != null ? canvas.transform : ui.transform;
+            var companion = Find(root, "ArCompanionPhone");
+            var floatHud = Q9dGet<DuelFloatingHud>(ui, "_floatHud");
+            _notes.Add(pre + "hud: cosmos " + CosmosPaint.On(root) + " (universe " + CosmosPaint.UniverseOn + "), companion " + (companion != null) +
+                       ", floating HUD " + (floatHud != null) + ", Map chip " + (Q9dGet<Button>(ui, "_btnMenu") != null) + "; " + Q9Probe(root));
+            yield return ShotEof(pre + "hud");
+            Rects(pre + "hud", root);
+
+            // the AR companion's SYS sheet (SYS toggles it)
+            if (companion != null)
+            {
+                var sys = Q9dButton(companion, "SYS", "SYS");
+                if (sys != null)
+                {
+                    sys.onClick.Invoke();
+                    yield return Wait(1.2f);
+                    _notes.Add(pre + "sys: " + (companion != null ? Q9Probe(companion) : "gone"));
+                    yield return ShotEof(pre + "sys");
+                    if (companion != null) Rects(pre + "sys", companion);
+                    if (sys != null) sys.onClick.Invoke();
+                    yield return Wait(.5f);
+                }
+                else _notes.Add(pre + "sys: no SYS fab");
+            }
+
+            // a hand card tapped as the AR hand taps it: _selectedHand + the inspect / action popup
+            if (ui != null && !eng.GameOver && eng.Player.Hand.Count > 0)
+            {
+                WRLDZ.Duel.CardInstance card = null;
+                foreach (var ci in eng.Player.Hand)
+                    if (ci != null && ci.Def != null && ci.Def.IsMonster)
+                    {
+                        card = ci;
+                        break;
+                    }
+
+                if (card == null) card = eng.Player.Hand[0];
+                var tap = Q9dMethod(typeof(DuelUI), "OnArHandCardTapped", typeof(WRLDZ.Duel.CardInstance));
+                if (tap != null) tap.Invoke(ui, new object[] { card });
+                yield return Wait(.9f);
+                var insp = Q9dGet<WRLDZ.Presentation.CardInspectPopup>(ui, "_inspect");
+                if (ui != null && (insp == null || !insp.IsOpen))
+                {
+                    // the AR hand was busy (or no tap handler): DuelUI's own card menu
+                    var menu = Q9dMethod(typeof(DuelUI), "OpenCardMenu", typeof(WRLDZ.Duel.CardInstance));
+                    if (menu != null) menu.Invoke(ui, new object[] { card });
+                    yield return Wait(.9f);
+                }
+
+                var open = insp != null && insp.IsOpen;
+                _notes.Add(pre + "inspect (" + card.Name + ", selected " + (Q9dGet<WRLDZ.Duel.CardInstance>(ui, "_selectedHand") == card) + "): " +
+                           (open ? Q9Probe(insp.transform) : "NO inspect popup"));
+                yield return ShotEof(pre + "inspect");
+                Rects(pre + "inspect", root);
+                if (ui != null)
+                {
+                    Q9dMethod(typeof(DuelUI), "DismissInspectQuiet")?.Invoke(ui, null);
+                    Q9dMethod(typeof(DuelUI), "ClearCardSelection")?.Invoke(ui, null);
+                }
+
+                yield return Wait(.6f);
+            }
+
+            // the leave confirm through its own button (digital: the Map chip; companion: MAP), closed with KEEP DUELING. Only
+            // while the duel is unfinished: on a finished duel the same button leaves at once
+            if (ui != null && !eng.GameOver)
+            {
+                var leave = Q9dGet<Button>(ui, "_btnMenu");
+                if (leave == null && companion != null) leave = Q9dButton(companion, "MAP", "MAP");
+                if (leave != null) leave.onClick.Invoke();
+                else Q9dMethod(typeof(DuelUI), "RequestLeaveDuel")?.Invoke(ui, null);
+                yield return Wait(.9f);
+                var lc = ui != null ? Q9dGet<GameObject>(ui, "_leaveConfirm") : null;
+                var up = lc != null && lc.activeInHierarchy;
+                _notes.Add(pre + "leave (" + (leave != null ? leave.name : "RequestLeaveDuel") + "): " +
+                           (up ? Q9Probe(lc.transform) : "NO leave confirm (scene " + SceneManager.GetActiveScene().name + ")"));
+                yield return ShotEof(pre + "leave");
+                if (up)
+                {
+                    Rects(pre + "leave", lc.transform);
+                    var keep = Q9dButton(lc.transform, null, "KEEP DUELING");
+                    if (keep != null) keep.onClick.Invoke();
+                    if (lc != null && lc.activeInHierarchy && ui != null) Q9dMethod(typeof(DuelUI), "HideLeaveConfirm")?.Invoke(ui, null);
+                    yield return Wait(.5f);
+                    _notes.Add(pre + "leave: " + (keep != null ? "KEEP DUELING" : "HideLeaveConfirm") + ", the confirm " +
+                               (lc != null && lc.activeInHierarchy ? "is STILL open" : "closed"));
+                }
+            }
+
+            // the GY browser through the disk's GY tap (DuelUI.OnArGraveyardTapped)
+            if (ui != null && !eng.GameOver)
+            {
+                var gyTap = Q9dMethod(typeof(DuelUI), "OnArGraveyardTapped", typeof(bool)) ?? Q9dMethod(typeof(DuelUI), "OpenGraveyard", typeof(bool));
+                if (gyTap != null)
+                {
+                    gyTap.Invoke(ui, new object[] { true });
+                    yield return Wait(1.0f);
+                    var gy = ui != null ? Q9dGet<WRLDZ.Presentation.GraveyardBrowser>(ui, "_gyBrowser") : null;
+                    var open = gy != null && gy.IsOpen;
+                    _notes.Add(pre + "graveyard (" + eng.Player.Graveyard.Count + " cards): " + (open ? Q9Probe(gy.transform) : "NO GY browser"));
+                    yield return ShotEof(pre + "graveyard");
+                    Rects(pre + "graveyard", root);
+                    if (gy != null) gy.Hide();
+                    yield return Wait(.4f);
+                }
+                else _notes.Add(pre + "graveyard: no GY entry point on DuelUI");
+            }
+
+            if (ui == null)
+            {
+                _notes.Add(pre + "the DuelUI went away before the result (scene " + SceneManager.GetActiveScene().name + ")");
+                yield break;
+            }
+
+            // the result: the opponent's LP to 0 and the engine's own LP check, then DuelUI's game-over flow; Concede only if
+            // that did not end it
+            if (!eng.GameOver)
+            {
+                eng.Opponent.LifePoints = 0;
+                var check = typeof(WRLDZ.Duel.DuelEngine).GetMethod("CheckLpWin", Q9Any, null,
+                    new[] { typeof(WRLDZ.Duel.DuelistState), typeof(WRLDZ.Duel.DuelistState) }, null);
+                if (check != null) check.Invoke(eng, new object[] { eng.Player, eng.Opponent });
+                if (!eng.GameOver) eng.Concede(eng.Opponent, "capture");
+            }
+
+            GameObject over = null;
+            tw = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - tw < 8f && ui != null)
+            {
+                over = Q9dGet<GameObject>(ui, "_overlay");
+                if (over != null && over.activeInHierarchy) break;
+                yield return null;
+            }
+
+            var shown = over != null && over.activeInHierarchy;
+            var title = ui != null ? Q9dGet<Text>(ui, "_overlayTitle") : null;
+            var sub = ui != null ? Q9dGet<Text>(ui, "_overlaySub") : null;
+            var first = sub != null && sub.text != null ? sub.text.Split('\n')[0] : "";
+            _notes.Add(pre + "result: game over " + eng.GameOver + " (" + eng.EndReason + ", winner " +
+                       (eng.Winner == null ? "none" : eng.Winner == eng.Player ? "player" : "opponent") + "), overlay " +
+                       (shown ? "up " + (Time.realtimeSinceStartup - tw).ToString("0.0", I) + " s after" : "NOT up after 8 s") +
+                       (title != null ? "; \"" + title.text + "\" / \"" + first + "\"" : "") + (shown ? "; " + Q9Probe(over.transform) : ""));
+            var ta = Time.realtimeSinceStartup;
+            foreach (var at in new[] { 1f, 3f })
+            {
+                while (Time.realtimeSinceStartup - ta < at) yield return null;
+                yield return ShotEof(pre + "result_" + at.ToString("0", I) + "s");
+            }
+
+            if (ui != null) Rects(pre + "result", root);
+        }
+
+        bool _q9dSetupOk;
+
+        /// <summary>Q9c: DUEL SETUP (format, deck, first turn, review) as DuelBootstrap opens it, each step shot, advanced with its
+        /// own NEXT, then its own START DUEL; <see cref="_q9dSetupOk"/> once the sheet has closed.</summary>
+        IEnumerator Q9dSetup(string pre)
+        {
+            GameObject setup = null;
+            var tw = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - tw < 25f && (setup = GameObject.Find(PreDuelSetupScreen.CanvasName)) == null) yield return null;
+            if (setup == null)
+            {
+                _notes.Add(pre + "setup: no " + PreDuelSetupScreen.CanvasName + " within 25 s");
+                yield break;
+            }
+
+            yield return Wait(1.6f);   // the sheet's entrance
+            yield return Q9Compiled();
+            var steps = new[] { "format", "deck", "firstturn", "review" };
+            for (var i = 0; i < steps.Length && setup != null; i++)
+            {
+                var name = pre + "setup_" + steps[i];
+                _notes.Add(name + ": cosmos " + CosmosPaint.On(setup.transform) + ", status \"" + Q9dLine(setup.transform, "SetupStatus") + "\"; " +
+                           Q9Probe(setup.transform));
+                yield return ShotEof(name);
+                if (setup == null) break;
+                Rects(name, setup.transform);
+                if (i == steps.Length - 1) break;
+                var next = Q9dButton(setup.transform, "SetupNext", "NEXT");
+                if (next == null)
+                {
+                    _notes.Add(name + ": no NEXT");
+                    break;
+                }
+
+                next.onClick.Invoke();
+                yield return Wait(.9f);
+            }
+
+            var start = setup != null ? Q9dButton(setup.transform, "SetupConfirm", "START DUEL") : null;
+            if (start == null)
+            {
+                _notes.Add(pre + "setup: no START DUEL");
+                yield break;
+            }
+
+            if (!start.interactable) _notes.Add(pre + "setup: START DUEL is not interactable (\"" + Q9dLine(setup.transform, "SetupStatus") + "\")");
+            start.onClick.Invoke();   // Confirm checks the deck again and refuses an illegal one
+            tw = Time.realtimeSinceStartup;
+            while (setup != null && Time.realtimeSinceStartup - tw < 5f) yield return null;
+            _q9dSetupOk = setup == null;
+            if (!_q9dSetupOk)
+                _notes.Add(pre + "setup: still open 5 s after START DUEL (\"" + Q9dLine(setup.transform, "SetupStatus") + "\")");
+        }
+
+        /// <summary>Q9c: the pre-duel beats as they come, each shot once at a fixed time into its phase (the cut-in 1.2 s after it
+        /// appears); DRAW HAND is shot, then pressed through its own button.</summary>
+        IEnumerator Q9dBeats(DuelUI ui, string pre)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var beats = new (DuelCin.Phase state, float at, string name)[]
+            {
+                (DuelCin.Phase.FirstTurn, 2.4f, "firstturn"), (DuelCin.Phase.FirstTurn, 5.0f, "firstturn_result"),
+                (DuelCin.Phase.Deploying, 5.4f, "deploy"), (DuelCin.Phase.Shuffling, .8f, "shuffle"),
+                (DuelCin.Phase.AwaitDrawGesture, .35f, "drawhand"), (DuelCin.Phase.Drawing, .5f, "draw")
+            };
+            var shot = new List<string>();
+            var line = new StringBuilder();
+            DuelCin cin = null;
+            var last = (DuelCin.Phase)(-1);
+            var t0 = Time.realtimeSinceStartup;
+            var tState = t0;
+            var cutSeen = -1f;
+            while (Time.realtimeSinceStartup - t0 < 75f && ui != null)
+            {
+                if (cin == null) ui.TryGetComponent(out cin);
+                if (cin == null)
+                {
+                    // DuelUI adds it once the player's disk exists (up to 120 frames); none by then = no opening sequence
+                    if (Time.realtimeSinceStartup - t0 > 10f)
+                    {
+                        line.Append("no PreDuelCinematic after 10 s");
+                        break;
+                    }
+
+                    yield return null;
+                    continue;
+                }
+
+                var now = Time.realtimeSinceStartup;
+                var st = cin.State;
+                if (st != last)
+                {
+                    line.Append(line.Length > 0 ? ", " : "").Append(st).Append(' ').Append((now - t0).ToString("0.0", I));
+                    last = st;
+                    tState = now;
+                }
+
+                if (st == DuelCin.Phase.Complete) break;
+                string want = null;
+                if (st == DuelCin.Phase.Deploying && cutSeen < 0f && FindAnyObjectByType<WRLDZ.Presentation.ArInteraction.DeployCutIn>() != null)
+                    cutSeen = now;
+                if (st == DuelCin.Phase.Deploying && cutSeen >= 0f && now - cutSeen >= 1.2f && !shot.Contains("cutin")) want = "cutin";
+                else
+                    foreach (var (state, at, name) in beats)
+                        if (state == st && now - tState >= at && !shot.Contains(name))
+                        {
+                            want = name;
+                            break;
+                        }
+
+                if (want == null)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                shot.Add(want);
+                yield return ShotEof(pre + want);
+                if (want == "cutin")
+                {
+                    var cut = FindAnyObjectByType<WRLDZ.Presentation.ArInteraction.DeployCutIn>();
+                    _notes.Add(pre + "cutin: " + (cut != null ? Q9Probe(cut.transform) : "gone"));
+                }
+
+                if (want == "drawhand" && cin != null)
+                {
+                    var draw = Q9dGet<Button>(cin, "_drawFallbackBtn");
+                    var up = draw != null && draw.isActiveAndEnabled;
+                    _notes.Add(pre + "drawhand: DRAW HAND " + (up ? "shown; " + Q9Probe(draw.transform.root) : draw != null ? "NOT shown" : "missing"));
+                    if (draw != null) draw.onClick.Invoke();
+                    else cin.RequestDraw();
+                }
+            }
+
+            _notes.Add(pre + "beats: " + line + (last == DuelCin.Phase.Complete ? "" : " (NOT complete)") + "; shot " +
+                       (shot.Count == 0 ? "none" : string.Join(" ", shot)) + (cutSeen < 0f ? "; no deploy cut-in seen" : ""));
+        }
+
+        /// <summary>Q9c: a private field of a duel component (DuelUI / PreDuelCinematic keep their widgets private).</summary>
+        static T Q9dGet<T>(object o, string field) where T : class
+        {
+            var f = o != null ? o.GetType().GetField(field, Q9Any) : null;
+            return f != null ? f.GetValue(o) as T : null;
+        }
+
+        static MethodInfo Q9dMethod(Type t, string name, params Type[] args) => t.GetMethod(name, Q9Any, null, args, null);
+
+        /// <summary>Q9c: the live button named <paramref name="name"/>, else the one whose words are <paramref name="label"/>.</summary>
+        static Button Q9dButton(Transform root, string name, string label)
+        {
+            if (root == null) return null;
+            var all = root.GetComponentsInChildren<Button>(false);
+            if (!string.IsNullOrEmpty(name))
+                foreach (var b in all)
+                    if (b != null && b.name == name)
+                        return b;
+            if (!string.IsNullOrEmpty(label))
+                foreach (var b in all)
+                {
+                    if (b == null) continue;
+                    foreach (var t in b.GetComponentsInChildren<Text>(true))
+                        if (t != null && t.text != null && string.Equals(t.text.Trim(), label, StringComparison.OrdinalIgnoreCase))
+                            return b;
+                }
+
+            return null;
+        }
+
+        /// <summary>Q9c: the words of the first Text under <paramref name="child"/> (the setup's status line).</summary>
+        static string Q9dLine(Transform root, string child)
+        {
+            var c = Find(root, child);
+            var t = c != null ? c.GetComponentInChildren<Text>(true) : null;
+            return t != null && t.text != null ? t.text.Replace("\n", " / ") : "";
         }
 
         /// <summary>

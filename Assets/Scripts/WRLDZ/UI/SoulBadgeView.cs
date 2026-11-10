@@ -62,7 +62,7 @@ namespace WRLDZ.UI
         public void CosmosCount(int size)
         {
             if (_count == null || !WRLDZ.UI.MenuV6.CosmosPaint.UniverseOn) return;
-            WRLDZ.UI.MenuV6.AnimeType.Sub(_count, size);
+            WRLDZ.UI.MenuV6.AnimeType.Sub(_count, size, figures: true);   // Q9c: the count in figures (the face's 1 reads as I)
             _count.color = WRLDZ.UI.MenuV6.AnimeType.WarmGold;
             _count.alignment = TextAnchor.MiddleCenter;
             _count.horizontalOverflow = HorizontalWrapMode.Overflow;

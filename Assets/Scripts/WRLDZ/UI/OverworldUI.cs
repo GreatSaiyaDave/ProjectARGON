@@ -922,7 +922,7 @@ namespace WRLDZ.UI
                 // Q9b: the line in the caption face at the caption size (the sheets' status line), cream; RefreshGpsChip turns
                 // it warm gold for a real fix problem
                 var size = HudCaptionSize(chip.transform);
-                WRLDZ.UI.MenuV6.AnimeType.Sub(_gpsChipText, size);
+                WRLDZ.UI.MenuV6.AnimeType.Sub(_gpsChipText, size, figures: true);   // Q9c: "GPS locked ±12m", "(1/3)"
                 _gpsChipText.color = WRLDZ.UI.MenuV6.AnimeType.Cream;
                 _gpsChipText.resizeTextMaxSize = size;
                 _gpsChipText.resizeTextMinSize = Mathf.Min(12, size);
@@ -1218,8 +1218,9 @@ namespace WRLDZ.UI
             t.verticalOverflow = VerticalWrapMode.Overflow;
             if (cosmos)
             {
-                // Q9b: the numerals in the universe's caption face at its caption size (white Exo at 16 read tiny on the glass)
-                WRLDZ.UI.MenuV6.AnimeType.Sub(t, HudCaptionSize(go.transform));
+                // Q9b: the numerals in the universe's caption face at its caption size (white Exo at 16 read tiny on the glass);
+                // Q9c: with its figures (the face's own 1 and 0 read as I and O)
+                WRLDZ.UI.MenuV6.AnimeType.Sub(t, HudCaptionSize(go.transform), figures: true);
                 t.color = WRLDZ.UI.MenuV6.AnimeType.Cream;
                 t.alignment = TextAnchor.MiddleLeft;
             }
