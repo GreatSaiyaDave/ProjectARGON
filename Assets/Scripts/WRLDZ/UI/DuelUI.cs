@@ -1521,6 +1521,7 @@ namespace WRLDZ.UI
             _announceFeedback.color = WrldzTheme.Soft;
             Place(_announceFeedback.rectTransform, 0.08f, 0.088f, 0.92f, 0.105f);
             _announceFeedback.text = "";
+            if (DuelCosmos.On) CosmosFeedback.Dress(_announceFeedback);   // Q9g
             if (DuelCosmos.On) CosmosCorners(true);   // Q9e
         }
 
@@ -1649,13 +1650,37 @@ namespace WRLDZ.UI
             if (_announceFeedback != null)
             {
                 _announceFeedback.text = result.Message ?? "";
-                _announceFeedback.color = result.Ok ? WrldzTheme.Ok : WrldzTheme.Danger;
+                _announceFeedback.color = DuelCosmos.On
+                    ? CosmosFeedback.Tone(result.Ok)
+                    : result.Ok ? WrldzTheme.Ok : WrldzTheme.Danger;
             }
 
             ClearCardSelection();
             Refresh();
             if (result.Ok)
                 MaybeRunAi();
+        }
+
+        /// <summary>
+        /// Q9g: the typed command's answer line ("Cannot activate that card right now.") in the universe's lettering: the
+        /// caption face at the sheets' caption size (real figures when it holds a digit), cream when the command went
+        /// through, carnelian when it was refused (it was bare 11 px Exo 2 in Solid Vision green / red).
+        /// </summary>
+        static class CosmosFeedback
+        {
+            internal static void Dress(Text t)
+            {
+                if (t == null) return;
+                var size = Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(DuelCosmos.Port(t.transform)) *
+                                                         DuelCosmos.K(t.transform)));
+                AnimeType.Sub(t, size, figures: true);
+                t.alignment = TextAnchor.MiddleCenter;
+                t.horizontalOverflow = HorizontalWrapMode.Wrap;
+                t.verticalOverflow = VerticalWrapMode.Overflow;
+                t.resizeTextForBestFit = false;
+            }
+
+            internal static Color Tone(bool ok) => ok ? AnimeType.SubCream : CosmosPaint.Carnelian;
         }
 
         /// <summary>Route a structured UI intent through the shared legal gateway.</summary>
@@ -1669,7 +1694,9 @@ namespace WRLDZ.UI
             if (_announceFeedback != null && !string.IsNullOrEmpty(result.Message))
             {
                 _announceFeedback.text = result.Message;
-                _announceFeedback.color = result.Ok ? WrldzTheme.Soft : WrldzTheme.Danger;
+                _announceFeedback.color = DuelCosmos.On
+                    ? CosmosFeedback.Tone(result.Ok)
+                    : result.Ok ? WrldzTheme.Soft : WrldzTheme.Danger;
             }
 
             return result;
@@ -6634,7 +6661,7 @@ namespace WRLDZ.UI
             if (_announceFeedback != null)
             {
                 _announceFeedback.text = "Cannot activate that card right now.";
-                _announceFeedback.color = WrldzTheme.Danger;
+                _announceFeedback.color = DuelCosmos.On ? CosmosFeedback.Tone(false) : WrldzTheme.Danger;
             }
 
             RefreshNow();
@@ -6717,7 +6744,7 @@ namespace WRLDZ.UI
             if (!r.Ok && _announceFeedback != null)
             {
                 _announceFeedback.text = r.Message ?? "Cannot enter Battle Phase.";
-                _announceFeedback.color = WrldzTheme.Danger;
+                _announceFeedback.color = DuelCosmos.On ? CosmosFeedback.Tone(false) : WrldzTheme.Danger;
             }
             else if (r.Ok)
                 FreeUiKit.PlayConfirm();

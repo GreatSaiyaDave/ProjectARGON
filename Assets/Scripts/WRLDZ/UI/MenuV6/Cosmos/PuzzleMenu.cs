@@ -109,8 +109,9 @@ namespace WRLDZ.UI.MenuV6
             { "CracksGrade_live", "Dread_bolts", "NutCrackClip", "breach_fissure", "Dread_fissure", "Breach_fissureGlow" };
 
         /// <summary>The bottom strip's D17 note in the universe (the Stone's own lists the Stone too). Q7c: without the Ring, which
-        /// the universe no longer draws (Q7).</summary>
-        public const string PlaceholderText = "◇ placeholder art · Rod · awaiting existing models";
+        /// the universe no longer draws (Q7). Q9g: without a "◇" of its own: the strip draws its diamond beside the words
+        /// (MenuV6Stage.BuildPlaceholder; Cairo has no U+25C7), and the text's one came from an OS font as a second diamond.</summary>
+        public const string PlaceholderText = "placeholder art · Rod · awaiting existing models";
 
         /// <summary>Tests: build the universe in edit mode too (MenuSmokeTest's edit-mode menus keep the Stone otherwise, so
         /// the Stone's own checks keep judging the Stone).</summary>
