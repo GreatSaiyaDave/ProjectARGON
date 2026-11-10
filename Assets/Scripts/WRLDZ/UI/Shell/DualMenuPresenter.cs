@@ -300,13 +300,16 @@ namespace WRLDZ.UI.Shell
                 if (ownSky) MenuV6.CosmosPaint.SlateSky(root, plateGo.transform, k, port, (plate.Chamfer + 2f * plate.RimPx) * .5f + 3f * k);
 
                 var headH = (port ? 150f : 116f) * k;
+                // Q9e: with its own sky the slate wears the puzzle crest on its top rim (SlateSky: 70 / 56 px, centred 6 px
+                // above the rim), which reached 12 / 7 px into the title: the header, its rule and the body sit that much lower
+                var crestDrop = ownSky ? (port ? 18f : 13f) * k : 0f;
                 var hasSub = !string.IsNullOrEmpty(subtitle);
                 var header = HubChrome.HeaderBar(root, title, subtitle, onClose, out var titleT, out var subT);
                 header.anchorMin = new Vector2(0f, 1f);
                 header.anchorMax = new Vector2(1f, 1f);
                 header.pivot = new Vector2(.5f, 1f);
-                header.offsetMin = new Vector2(34f * k, -headH);
-                header.offsetMax = new Vector2(-34f * k, -10f * k);
+                header.offsetMin = new Vector2(34f * k, -headH - crestDrop);
+                header.offsetMax = new Vector2(-34f * k, -10f * k - crestDrop);
                 var himg = header.GetComponent<Image>();
                 if (himg != null) himg.color = new Color(0f, 0f, 0f, 0f);   // the slate is the header's ground
                 MenuV6.CosmosPaint.HeaderType(titleT, subT);
@@ -322,7 +325,7 @@ namespace WRLDZ.UI.Shell
                 rr.anchorMax = new Vector2(.92f, 1f);
                 rr.pivot = new Vector2(.5f, .5f);
                 rr.sizeDelta = new Vector2(0f, Mathf.Max(1f, 2f * k));
-                rr.anchoredPosition = new Vector2(0f, -headH - 4f * k);
+                rr.anchoredPosition = new Vector2(0f, -headH - 4f * k - crestDrop);
 
                 var foot = (port ? 130f : 104f) * k;
                 var well = MountWell(root, 0.04f, 0.1f, 0.96f, 0.9f, 0.52f);
@@ -331,7 +334,7 @@ namespace WRLDZ.UI.Shell
                     well.anchorMin = new Vector2(well.anchorMin.x, 0f);
                     well.anchorMax = new Vector2(well.anchorMax.x, 1f);
                     well.offsetMin = new Vector2(well.offsetMin.x, foot);
-                    well.offsetMax = new Vector2(well.offsetMax.x, -(headH + 14f * k));
+                    well.offsetMax = new Vector2(well.offsetMax.x, -(headH + 14f * k + crestDrop));
                 }
 
                 var back = MountFooterBack(root, onClose);

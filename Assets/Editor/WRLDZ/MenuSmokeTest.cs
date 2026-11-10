@@ -1285,7 +1285,7 @@ namespace WRLDZ.EditorTools
                     foreach (var b in pop.GetComponentsInChildren<UnityEngine.UI.Button>(true))
                     {
                         var t = b.GetComponentInChildren<UnityEngine.UI.Text>();
-                        if (t != null && t.text == "Attack")
+                        if (t != null && string.Equals(t.text, "Attack", StringComparison.OrdinalIgnoreCase))   // Q9e: universe chips are upper case
                             attackN++;
                     }
 

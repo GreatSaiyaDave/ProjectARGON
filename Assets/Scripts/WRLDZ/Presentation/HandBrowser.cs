@@ -44,6 +44,12 @@ namespace WRLDZ.Presentation
         /// <summary>Q9d: built in the universe look (DuelCosmos.On when Build ran); false keeps every path as before.</summary>
         bool _cosmos;
 
+        /// <summary>Q9e: the panel, its corner X and the strip's well and scroll (universe only; placed / shown on every
+        /// show).</summary>
+        RectTransform _panelRt;
+        Button _close;
+        GameObject _well, _stripView;
+
         public bool IsOpen => _root != null && _root.activeSelf;
         public bool ShowingPlayerSide => _playerSide;
         public bool FacesVisible => _revealed;
@@ -179,23 +185,30 @@ namespace WRLDZ.Presentation
         /// <summary>
         /// Q9d: the universe look over what Build made (names, rects, words and taps stay): the universe's dim ink at this
         /// browser's own light alpha (the field stays visible), a glass slate with its gold rim, the title in the anime display
-        /// lettering, the lines in the caption face, CLOSE / PREV / NEXT as glass chips, the strip on a glass well and every
-        /// card framed by a rim (gold this player's, carnelian the opponent's; lit while shown).
+        /// lettering, the lines in the caption face, PREV / NEXT as glass chips (Q9e: CLOSE the corner X), the strip on a
+        /// glass well and every card framed by a rim (gold this player's, carnelian the opponent's; lit while shown).
         /// </summary>
         void CosmosDress(Image dim, Image panel, Button close, RectTransform strip)
         {
-            DuelCosmos.Panel(panel, 22f, dim, dimAlpha: 0.22f);
+            // Q9e: opaque, so the board HUD and the 3D figures no longer read through under its words
+            DuelCosmos.Panel(panel, 22f, dim, dimAlpha: 0.22f, opaque: true);
+            _panelRt = panel.rectTransform;
             DuelCosmos.Title(_title, 0.8f);
             CosmosLine(_index, false);
             DuelCosmos.Title(_name, 0.5f);
             CosmosLine(_typeLine, true);
             CosmosLine(_empty, false);
             CosmosLine(_hidden, false);
-            CosmosChip(close);
+            // Q9e: CLOSE becomes the universe popup's corner X (the word ran past its narrow chip), as on the inspect sheet
+            var word = close != null ? close.transform.Find("Title") : null;
+            if (word != null && word.TryGetComponent(out Text wt)) wt.text = "X";
+            _close = close;
+            DuelCosmos.CloseCorner(close);
             CosmosChip(_prev);
             CosmosChip(_next);
             CardRim(_feature, CosmosPlate.Style.Glass);
-            CosmosWell(strip);
+            _well = CosmosWell(strip);
+            _stripView = strip != null ? strip.gameObject : null;
         }
 
         /// <summary>Q9d: a caption line in the universe's caption face (the sheets' caption size on this canvas), cream or warm
@@ -221,9 +234,9 @@ namespace WRLDZ.Presentation
 
         /// <summary>Q9d: a glass well under the strip: a cosmos plate as the scroll's sibling (the Mask keeps its own Image,
         /// hidden, as the stencil and the drag target).</summary>
-        static void CosmosWell(RectTransform scroll)
+        static GameObject CosmosWell(RectTransform scroll)
         {
-            if (scroll == null || scroll.parent == null) return;
+            if (scroll == null || scroll.parent == null) return null;
             var go = new GameObject("StripWell", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
             var rt = (RectTransform)go.transform;
             rt.SetParent(scroll.parent, false);
@@ -239,6 +252,7 @@ namespace WRLDZ.Presentation
             p.RimPx = Mathf.Max(1.5f, 2f * k);
             p.raycastTarget = false;
             if (scroll.TryGetComponent(out Mask m)) m.showMaskGraphic = false;
+            return go;
         }
 
         /// <summary>Q9d: a card as a glass cell: a rim-only cosmos plate hugging the card picture (the card keeps its own
@@ -307,6 +321,13 @@ namespace WRLDZ.Presentation
             _indexAt = 0;
             _root.SetActive(true);
             _root.transform.SetAsLastSibling();
+            if (_cosmos)
+            {
+                // Q9e: clear of the board island (portrait from the built 18 %), the X in the corner
+                DuelCosmos.ClearOfBoard(_panelRt, 0.18f);
+                DuelCosmos.CloseCorner(_close);
+            }
+
             Paint();
         }
 
@@ -375,6 +396,13 @@ namespace WRLDZ.Presentation
             if (_hidden != null) _hidden.gameObject.SetActive(!_revealed && !empty);
             if (_prev != null) _prev.gameObject.SetActive(!empty);
             if (_next != null) _next.gameObject.SetActive(!empty);
+            if (_cosmos)
+            {
+                // Q9e: an empty pile shows its words only, not an empty well
+                if (_well != null) _well.SetActive(!empty);
+                if (_stripView != null) _stripView.SetActive(!empty);
+            }
+
             PaintFeature();
             PaintStrip();
         }

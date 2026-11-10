@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.Presentation;
@@ -47,6 +50,21 @@ namespace WRLDZ.UI
         string _lastStatus;
         float _statusFreshUntil;
         bool _cosmos;
+
+        // Q9e: the status island as built (fractions of the HUD); under the universe LayoutToast sizes it to its words
+        const float StatusX0 = 0.34f, StatusY0 = 0.848f, StatusX1 = 0.66f, StatusY1 = 0.898f;
+
+        /// <summary>Q9e: the AR board's bottom edge on a portrait screen (ArOppFieldGlance at its TallOffset), from the
+        /// bottom: 667 of 2340 px from the top in the q9d portrait captures.</summary>
+        const float PortBoardBottom = 1f - 667f / 2340f;
+
+        RectTransform _statusRt;
+        bool _scoreShown = true;
+        string _toastWords, _toastShown;
+        Vector2 _toastRoot;
+        bool _toastBusy;
+        static readonly TextGenerator ToastGen = new();
+        static readonly Regex ToastSep = new(@"\s+·\s+");
 
         public static DuelFloatingHud Create(Transform parent)
         {
@@ -120,7 +138,7 @@ namespace WRLDZ.UI
             Place(OppLp.rectTransform, 0.06f, 0.12f, 0.70f, 0.78f);
 
             // One-sentence status — toast, not a permanent bar. Hidden until a line lands.
-            var status = Island(Root, "Status", 0.34f, 0.848f, 0.66f, 0.898f,
+            var status = Island(Root, "Status", StatusX0, StatusY0, StatusX1, StatusY1,
                 new Color(0.04f, 0.06f, 0.10f, 0.22f), blockRaycasts: false);
             StatusGroup = status.AddComponent<CanvasGroup>();
             StatusGroup.blocksRaycasts = false;
@@ -169,18 +187,19 @@ namespace WRLDZ.UI
             ApplyLpPulse(YouLp, 0f, _youLpBase);
             ApplyLpPulse(OppLp, 0f, _oppLpBase);
             DuelCosmos.Title(PhaseLabel, .6f);
-            Small(YouName, .8f, false);
-            Small(OppName, .8f, false);
-            Small(TurnChip, .8f, false);
-            Small(DeckCount, .8f, false);
-            Small(GyCount, .8f, false);
-            Small(ExtraCount, .8f, true);
+            // Q9e: names in the caption face; turn, counts and pips in figures ("T1", "D35", "GY 0", "M1")
+            Small(YouName, .8f, false, false);
+            Small(OppName, .8f, false, false);
+            Small(TurnChip, .8f, false, true);
+            Small(DeckCount, .8f, false, true);
+            Small(GyCount, .8f, false, true);
+            Small(ExtraCount, .8f, true, true);
             foreach (var pip in new[] { PillMp1, PillBattle, PillMp2, PillEnd })
             {
                 var l = pip != null ? pip.GetComponentInChildren<Text>(true) : null;
                 if (l == null) continue;
                 AnimeType.Sub(l, Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(DuelCosmos.Port(l.transform)) *
-                                                               DuelCosmos.K(l.transform) * .7f)));
+                                                               DuelCosmos.K(l.transform) * .7f)), figures: true);
                 l.color = AnimeType.SubCream;
             }
 
@@ -191,8 +210,246 @@ namespace WRLDZ.UI
                 gyHit.canvasRenderer.cullTransparentMesh = false;
             }
 
-            if (status != null && StatusLine != null) DuelCosmos.Toast(status.GetComponent<Image>(), StatusLine);
+            if (status != null && StatusLine != null && DuelCosmos.Toast(status.GetComponent<Image>(), StatusLine) != null)
+            {
+                // Q9e: digits in figures ("Main 1", "Drawing 5 cards"), never truncated: LayoutToast fits the words and the
+                // strip to at most two lines, and in portrait moves the strip off the board
+                AnimeType.Sub(StatusLine, StatusLine.fontSize, figures: true);
+                StatusLine.verticalOverflow = VerticalWrapMode.Overflow;
+                _statusRt = status.GetComponent<RectTransform>();
+                StatusLine.RegisterDirtyLayoutCallback(OnToastWords);
+            }
         }
+
+        void OnDestroy()
+        {
+            if (StatusLine != null) StatusLine.UnregisterDirtyLayoutCallback(OnToastWords);
+        }
+
+        /// <summary>Q9e: new words (SetStatus, or DuelUI writing the Text itself) are laid out at once.</summary>
+        void OnToastWords()
+        {
+            if (_toastBusy || StatusLine == null || StatusLine.text == _toastShown) return;
+            LayoutToast();
+        }
+
+        /// <summary>
+        /// Q9e: the status toast under the universe. Its words fit on at most two lines: one line at the caption size when it
+        /// fits, else two lines broken at a " · " separator (the separator goes with the break, so none dangles at a line's
+        /// start or end), the size stepping down to 60 % until both lines fit; plain words wrap at spaces. Landscape keeps the
+        /// built strip (top centre, under the phase island) and grows it down for a second line. Portrait (the AR board at the
+        /// top) hangs the strip 16 stage px under the board, centred, as wide as its words (from the built width to the screen
+        /// less 48 stage px a side); with the score islands shown it hangs under them.
+        /// </summary>
+        void LayoutToast()
+        {
+            if (_toastBusy || !_cosmos || StatusLine == null || _statusRt == null || Root == null) return;
+            var now = StatusLine.text ?? "";
+            var root = Root.rect.size;
+            if (now == _toastShown && root == _toastRoot) return;
+            if (!StatusLine.gameObject.activeInHierarchy || root.x < 2f || root.y < 2f || StatusLine.font == null)
+                return;   // laid out when it shows (Text.OnEnable re-dirties it)
+            if (now != _toastShown) _toastWords = now;
+            var words = _toastWords ?? "";
+            _toastBusy = true;
+            try
+            {
+                // the face its words take, before measuring (DuelUI re-dresses the toast after Create, which drops the
+                // figures; this also puts them back)
+                SubFigures.Attach(StatusLine);
+                var port = root.y > root.x;
+                var k = DuelCosmos.K(Root);
+                var baseSize = Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(port) * k));
+                var minSize = Mathf.Max(8, Mathf.RoundToInt(baseSize * .6f));
+                var padH = 18f * k;
+                var padV = 9f * k;
+                float maxW, minW, minH, top, drop;
+                if (port)
+                {
+                    maxW = root.x - 2f * 48f * k;
+                    minW = Mathf.Min(maxW, (StatusX1 - StatusX0) * root.x);
+                    minH = 3f * CosmosPaint.CaptionSize(true) * k;
+                    top = _scoreShown ? StatusY1 : PortBoardBottom;
+                    drop = _scoreShown ? 0f : 16f * k;   // the duel popups keep the same 16 px under the board
+                }
+                else
+                {
+                    maxW = minW = (StatusX1 - StatusX0) * root.x;
+                    minH = (StatusY1 - StatusY0) * root.y;
+                    top = StatusY1;
+                    drop = 0f;
+                }
+
+                var size = baseSize;
+                float textW = 0f, textH = 0f;
+                var shown = words;
+                if (words.Length > 0)
+                    shown = FitToast(words, baseSize, minSize, maxW - 2f * padH, out size, out textW, out textH);
+                var w = Mathf.Clamp(textW + 2f * padH, minW, maxW);
+                var h = Mathf.Max(minH, textH + 2f * padV);
+                _statusRt.anchorMin = _statusRt.anchorMax = new Vector2(.5f, top);
+                _statusRt.pivot = new Vector2(.5f, 1f);
+                _statusRt.sizeDelta = new Vector2(w, h);
+                _statusRt.anchoredPosition = new Vector2(0f, -drop);
+                var lr = StatusLine.rectTransform;
+                lr.anchorMin = Vector2.zero;
+                lr.anchorMax = Vector2.one;
+                lr.offsetMin = new Vector2(padH, padV);
+                lr.offsetMax = new Vector2(-padH, -padV);
+                StatusLine.fontSize = size;
+                StatusLine.horizontalOverflow = HorizontalWrapMode.Wrap;
+                StatusLine.verticalOverflow = VerticalWrapMode.Overflow;
+                _toastShown = shown;
+                StatusLine.text = shown;
+                _toastShown = StatusLine.text;
+                _toastRoot = root;
+            }
+            finally
+            {
+                _toastBusy = false;
+            }
+        }
+
+        /// <summary>Q9e: the toast's words as shown and their size; <paramref name="textW"/> / <paramref name="textH"/> the
+        /// block they take (canvas units).</summary>
+        string FitToast(string words, int baseSize, int minSize, float maxW, out int size, out float textW, out float textH)
+        {
+            var parts = new List<string>();
+            var seps = new List<string>();
+            var at = 0;
+            foreach (Match m in ToastSep.Matches(words))
+            {
+                parts.Add(words.Substring(at, m.Index - at));
+                seps.Add(m.Value);
+                at = m.Index + m.Length;
+            }
+
+            parts.Add(words.Substring(at));
+            string shown = null;
+            var wrapped = false;
+            for (size = baseSize; size >= minSize; size--)
+            {
+                var slack = ToastSlack(size);
+                if (ToastWidth(words, size) + slack <= maxW)
+                {
+                    shown = words;
+                    break;
+                }
+
+                if (parts.Count > 1)
+                {
+                    var two = TwoLines(parts, seps, size, out var w2);
+                    if (two != null && w2 + slack <= maxW)
+                    {
+                        shown = two;
+                        break;
+                    }
+                }
+                else if (ToastLines(words, size, maxW) <= 2)
+                {
+                    shown = words;
+                    wrapped = true;
+                    break;
+                }
+            }
+
+            if (shown == null)
+            {
+                // still too long at 60 %: separators break greedily (never dangling), plain words wrap
+                size = minSize;
+                wrapped = parts.Count <= 1;
+                shown = wrapped ? words : Greedy(parts, seps, size, maxW - ToastSlack(size));
+            }
+
+            textW = wrapped ? maxW : Mathf.Min(maxW, ToastWidth(shown, size) + ToastSlack(size));
+            textH = ToastHeight(shown, size, wrapped ? maxW : textW);
+            return shown;
+        }
+
+        /// <summary>Q9e: the ink keyline on both sides and the display face's slant (figures) past the generator's width.</summary>
+        static float ToastSlack(int size) => 2f * AnimeType.KeySub + .2f * size;
+
+        string TwoLines(List<string> parts, List<string> seps, int size, out float width)
+        {
+            string best = null;
+            width = float.MaxValue;
+            for (var i = 1; i < parts.Count; i++)
+            {
+                var a = JoinParts(parts, seps, 0, i);
+                var b = JoinParts(parts, seps, i, parts.Count);
+                var w = Mathf.Max(ToastWidth(a, size), ToastWidth(b, size));
+                if (w >= width) continue;
+                width = w;
+                best = a + "\n" + b;
+            }
+
+            return best;
+        }
+
+        string Greedy(List<string> parts, List<string> seps, int size, float maxW)
+        {
+            var sb = new StringBuilder(parts[0]);
+            var line = parts[0];
+            for (var i = 1; i < parts.Count; i++)
+            {
+                var next = line + seps[i - 1] + parts[i];
+                if (ToastWidth(next, size) <= maxW)
+                {
+                    sb.Append(seps[i - 1]).Append(parts[i]);
+                    line = next;
+                }
+                else
+                {
+                    sb.Append('\n').Append(parts[i]);
+                    line = parts[i];
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        static string JoinParts(List<string> parts, List<string> seps, int from, int to)
+        {
+            var sb = new StringBuilder(parts[from]);
+            for (var i = from + 1; i < to; i++) sb.Append(seps[i - 1]).Append(parts[i]);
+            return sb.ToString();
+        }
+
+        /// <summary>Q9e: the generator settings of the toast's Text at <paramref name="size"/> (its face, style and scale).</summary>
+        TextGenerationSettings ToastSettings(int size, float width, bool wrap)
+        {
+            var st = StatusLine.GetGenerationSettings(new Vector2(width, 0f));
+            st.fontSize = size;
+            st.resizeTextForBestFit = false;
+            st.horizontalOverflow = wrap ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+            st.verticalOverflow = VerticalWrapMode.Overflow;
+            return st;
+        }
+
+        float ToastPpu => Mathf.Max(1e-4f, StatusLine.pixelsPerUnit);
+
+        /// <summary>The widest line of <paramref name="s"/> (explicit breaks only), with the letter spacing.</summary>
+        float ToastWidth(string s, int size)
+        {
+            var w = ToastGen.GetPreferredWidth(s, ToastSettings(size, 0f, false)) / ToastPpu;
+            if (StatusLine.TryGetComponent(out LetterSpacingEffect ls) && ls.Spacing > 0f)
+            {
+                var longest = 0;
+                foreach (var l in s.Split('\n')) longest = Mathf.Max(longest, l.Length);
+                w += ls.Spacing * longest;
+            }
+
+            return w;
+        }
+
+        int ToastLines(string s, int size, float width)
+        {
+            ToastGen.Populate(s, ToastSettings(size, width, true));
+            return ToastGen.lineCount;
+        }
+
+        float ToastHeight(string s, int size, float width) =>
+            ToastGen.GetPreferredHeight(s, ToastSettings(size, width, true)) / ToastPpu;
 
         /// <summary>Q9d: LP numerals in the display face without colour bands (Update tints them by state and pulse).</summary>
         static void Numerals(Text t)
@@ -209,10 +466,14 @@ namespace WRLDZ.UI
             DuelTextFit.Attach(t, size, Mathf.Max(8, Mathf.RoundToInt(size * .5f)));
         }
 
-        /// <summary>Q9d: a small count / name in the caption face, refitted to its rect when its words change.</summary>
-        static void Small(Text t, float scale, bool warm)
+        /// <summary>Q9d: a small count / name in the caption face, refitted to its rect when its words change. Q9e: a count in
+        /// figures (<paramref name="figures"/>: the caption face's 1 and 0 read as I and O); a name keeps the caption face.</summary>
+        static void Small(Text t, float scale, bool warm, bool figures)
         {
             if (DuelCosmos.Sub(t, scale, warm) == null) return;
+            var c = t.color;
+            AnimeType.Sub(t, t.fontSize, figures);
+            t.color = c;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             DuelTextFit.Attach(t, t.fontSize, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .6f)));
         }
@@ -234,6 +495,12 @@ namespace WRLDZ.UI
             if (StatusGroup == null) return;
             var target = Time.unscaledTime < _statusFreshUntil ? 1f : 0f;
             StatusGroup.alpha = Mathf.MoveTowards(StatusGroup.alpha, target, Time.unscaledDeltaTime * 2.4f);
+        }
+
+        // Q9e: the toast lays out again when the screen turns or resizes, or its words changed unseen
+        void LateUpdate()
+        {
+            if (_cosmos) LayoutToast();
         }
 
         public void SetLifePoints(int you, int opp)
@@ -284,7 +551,9 @@ namespace WRLDZ.UI
         {
             if (StatusLine == null) return;
             line ??= "";
-            StatusLine.text = line;
+            // Q9e: the same words again keep their laid-out lines (LayoutToast breaks them at a separator)
+            if (!(_cosmos && line == _toastWords && StatusLine.text == _toastShown))
+                StatusLine.text = line;
             if (line != _lastStatus)
             {
                 _lastStatus = line;
@@ -295,6 +564,7 @@ namespace WRLDZ.UI
             var host = StatusLine.transform.parent;
             if (host != null)
                 host.gameObject.SetActive(!string.IsNullOrWhiteSpace(line));
+            if (_cosmos) LayoutToast();   // Q9e
         }
 
         /// <summary>AR cluster owns You / Opp / Phase. Overlay keeps action chips only.</summary>
@@ -303,6 +573,9 @@ namespace WRLDZ.UI
             if (_youScoreGo != null) _youScoreGo.SetActive(on);
             if (_phaseGo != null) _phaseGo.SetActive(on);
             if (_oppScoreGo != null) _oppScoreGo.SetActive(on);
+            if (_scoreShown == on) return;
+            _scoreShown = on;   // Q9e: in portrait the toast hangs under the islands, or under the AR board without them
+            _toastRoot = Vector2.zero;
         }
 
         public void SetActionsVisible(bool on)

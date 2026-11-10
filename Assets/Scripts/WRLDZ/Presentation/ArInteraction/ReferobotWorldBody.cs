@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.Duel;
 using WRLDZ.UI;
+using WRLDZ.UI.MenuV6;
 
 namespace WRLDZ.Presentation.ArInteraction
 {
@@ -129,8 +130,19 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             if (string.IsNullOrEmpty(line)) return;
             EnsureCaption();
-            if (_caption != null) _caption.text = line;
-            if (_captionRoot != null) _captionRoot.gameObject.SetActive(true);
+            if (_captionCosmos)
+            {
+                // Q9e: shown before the words change, so their figure face (SubFigures) follows at once; then fitted
+                if (_captionRoot != null) _captionRoot.gameObject.SetActive(true);
+                if (_caption != null) _caption.text = line;
+                FitCosmosCaption();
+            }
+            else
+            {
+                if (_caption != null) _caption.text = line;
+                if (_captionRoot != null) _captionRoot.gameObject.SetActive(true);
+            }
+
             _hideAt = Time.time + LineSeconds;
             if (_wheel != null)
             {
@@ -161,7 +173,11 @@ namespace WRLDZ.Presentation.ArInteraction
                 return;
             }
 
+            // Q9e: refit when the figure face swapped in late or the screen turned
+            if (_captionCosmos && _caption != null && (_caption.font != _fitFont || !MenuAspect.IsLandscape != _fitPort))
+                FitCosmosCaption();
             if (cam == null) return;
+            if (_captionCosmos) ReadableScale(cam);
             var toCam = _captionRoot.position - cam.transform.position;
             if (toCam.sqrMagnitude > 0.0001f)
                 _captionRoot.rotation = Quaternion.LookRotation(toCam, Vector3.up);
@@ -432,17 +448,54 @@ namespace WRLDZ.Presentation.ArInteraction
 
         // ── Caption ─────────────────────────────────────────────────────────
 
+        /// <summary>The caption canvas: its centre over his origin, its scale (canvas units to his local units), its box.</summary>
+        const float CaptionY = 1.68f;
+        const float CaptionScale = 0.00115f;
+        const float CaptionBoxW = 920f, CaptionBoxH = 150f;
+
+        // Q9e: the universe caption, in canvas units. The em is CaptionFont units; the wrap measure is the legacy box width
+        // (14.4 em: every scripted line fits in three lines). Pads and chamfer are stage px (the status strip's 18 px pad, the
+        // toast's 8 px chamfer), turned into canvas units by the caption's units per stage px.
+        const int CaptionFont = 64;
+        const int CaptionMaxLines = 3;
+        const float CaptionPadX = 18f, CaptionPadY = 12f, CaptionChamfer = 8f;
+        static readonly Vector2 PortStage = new(1080f, 2340f);
+        static TextGenerator _captionGen;
+
+        bool _captionCosmos;
+        CosmosPlate _captionSlate;
+        Font _fitFont;
+        bool _fitPort;
+
         void EnsureCaption()
         {
-            if (_captionRoot != null) return;
+            var cosmos = DuelCosmos.On;
+            if (_captionRoot != null)
+            {
+                if (cosmos == _captionCosmos) return;
+                // Q9e: the universe was switched on or off: rebuild in the other look
+                if (Application.isPlaying) Destroy(_captionRoot.gameObject);
+                else DestroyImmediate(_captionRoot.gameObject);
+                _captionRoot = null;
+                _caption = null;
+                _captionSlate = null;
+            }
+
+            if (cosmos)
+            {
+                EnsureCosmosCaption();
+                return;
+            }
+
+            _captionCosmos = false;
             var go = new GameObject("Line", typeof(RectTransform), typeof(Canvas));
             go.transform.SetParent(transform, false);
             var canvas = go.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             _captionRoot = go.GetComponent<RectTransform>();
-            _captionRoot.sizeDelta = new Vector2(920f, 150f);
-            _captionRoot.localScale = Vector3.one * 0.00115f;
-            _captionRoot.localPosition = new Vector3(0f, 1.68f, 0f);
+            _captionRoot.sizeDelta = new Vector2(CaptionBoxW, CaptionBoxH);
+            _captionRoot.localScale = Vector3.one * CaptionScale;
+            _captionRoot.localPosition = new Vector3(0f, CaptionY, 0f);
             ApplyLayer(go);
 
             var textGo = new GameObject("Words", typeof(RectTransform), typeof(Text));
@@ -464,6 +517,152 @@ namespace WRLDZ.Presentation.ArInteraction
             _caption.text = "";
             ApplyLayer(textGo);
             go.SetActive(false);
+        }
+
+        /// <summary>
+        /// Q9e: the caption in the universe lettering: the caption face (a line with digits in the display face), cream, on a
+        /// small glass slate with the gold rim sized to the words. The whole line shows: it wraps, shrinks only past three
+        /// lines and is never cut. The slate's bottom stays where the legacy box's bottom was, over his head.
+        /// </summary>
+        void EnsureCosmosCaption()
+        {
+            var go = new GameObject("Line", typeof(RectTransform), typeof(Canvas));
+            go.transform.SetParent(transform, false);
+            go.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            _captionRoot = go.GetComponent<RectTransform>();
+            _captionRoot.pivot = new Vector2(.5f, 0f);
+            _captionRoot.sizeDelta = new Vector2(CaptionBoxW, CaptionBoxH);
+            _captionRoot.localScale = Vector3.one * CaptionScale;
+            _captionRoot.localPosition = new Vector3(0f, CaptionY - CaptionBoxH * .5f * CaptionScale, 0f);
+
+            var slateGo = new GameObject("Slate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            slateGo.transform.SetParent(go.transform, false);
+            _captionSlate = slateGo.GetComponent<CosmosPlate>();
+            _captionSlate.Look = CosmosPlate.Style.Glass;
+            _captionSlate.Chamfer = CaptionChamfer;
+            _captionSlate.raycastTarget = false;
+
+            var textGo = new GameObject("Words", typeof(RectTransform), typeof(Text));
+            textGo.transform.SetParent(go.transform, false);
+            _caption = textGo.GetComponent<Text>();
+            _caption.text = "";
+            _caption.alignment = TextAnchor.MiddleCenter;
+            _caption.raycastTarget = false;
+            AnimeType.Sub(_caption, CaptionFont, figures: true);
+            if (_caption.font == null) _caption.font = WrldzType.Body();
+            _caption.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _caption.verticalOverflow = VerticalWrapMode.Overflow;
+            _caption.resizeTextForBestFit = false;
+            ApplyLayer(go);
+            _captionCosmos = true;
+            _fitFont = null;
+            go.SetActive(false);
+        }
+
+        /// <summary>
+        /// Q9e: wraps the words at the box width, steps the size down only past three lines (to 60 %; past that it runs on,
+        /// never cut), and sizes the slate to the widest line and the lines plus the pads.
+        /// </summary>
+        void FitCosmosCaption()
+        {
+            var t = _caption;
+            if (t == null || _captionRoot == null || t.font == null) return;
+            var port = !MenuAspect.IsLandscape;
+            var k = CaptionFont / (float)CosmosPaint.CaptionSize(port);   // canvas units per stage px
+            var words = t.text ?? "";
+            var gen = _captionGen ??= new TextGenerator();
+            var ppu = Mathf.Max(.01f, t.pixelsPerUnit);
+            var min = Mathf.RoundToInt(CaptionFont * .6f);
+            var size = CaptionFont;
+            float textH;
+            while (true)
+            {
+                t.fontSize = size;
+                var set = t.GetGenerationSettings(new Vector2(CaptionBoxW, 0f));
+                set.horizontalOverflow = HorizontalWrapMode.Wrap;
+                set.verticalOverflow = VerticalWrapMode.Overflow;
+                textH = gen.GetPreferredHeight(words, set) / ppu;
+                if (gen.lineCount <= CaptionMaxLines || size <= min) break;
+                size = Mathf.Max(min, size - 2);
+            }
+
+            var textW = Mathf.Min(CaptionBoxW, WidestLine(gen, words) / ppu);
+            if (textW <= 0f) textW = CaptionBoxW;
+            var w = textW + 2f * CaptionPadX * k;
+            var h = textH + 2f * CaptionPadY * k;
+            _captionRoot.sizeDelta = new Vector2(w, h);
+
+            var tr = t.rectTransform;
+            tr.anchorMin = tr.anchorMax = new Vector2(.5f, .5f);
+            tr.anchoredPosition = Vector2.zero;
+            tr.sizeDelta = new Vector2(CaptionBoxW, textH);
+            if (t.TryGetComponent(out InkKeyline key)) key.Set(AnimeType.Ink, AnimeType.KeySub * k * size / CaptionFont);
+
+            if (_captionSlate != null)
+            {
+                // the plate's own units are stage px, so its chamfer, rim and inner line match the duel's toasts
+                var sr = _captionSlate.rectTransform;
+                sr.anchorMin = sr.anchorMax = new Vector2(.5f, .5f);
+                sr.anchoredPosition = Vector2.zero;
+                sr.localScale = Vector3.one * k;
+                sr.sizeDelta = new Vector2(w / k, h / k);
+                _captionSlate.SetVerticesDirty();
+            }
+
+            _fitFont = t.font;
+            _fitPort = port;
+        }
+
+        /// <summary>Q9e: the widest laid-out line (generator px), from its first to its last visible glyph.</summary>
+        static float WidestLine(TextGenerator gen, string words)
+        {
+            var lines = gen.lines;
+            var chars = gen.characters;
+            var n = Mathf.Min(chars.Count, words.Length);
+            var widest = 0f;
+            for (var l = 0; l < lines.Count; l++)
+            {
+                var from = Mathf.Max(0, lines[l].startCharIdx);
+                var to = Mathf.Min(n, l + 1 < lines.Count ? lines[l + 1].startCharIdx : n);
+                float x0 = float.MaxValue, x1 = float.MinValue;
+                for (var i = from; i < to; i++)
+                {
+                    if (char.IsWhiteSpace(words[i])) continue;
+                    var c = chars[i];
+                    x0 = Mathf.Min(x0, c.cursorPos.x);
+                    x1 = Mathf.Max(x1, c.cursorPos.x + c.charWidth);
+                }
+
+                if (x1 > x0) widest = Mathf.Max(widest, x1 - x0);
+            }
+
+            return widest;
+        }
+
+        /// <summary>
+        /// Q9e: from the player's camera the caption's em never reads smaller than the universe's caption size
+        /// (CosmosPaint.CaptionSize stage px, the stage fitted to the screen as the duel canvases are). Nearer, it keeps its
+        /// authored world size. The stage view fills the screen, so a share of the view's height is a share of the screen's.
+        /// </summary>
+        void ReadableScale(Camera cam)
+        {
+            var parent = _captionRoot.parent;
+            var em = CaptionFont * CaptionScale * (parent != null ? Mathf.Abs(parent.lossyScale.y) : 1f);
+            var mul = 1f;
+            var at = _captionRoot.position;
+            var a = cam.WorldToViewportPoint(at);
+            if (a.z > 0f && em > 0f)
+            {
+                var seen = Mathf.Abs(cam.WorldToViewportPoint(at + cam.transform.up * em).y - a.y);
+                var surface = MenuAspect.Surface;
+                var port = !MenuAspect.IsLandscape;
+                var stage = port ? PortStage : MenuAspect.LandStage;
+                var fit = Mathf.Min(surface.x / stage.x, surface.y / stage.y);
+                var want = CosmosPaint.CaptionSize(port) * fit / Mathf.Max(1f, surface.y);
+                if (seen > 1e-6f) mul = Mathf.Max(1f, want / seen);
+            }
+
+            _captionRoot.localScale = Vector3.one * (CaptionScale * mul);
         }
 
         void ApplyLayer(GameObject go)

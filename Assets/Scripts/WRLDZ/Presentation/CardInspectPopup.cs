@@ -35,6 +35,10 @@ namespace WRLDZ.Presentation
         /// <summary>Q9d: built in the universe look (DuelCosmos.On when Build ran); false keeps every path as before.</summary>
         bool _cosmos;
 
+        /// <summary>Q9e: the rects <see cref="CosmosPlace"/> lays out on every show (universe only).</summary>
+        RectTransform _panelRt, _previewRt, _descRt, _actionsRt;
+        Button _cornerClose;
+
         /// <summary>Card currently shown (null if closed).</summary>
         public CardInstance ShownCard => IsOpen ? _shownCard : null;
 
@@ -80,8 +84,9 @@ namespace WRLDZ.Presentation
             pimg.color = new Color(0.04f, 0.06f, 0.10f, 0.55f);
             pimg.raycastTarget = true;
             // Q9d: under the universe a glass slate with its gold rim instead (no Eldritch slate, L-ticks, holo scan or callout
-            // frame); the panel's own Image goes clear and stays the tap blocker
-            if (_cosmos) DuelCosmos.Panel(pimg, 22f);
+            // frame); the panel's own Image goes clear and stays the tap blocker. Q9e: opaque, so the board HUD, the 3D figures
+            // and the world captions no longer read through under the card's words
+            if (_cosmos) DuelCosmos.Panel(pimg, 22f, opaque: true);
             else HubChrome.QuietFill(pimg, new Color(0.04f, 0.06f, 0.10f, 0.55f), DuelystUi.Gold);
             if (!_cosmos) MenuHoloPulse.Attach(panel, scan: true, breathe: false);
             var glass = _cosmos ? null : ImagineAssets.HudCalloutGlass() ?? ImagineAssets.HudIslandGlass();
@@ -204,14 +209,20 @@ namespace WRLDZ.Presentation
                 CosmosLine(_stats, false);
                 scrollGo.GetComponent<Mask>().showMaskGraphic = false;   // its Image stays the stencil
                 DuelCosmos.Sub(_desc, CosmosPaint.CaptionSize(DuelCosmos.Port(_desc.transform)) /
-                                      (float)CosmosPaint.HeadSub(DuelCosmos.Port(_desc.transform)));
+                                      (float)CosmosPaint.HeadSub(DuelCosmos.Port(_desc.transform)), figures: false);
                 _desc.horizontalOverflow = HorizontalWrapMode.Wrap;
                 _desc.verticalOverflow = VerticalWrapMode.Truncate;
                 _desc.resizeTextMaxSize = _desc.fontSize;
                 _desc.resizeTextMinSize = Mathf.Max(10, Mathf.RoundToInt(_desc.fontSize * 0.5f));
                 _desc.resizeTextForBestFit = true;
                 CardRim(_cardFrame);
-                DuelCosmos.Close(cbtn);
+                // Q9e: the universe popup's corner X (placed again on every show, CosmosPlace)
+                _panelRt = prt;
+                _previewRt = cprt;
+                _descRt = srt;
+                _actionsRt = art2;
+                _cornerClose = cbtn;
+                DuelCosmos.CloseCorner(cbtn);
             }
         }
 
@@ -230,6 +241,7 @@ namespace WRLDZ.Presentation
             }
             _root.SetActive(true);
             _root.transform.SetAsLastSibling();
+            if (_cosmos) CosmosPlace();   // Q9e
 
             var def = card.Def ?? db?.Get(card.CardId);
             var face = showFace;
@@ -286,7 +298,7 @@ namespace WRLDZ.Presentation
                 if (!face)
                     _typeLine.text = "Face-down · information hidden";
                 else if (def != null)
-                    _typeLine.text = BuildTypeLine(def);
+                    _typeLine.text = BuildTypeLine(def, _cosmos);
                 else
                     _typeLine.text = card.Def?.type ?? "";
             }
@@ -296,8 +308,12 @@ namespace WRLDZ.Presentation
                 if (!face)
                     _stats.text = "—";
                 else if (def != null && def.IsMonster)
-                    _stats.text =
-                        $"ATK {card.CurrentAtk}  /  DEF {card.CurrentDef}   ·   Level {card.Level}   ·   {def.attribute} / {def.race}";
+                {
+                    var atk = $"ATK {card.CurrentAtk}  /  DEF {card.CurrentDef}";
+                    var rest = $"Level {card.Level}   ·   {def.attribute} / {def.race}";
+                    // Q9e: in portrait the line takes two rows (in one it stepped down to its smallest size, q9d port)
+                    _stats.text = _cosmos && DuelCosmos.Port(_stats.transform) ? atk + "\n" + rest : atk + "   ·   " + rest;
+                }
                 else if (def != null)
                     _stats.text = def.type ?? "Spell/Trap";
                 else
@@ -392,8 +408,12 @@ namespace WRLDZ.Presentation
             if (_cosmos)
             {
                 // Q9d: CLOSE / CANCEL on a glass chip, a little wider for the display face's words
-                closeLe.preferredWidth = Mathf.Max(96f, 120f * DuelCosmos.K(closeGo.transform));
+                var k = DuelCosmos.K(closeGo.transform);
+                closeLe.preferredWidth = Mathf.Max(96f, 120f * k);
                 CosmosChip(closeGo.GetComponent<Button>(), ct, CosmosPlate.Style.Glass);
+                // Q9e: as wide as its word at the capsule size (its margins, the rim and the keyline too), so CANCEL keeps
+                // the plays' size instead of stepping down
+                closeLe.preferredWidth = Mathf.Max(closeLe.preferredWidth, ChipWords(ct) + 28f * k);
             }
         }
 
@@ -462,11 +482,12 @@ namespace WRLDZ.Presentation
 
         public bool IsOpen => _root != null && _root.activeSelf;
 
-        static string BuildTypeLine(CardDef def)
+        static string BuildTypeLine(CardDef def, bool cosmos = false)
         {
             var sb = new StringBuilder();
             if (!string.IsNullOrEmpty(def.type)) sb.Append(def.type);
-            if (!string.IsNullOrEmpty(def.frameType)) sb.Append("  ·  ").Append(def.frameType);
+            // Q9e: the frame is the data's lowercase restatement of the type ("Effect Monster · effect"): not shown
+            if (!cosmos && !string.IsNullOrEmpty(def.frameType)) sb.Append("  ·  ").Append(def.frameType);
             if (!string.IsNullOrEmpty(def.archetype)) sb.Append("  ·  ").Append(def.archetype);
             return sb.ToString();
         }
@@ -522,6 +543,50 @@ namespace WRLDZ.Presentation
             r.offsetMax = new Vector2(-padX, -padY);
         }
 
+        /// <summary>
+        /// Q9e: the sheet's geometry on every show (the canvas may have turned since the build): clear of the board island
+        /// (DuelCosmos.ClearOfBoard; portrait from the built 28 %), the plays one row of universe capsules
+        /// (CosmosPaint.CapsuleMin: 72 / 96 stage px, 16 px off the slate's foot) instead of 15 % of the sheet's height, the
+        /// card and its text down to 12 px above that row, the X in the corner.
+        /// </summary>
+        void CosmosPlace()
+        {
+            if (_panelRt == null) return;
+            DuelCosmos.ClearOfBoard(_panelRt, 0.28f);
+            var k = DuelCosmos.K(_panelRt);
+            var foot = 16f * k;
+            var row = CosmosPaint.CapsuleMin(DuelCosmos.Port(_panelRt)) * k;
+            if (_actionsRt != null)
+            {
+                _actionsRt.anchorMin = new Vector2(_actionsRt.anchorMin.x, 0f);
+                _actionsRt.anchorMax = new Vector2(_actionsRt.anchorMax.x, 0f);
+                _actionsRt.offsetMin = new Vector2(0f, foot);
+                _actionsRt.offsetMax = new Vector2(0f, foot + row);
+            }
+
+            var floor = foot + row + 12f * k;
+            foreach (var rt in new[] { _previewRt, _descRt })
+            {
+                if (rt == null) continue;
+                rt.anchorMin = new Vector2(rt.anchorMin.x, 0f);
+                rt.offsetMin = new Vector2(rt.offsetMin.x, floor);
+            }
+
+            DuelCosmos.CloseCorner(_cornerClose);
+        }
+
+        /// <summary>Q9e: the width a chip's words take at their fitter's base size (the size the chip's height gives them),
+        /// letter spacing included.</summary>
+        static float ChipWords(Text t)
+        {
+            if (t == null || !t.TryGetComponent(out DuelTextFit fit)) return 0f;
+            var keep = t.fontSize;
+            t.fontSize = fit.BaseSize;
+            var w = t.preferredWidth + Mathf.Max(0, (t.text ?? "").Length - 1) * fit.Tracking;
+            t.fontSize = keep;
+            return w;
+        }
+
         /// <summary>Q9d: a one-line caption in the universe's caption face (the sheets' caption size on this canvas), cream or
         /// warm gold, refitted to its rect whenever its words change.</summary>
         static void CosmosLine(Text t, bool warm)
@@ -563,8 +628,8 @@ namespace WRLDZ.Presentation
         }
 
         /// <summary>Q9d: an action chip as a DuelCosmos chip (the plate, the anime lettering in the plate's tone, the hover
-        /// light). The words keep their case and a small margin, and step down further than a menu chip's (the long plays,
-        /// "Special Summon (1/2)").</summary>
+        /// light). Q9e: the words in upper case, as every other duel chip ("SUMMON ATK"), with a small margin; they step down
+        /// further than a menu chip's (the long plays, "SPECIAL SUMMON (1/2)").</summary>
         static void CosmosChip(Button b, Text label, CosmosPlate.Style look)
         {
             if (b == null || label == null) return;
@@ -572,7 +637,7 @@ namespace WRLDZ.Presentation
             var rt = label.rectTransform;
             rt.offsetMin = new Vector2(pad, 0f);
             rt.offsetMax = new Vector2(-pad, 0f);
-            DuelCosmos.Chip(b, look, label: label);
+            DuelCosmos.Chip(b, look, upper: true, label: label);
             if (label.TryGetComponent(out DuelTextFit fit))
             {
                 fit.MinSize = Mathf.Max(10, Mathf.RoundToInt(fit.BaseSize * 0.4f));

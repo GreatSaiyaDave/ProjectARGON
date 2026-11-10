@@ -49,7 +49,7 @@ namespace WRLDZ.UI
         // Q9d: the cosmos result sheet (built the first time the overlay shows under the universe)
         Button _overlayMapBtn, _overlayRestartBtn;
         RectTransform _resultBody, _resultRewards;
-        Text _resultNotes, _resultFoot, _resultExport;
+        Text _resultNotes, _resultFoot;
         GameObject _resultStamp;
         // Countdown text caches (format only when the shown tenth changes)
         int _respTextKey = int.MinValue;
@@ -358,7 +358,11 @@ namespace WRLDZ.UI
                 msg =>
                 {
                     if (_hint != null) _hint.text = msg;
-                    if (_status != null && !string.IsNullOrEmpty(msg))
+                    // Q9e: under the universe the status toast fades in only through SetStatus (a pre-duel hint written
+                    // straight into its Text stayed invisible)
+                    if (DuelCosmos.On && _floatHud != null && !string.IsNullOrEmpty(msg))
+                        _floatHud.SetStatus(msg);
+                    else if (_status != null && !string.IsNullOrEmpty(msg))
                         _status.text = msg;
                 },
                 () =>
@@ -456,6 +460,7 @@ namespace WRLDZ.UI
 
         void LateUpdate()
         {
+            if (DuelCosmos.On) SyncCrests();   // Q9e
             if (!_fieldDirty || _refreshing) return;
             _fieldDirty = false;
             RefreshNow();
@@ -1262,8 +1267,44 @@ namespace WRLDZ.UI
             }
         }
 
-        /// <summary>Q9d: a cosmos slate's puzzle crest is live only while its sheet shows (DuelCosmos.CrestLive).</summary>
-        static void CrestLive(Transform host, bool live) => DuelCosmos.CrestLive(host, live);
+        /// <summary>Q9d: a cosmos slate's puzzle crest is live only while its sheet shows (DuelCosmos.CrestLive).
+        /// Q9e: the VS sting and the leave confirm give their medallion back when they are built and go live in the same
+        /// frame (Bind → BuildUi → ShowVsSting; EnsureLeaveConfirm → ShowLeaveConfirm). Object.Destroy waits for the frame's
+        /// end, so CrestLive still found the doomed medallion, made no new one, and the slate showed the bare gold disc. A
+        /// given-back medallion (inactive, being destroyed) is renamed first, so going live makes a new one.</summary>
+        static void CrestLive(Transform host, bool live)
+        {
+            if (live && host != null && DuelCosmos.On)
+            {
+                var gone = host.Find("EyeCrest/PuzzleMedallion");
+                if (gone != null && !gone.gameObject.activeSelf) gone.name = "PuzzleMedallionGone";
+            }
+
+            DuelCosmos.CrestLive(host, live);
+            CrestDisc(host);
+        }
+
+        /// <summary>Q9e: a duel slate's crest disc shows only under a drawn medallion: before the assembled puzzle's first frame
+        /// (its shaders still loading) or without one (no puzzle: edit mode, a missing piece set) the slate has no crest, never
+        /// a blank gold disc. Kept in step each frame while a slate shows (LateUpdate).</summary>
+        static void CrestDisc(Transform host)
+        {
+            if (!DuelCosmos.On || host == null) return;
+            var crest = host.Find("EyeCrest");
+            if (crest == null || !crest.TryGetComponent(out Image disc)) return;
+            var medal = crest.Find("PuzzleMedallion");
+            var drawn = medal != null && medal.gameObject.activeSelf && medal.TryGetComponent(out RawImage raw) &&
+                        raw.enabled && raw.texture != null;
+            if (disc.enabled != drawn) disc.enabled = drawn;
+        }
+
+        /// <summary>Q9e: the crests of the duel slates on screen follow their medallions (CrestDisc).</summary>
+        void SyncCrests()
+        {
+            if (_vsSting != null && _vsSting.activeInHierarchy) CrestDisc(_vsSting.transform.Find("Box"));
+            if (_leaveConfirm != null && _leaveConfirm.activeInHierarchy) CrestDisc(_leaveConfirm.transform.Find("Box"));
+            if (_overlay != null && _overlay.activeInHierarchy) CrestDisc(_overlay.transform.Find("Box"));
+        }
 
         /// <summary>
         /// Q9d: the VS sting as a cosmos slate over the universe's dim (its own lighter alpha: the stage stays visible): the
@@ -1280,10 +1321,41 @@ namespace WRLDZ.UI
             DuelCosmos.Sub(sub, 1f, warm: true);
         }
 
+        /// <summary>Q9e: Time.unscaledTime until which the VS sting is on screen (0 when it is not): the pre-duel beat strip
+        /// waits for it, so the two never stack.</summary>
+        public static float VsStingUntil { get; private set; }
+
+        /// <summary>Q9e: the VS sting's own side under the universe names the duelist, as the main menu's slate does (the
+        /// account's display name, MenuV6Data), "YOU" without one: the engine's Player.Name is the deck's name
+        /// (DuelEngine.StartDuel), which faced the opponent duelist's name. A same-device duel keeps the engine's names
+        /// (Player 1 / Player 2), as does the legacy sting.</summary>
+        string VsPlayerName()
+        {
+            var engineName = _engine.Player != null ? _engine.Player.Name : null;
+            if (!DuelCosmos.On || _engine.HumanVsHuman)
+                return string.IsNullOrEmpty(engineName) ? "YOU" : engineName;
+            string name = null;
+            if (Application.isPlaying)
+            {
+                try
+                {
+                    var session = AppSession.Ensure();   // a MonoBehaviour: explicit != null (Unity null)
+                    var acc = session != null ? session.Account : null;
+                    if (acc != null) name = acc.displayName;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[WRLDZ] VS sting: no account name: " + ex.Message);
+                }
+            }
+
+            return string.IsNullOrWhiteSpace(name) ? "YOU" : name.Trim();
+        }
+
         void ShowVsSting()
         {
             if (_vsSting == null || _engine == null || _engine.GameOver) return;
-            if (_vsYou != null) _vsYou.text = string.IsNullOrEmpty(_engine.Player?.Name) ? "YOU" : _engine.Player.Name;
+            if (_vsYou != null) _vsYou.text = VsPlayerName();
             if (_vsOpp != null)
                 _vsOpp.text = string.IsNullOrEmpty(_engine.Opponent?.Name) ? "OPPONENT" : _engine.Opponent.Name;
             _vsSting.SetActive(true);
@@ -1292,7 +1364,10 @@ namespace WRLDZ.UI
             if (box != null) box.gameObject.SetActive(true);
             CrestLive(box, true);   // Q9d
             if (Application.isPlaying && isActiveAndEnabled)
+            {
+                VsStingUntil = Time.unscaledTime + 0.22f + 0.90f + 0.18f + 0.05f;   // VsStingCo's pop-in, hold and fade
                 StartCoroutine(VsStingCo());
+            }
             else if (!Application.isPlaying)
                 _vsSting.SetActive(false);
         }
@@ -1306,6 +1381,7 @@ namespace WRLDZ.UI
             if (_vsSting != null)
                 yield return MenuMotion.SheetOut(_vsSting, 0.18f);
             CrestLive(box, false);   // Q9d
+            VsStingUntil = 0f;   // Q9e
         }
 
         /// <summary>Single top chrome: YOU LP · phase · OPP LP.</summary>
@@ -1488,6 +1564,105 @@ namespace WRLDZ.UI
             _announceFeedback.color = WrldzTheme.Soft;
             Place(_announceFeedback.rectTransform, 0.08f, 0.088f, 0.92f, 0.105f);
             _announceFeedback.text = "";
+            if (DuelCosmos.On) CosmosCorners(true);   // Q9e
+        }
+
+        // ------------------------------------------------------------------ Q9e: the corner pieces in stage px
+
+        /// <summary>Q9e: the board HUD's foot (ArOppFieldGlance, landscape, the duel view at rest): its rim's last row is y 993 of
+        /// a 1080 px screen in the q9d_land_* captures, so 87 / 1080 of the height lies under it. It is a world canvas at a
+        /// fixed offset from the eye, so the share holds at any width.</summary>
+        const float BoardFootLand = 87f / 1080f;
+
+        /// <summary>Q9e: stage px: the corner pieces' inset from the screen's edges; the gap between them, and above them under
+        /// the board.</summary>
+        const float CornerPad = 10f, CornerGap = 10f;
+
+        /// <summary>Q9e: the MAP capsule's width (stage px, landscape / portrait). MAP in the capsule lettering measures 80 px at
+        /// 30 px (TO THE MAP, q9d_land_result_3s): 128 / 168 leave it about 0.8 of its size each side.</summary>
+        const float MapChipLand = 128f, MapChipPort = 168f;
+
+        /// <summary>Q9e: the 2D hand tray's right edge (its CreateDiskZone anchors in both builds).</summary>
+        const float TrayRight = 0.82f;
+
+        static readonly Vector2 PortStageQ9e = new(1080f, 2340f);
+        Vector2 _cornerFor;
+        bool _cornerPort;
+
+        /// <summary>
+        /// Q9e: the Map / ↻ dock and the shuffle fab in stage px (DuelCosmos.K), as the universe capsules, in place of screen
+        /// shares: in portrait those made 61 x 181 and 42 x 181 slivers with "Map" past its plate, and the fab was 108 px in
+        /// landscape against 60 in portrait. The chips are a capsule tall (CosmosPaint.CapsuleMin); in landscape no taller
+        /// than the room under the board HUD (BoardFootLand), which the dock covered (its BAN count). Landscape: MAP and ↻ in
+        /// a row in the bottom-right corner, under the board. Portrait (the board is at the top): MAP in the corner and ↻ over
+        /// it, a column right of the 2D hand tray. The fab: a square as tall as the chips in the bottom-left corner. Laid out
+        /// again when the canvas changes size (SyncDiskControls).
+        /// </summary>
+        void CosmosCorners(bool force)
+        {
+            if (!DuelCosmos.On || _uiRoot == null) return;
+            var size = CornerCanvas(_uiRoot);
+            if (size.x < 2f || size.y < 2f) return;
+            if (!force && Mathf.Abs(size.x - _cornerFor.x) < .5f && Mathf.Abs(size.y - _cornerFor.y) < .5f) return;
+            var k = DuelCosmos.K(_uiRoot);
+            var port = DuelCosmos.Port(_uiRoot);
+            var turned = _cornerFor != Vector2.zero && port != _cornerPort;
+            _cornerFor = size;
+            _cornerPort = port;
+
+            // the stage in stage px (K fits it inside the canvas; the long side's slack shows as more stage px)
+            var land = MenuAspect.LandStage;
+            var stageW = port ? Mathf.Max(PortStageQ9e.x, PortStageQ9e.y * size.x / size.y) : land.x;
+            var stageH = port ? PortStageQ9e.y : Mathf.Max(land.y, land.x * size.y / size.x);
+            var h = CosmosPaint.CapsuleMin(port);
+            if (!port) h = Mathf.Min(h, BoardFootLand * stageH - CornerPad - CornerGap);
+
+            var dock = _btnMenu != null ? _btnMenu.transform.parent as RectTransform : null;
+            if (dock != null && dock.name == "BottomDock")
+            {
+                var restart = _btnRestartBar != null;
+                var w = port ? MapChipPort : MapChipLand;
+                if (port) w = Mathf.Min(w, (1f - TrayRight) * stageW - CornerPad - CornerGap);
+                var dockSize = port
+                    ? new Vector2(w, restart ? h + CornerGap + h : h)
+                    : new Vector2(restart ? w + CornerGap + h : w, h);
+                PlaceStagePx(dock, new Vector2(1f, 0f), new Vector2(-CornerPad, CornerPad), dockSize, k);
+                PlaceStagePx((RectTransform)_btnMenu.transform, Vector2.zero, Vector2.zero, new Vector2(w, h), k);
+                if (restart)
+                    PlaceStagePx((RectTransform)_btnRestartBar.transform, Vector2.zero,
+                        port ? new Vector2(0f, h + CornerGap) : new Vector2(w + CornerGap, 0f),
+                        port ? new Vector2(w, h) : new Vector2(h, h), k);
+            }
+
+            if (_btnShuffleHand != null)
+                PlaceStagePx((RectTransform)_btnShuffleHand.transform, Vector2.zero, new Vector2(CornerPad, CornerPad),
+                    new Vector2(h, h), k);
+
+            if (!turned) return;
+            // the lettering's base size is the layout's (CosmosPaint.CapsuleSize 30 / 40): dressed again for the new one
+            if (ChipPlateOf(_btnMenu) != null) CosmosChip(_btnMenu, ChipPlateOf(_btnMenu).Look);
+            if (ChipPlateOf(_btnRestartBar) != null) CosmosChip(_btnRestartBar, ChipPlateOf(_btnRestartBar).Look);
+            if (ChipPlateOf(_btnShuffleHand) != null) DuelCosmos.Fab(_btnShuffleHand);
+        }
+
+        /// <summary>Q9e: the root canvas's size in canvas units once laid out, else the screen's (only its shape is used).</summary>
+        static Vector2 CornerCanvas(Transform t)
+        {
+            var cv = t != null ? t.GetComponentInParent<Canvas>() : null;
+            var root = cv != null ? cv.rootCanvas : null;
+            if (root != null && root.transform is RectTransform rt && (rt.rect.width > 128f || rt.rect.height > 128f))
+                return rt.rect.size;
+            return new Vector2(Screen.width, Screen.height);
+        }
+
+        /// <summary>Q9e: a rect at <paramref name="anchor"/> of its parent (its pivot too), <paramref name="pos"/> from it and
+        /// <paramref name="size"/>, both stage px.</summary>
+        static void PlaceStagePx(RectTransform rt, Vector2 anchor, Vector2 pos, Vector2 size, float k)
+        {
+            if (rt == null) return;
+            rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+            rt.anchoredPosition = pos * k;
+            rt.sizeDelta = size * k;
         }
 
         /// <summary>Horizontal zone row — soft matte only (no double frame / neon).</summary>
@@ -1747,15 +1922,19 @@ namespace WRLDZ.UI
         /// Q9d: a duel chip in the universe look (the cosmos sheets' capsules, QuitSheet's STAY / FOLD): its HudChip face goes
         /// clear and stays the hit area, a cosmos plate (Gold, Danger or Glass from the chip's kind) draws it and its words take
         /// the anime lettering. The rect, LayoutElement, name and words stay. A glyph-only label (↻) keeps its own face.
+        /// Q9e: the words in the universe capsules' case, upper ("MAP", "RESTART DUEL", as TO THE MAP / KEEP DUELING): the
+        /// dock's "Map" was the one mixed-case chip.
         /// </summary>
-        static void CosmosChip(Button btn, MenuCommandButton.Kind kind)
+        static void CosmosChip(Button btn, MenuCommandButton.Kind kind) => CosmosChip(btn, DuelCosmos.StyleOf(kind));
+
+        static void CosmosChip(Button btn, CosmosPlate.Style style)
         {
             if (btn == null) return;
             if (btn.TryGetComponent(out Image face)) face.material = null;   // the Eldritch flow shader stays off the clear face
             var title = btn.transform.Find("Title");
             var label = title != null && title.TryGetComponent(out Text tt) ? tt : null;
             var glyph = label != null && (label.text ?? "").Trim() == "↻" ? label.font : null;
-            DuelCosmos.Chip(btn, DuelCosmos.StyleOf(kind));
+            DuelCosmos.Chip(btn, style, upper: true);
             if (glyph != null) label.font = glyph;
         }
 
@@ -1855,6 +2034,7 @@ namespace WRLDZ.UI
             _arSpace?.RetractDisks();
             if (_vsSting != null) _vsSting.SetActive(false);
             if (_vsSting != null) CrestLive(_vsSting.transform.Find("Box"), false);   // Q9d
+            VsStingUntil = 0f;   // Q9e: the sting is gone
             if (_overlay == null) return;
             var win = _engine.Winner != null && _engine.Winner.IsPlayer;
             var draw = _engine.Winner == null;
@@ -1872,7 +2052,6 @@ namespace WRLDZ.UI
             var rewardLine = ClaimDuelRewardsOnce(win);
 
             var exportHint = "";
-            var exportPath = "";
             if (_engine?.ReviewLog != null)
             {
                 // Ensure export if game-over handler on log already ran
@@ -1880,10 +2059,7 @@ namespace WRLDZ.UI
                 if (string.IsNullOrEmpty(path))
                     path = _engine.ReviewLog.ExportToDisk();
                 if (!string.IsNullOrEmpty(path))
-                {
                     exportHint = "\n\nAI review log saved:\n" + path;
-                    exportPath = path;
-                }
             }
 
             var acc = AppSession.Ensure()?.Account;
@@ -1908,7 +2084,28 @@ namespace WRLDZ.UI
             }
 
             // Q9d: under the universe the same words go on the cosmos result sheet
-            if (DuelCosmos.On) CosmosResultSheet(win, draw, deactivated, lead, rewardLine, exportPath);
+            if (DuelCosmos.On)
+            {
+                CosmosResultSheet(win, draw, deactivated, lead, rewardLine);
+                HideUnderResult();
+            }
+        }
+
+        /// <summary>Q9e: the result sheet is up under the universe (the duel's dead controls stay hidden under it).</summary>
+        bool CosmosResultUp => DuelCosmos.On && _overlay != null && _overlay.activeSelf;
+
+        /// <summary>Q9e: the 2D hand tray and the shuffle fab come back when the disks fold at the end (RebuildHand's fallback,
+        /// SyncDiskControls), so they stuck out under the result sheet as a dead hand and a dead fab: hidden while it is up
+        /// (RebuildHand and SyncDiskControls keep them hidden; a restart brings them back).</summary>
+        void HideUnderResult()
+        {
+            if (_handRow != null && _handRow.gameObject.activeSelf)
+            {
+                ClearChildren(_handRow);
+                _handRow.gameObject.SetActive(false);
+            }
+
+            if (_btnShuffleHand != null) _btnShuffleHand.gameObject.SetActive(false);
         }
 
         const string SoulTakenLead =
@@ -1923,9 +2120,10 @@ namespace WRLDZ.UI
         /// stamp when the level rose, one glass row per reward the result already holds (XP, level, digizeni, Duel Coin, Set
         /// Energy; the summary's other parts — orb, story loot, soul — as a line under them), and the existing Map / Restart
         /// buttons as a gold TO THE MAP CTA (LEAVE when the soul is taken: it leaves to the title) and a glass RESTART DUEL.
-        /// The AI review log path shows only in the Editor and development builds. Nothing awarded changes.
+        /// Q9e: the AI review log's path is never on the sheet (DuelReviewLog.ExportToDisk logs it to the Console). Nothing
+        /// awarded changes.
         /// </summary>
-        void CosmosResultSheet(bool win, bool draw, bool soulTaken, string lead, string rewardLine, string exportPath)
+        void CosmosResultSheet(bool win, bool draw, bool soulTaken, string lead, string rewardLine)
         {
             var box = _overlay != null ? _overlay.transform.Find("Box") as RectTransform : null;
             if (box == null || _overlayTitle == null || _overlaySub == null) return;
@@ -1973,8 +2171,6 @@ namespace WRLDZ.UI
             _resultRewards.gameObject.SetActive(_resultRewards.childCount > 0);
             SetResultLine(_resultNotes, notes);
             SetResultLine(_resultFoot, soulTaken ? SoulTakenTail : "");
-            SetResultLine(_resultExport,
-                WrldzLab.LabDoorsEnabled && !string.IsNullOrEmpty(exportPath) ? "AI review log saved:\n" + exportPath : "");
 
             if (_overlayMapBtn != null)
             {
@@ -2077,6 +2273,7 @@ namespace WRLDZ.UI
 
             _overlaySub.transform.SetParent(body, false);
             DuelCosmos.Sub(_overlaySub, 0.95f);
+            ResultFigures(_overlaySub);   // Q9e: "Opponent LP 0"
             _overlaySub.alignment = TextAnchor.MiddleCenter;
             _overlaySub.horizontalOverflow = HorizontalWrapMode.Wrap;
             _overlaySub.verticalOverflow = VerticalWrapMode.Overflow;
@@ -2094,8 +2291,6 @@ namespace WRLDZ.UI
 
             _resultNotes = ResultLine(body, "Notes", 0.8f, false);
             _resultFoot = ResultLine(body, "Soul", 0.8f, true);
-            _resultExport = ResultLine(body, "ReviewLog", 0.62f, false);
-            if (_resultExport != null) _resultExport.color = new Color(1f, 0.957f, 0.86f, 0.6f);
             _resultBody = body;
         }
 
@@ -2104,6 +2299,7 @@ namespace WRLDZ.UI
             var t = DuelCosmos.NewText(body, name, "");
             if (t == null) return null;
             DuelCosmos.Sub(t, scale, warm);
+            ResultFigures(t);   // Q9e: "Orb +1", "24 hours"
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             t.gameObject.SetActive(false);
@@ -2142,9 +2338,17 @@ namespace WRLDZ.UI
             if (caption)
             {
                 DuelCosmos.Sub(vt, 0.8f);
+                ResultFigures(vt);   // Q9e: "Lv5 120/300"
                 vt.horizontalOverflow = HorizontalWrapMode.Wrap;
             }
             else DuelCosmos.Title(vt, 0.5f);
+        }
+
+        /// <summary>Q9e: a result-sheet line whose words hold digits in real figures (SubFigures: the caption face's own 1 and 0
+        /// read as I and O, "LP O").</summary>
+        static void ResultFigures(Text t)
+        {
+            if (t != null && DuelCosmos.On) SubFigures.Attach(t);
         }
 
         /// <summary>Q9d: the parts of the reward summary the rows do not show (an orb drop, story loot, the soul stake, a
@@ -2658,7 +2862,7 @@ namespace WRLDZ.UI
             var hint = panel.Find("TargetHint");
             if (hint != null && hint.TryGetComponent(out Text ht))
             {
-                DuelCosmos.Sub(ht, 0.85f);
+                DuelCosmos.Sub(ht, 0.85f, figures: false);   // a hint sentence: body copy keeps the caption face
                 ht.horizontalOverflow = HorizontalWrapMode.Wrap;
                 ht.verticalOverflow = VerticalWrapMode.Overflow;
             }
@@ -3187,10 +3391,12 @@ namespace WRLDZ.UI
             if (rail != null)
                 rail.SetUtility(CanRearrangeHand(out var who) && who.Hand.Count >= 2, RestartAllowed);
             if (_btnShuffleHand != null)
-                _btnShuffleHand.gameObject.SetActive(!onDisk && !ArPresentationTarget.IsSalvageOst);
+                _btnShuffleHand.gameObject.SetActive(!onDisk && !ArPresentationTarget.IsSalvageOst &&
+                                                     !CosmosResultUp);   // Q9e: not under the result sheet
             var dock = _btnMenu != null ? _btnMenu.transform.parent : null;
             if (dock != null && dock.gameObject.activeSelf == onDisk)
                 dock.gameObject.SetActive(!onDisk);
+            CosmosCorners(false);   // Q9e: the canvas turned or changed size
         }
 
         ArDiskPhaseButtons PlayerPhaseRail()
@@ -3678,7 +3884,71 @@ namespace WRLDZ.UI
 
             // Q9d: the fab as the map dock's cosmos orb: a square glass octagon under its icon (the orb sprite face clear,
             // still the hit area)
-            if (DuelCosmos.On) DuelCosmos.Fab(_btnShuffleHand);
+            if (DuelCosmos.On)
+            {
+                DuelCosmos.Fab(_btnShuffleHand);
+                // Q9e: its icon in the universe's gold, its size in stage px (CosmosCorners)
+                var icon = go.transform.Find("Icon");
+                if (icon != null && icon.TryGetComponent(out Image iconImg)) iconImg.sprite = GoldIcon(iconImg.sprite);
+                CosmosCorners(true);
+            }
+        }
+
+        static Sprite _goldIcon, _goldIconFrom;
+
+        /// <summary>
+        /// Q9e: the shuffle icon (Solid Vision cyan line art, icons/icon_arena_shuffle.png) in the universe's gold, as the
+        /// companion SYS fab's gold glyph: each texel keeps its alpha and takes a ramp by its brightness, the rim gold
+        /// (CosmosPaint.Rim) to cream (AnimeType.Cream: the line's bright core), with mipmaps, so the thin line reads at fab
+        /// size (at 60 px in portrait it broke into a dotted smudge). Play mode only (edit mode keeps the art); null or an
+        /// unreadable texture keeps the sprite.
+        /// </summary>
+        static Sprite GoldIcon(Sprite src)
+        {
+            if (src == null || !Application.isPlaying) return src;
+            if (_goldIcon != null && _goldIconFrom == src) return _goldIcon;
+            var tex = src.texture;
+            if (tex == null || !tex.isReadable) return src;
+            Color32[] px;
+            try
+            {
+                px = tex.GetPixels32();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ] shuffle icon: " + ex.Message);
+                return src;
+            }
+
+            var lo = CosmosPaint.Rim;
+            var hi = AnimeType.Cream;
+            for (var i = 0; i < px.Length; i++)
+            {
+                var c = px[i];
+                if (c.a == 0) continue;
+                // the art's values run 96..255 (its glow to its core)
+                var t = Mathf.InverseLerp(.4f, 1f, Mathf.Max(c.r, Mathf.Max(c.g, c.b)) / 255f);
+                px[i] = new Color32((byte)Mathf.RoundToInt(Mathf.Lerp(lo.r, hi.r, t) * 255f),
+                    (byte)Mathf.RoundToInt(Mathf.Lerp(lo.g, hi.g, t) * 255f),
+                    (byte)Mathf.RoundToInt(Mathf.Lerp(lo.b, hi.b, t) * 255f), c.a);
+            }
+
+            var gold = new Texture2D(tex.width, tex.height, TextureFormat.RGBA32, true)
+            {
+                name = tex.name + "_gold",
+                filterMode = FilterMode.Trilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                anisoLevel = 2
+            };
+            gold.SetPixels32(px);
+            gold.Apply(true, true);
+            var r = src.rect;
+            var spr = Sprite.Create(gold, r, new Vector2(src.pivot.x / r.width, src.pivot.y / r.height),
+                src.pixelsPerUnit, 0, SpriteMeshType.FullRect, src.border);
+            spr.name = src.name + "_gold";
+            _goldIcon = spr;
+            _goldIconFrom = src;
+            return spr;
         }
 
         void DoShuffleHand()
@@ -3809,7 +4079,8 @@ namespace WRLDZ.UI
             _drawSfxHandCount = _handScratch.Count;
 
             // One hand: torso holos own play/inspect. 2D tray only when holos are hidden.
-            if (arDrawing || ArPresentationTarget.IsSalvageOst)
+            // Q9e: and not under the result sheet (the folded disks brought it back there as a dead hand)
+            if (arDrawing || ArPresentationTarget.IsSalvageOst || CosmosResultUp)
             {
                 if (_handRow.gameObject.activeSelf)
                 {
@@ -6894,11 +7165,20 @@ namespace WRLDZ.UI
         void CosmosLeaveConfirm(Image dim, Image box, RectTransform row, Button keep)
         {
             if (box == null) return;
+            // Q9e: in landscape the box sits above the opponent board HUD (its top is at .356 of the height, measured in the
+            // q9cd shots), 18 stage px clear of it; portrait keeps .34-.66 (the board is at the top there)
+            if (!DuelCosmos.Port(box.transform))
+            {
+                var brt = box.rectTransform;
+                brt.anchorMin = new Vector2(brt.anchorMin.x, 0.373f);
+                brt.anchorMax = new Vector2(brt.anchorMax.x, 0.693f);
+            }
+
             DuelCosmos.Panel(box, 26f, dim, sky: true, crest: true);
             DuelCosmos.Title(_leaveConfirmTitle, 0.62f);
             if (_leaveConfirmBody != null)
             {
-                DuelCosmos.Sub(_leaveConfirmBody, 0.87f);
+                DuelCosmos.Sub(_leaveConfirmBody, 0.87f, figures: false);
                 _leaveConfirmBody.horizontalOverflow = HorizontalWrapMode.Wrap;
                 _leaveConfirmBody.verticalOverflow = VerticalWrapMode.Overflow;
                 _leaveConfirmBody.alignment = TextAnchor.MiddleCenter;

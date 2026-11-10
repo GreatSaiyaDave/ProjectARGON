@@ -207,6 +207,30 @@ namespace WRLDZ.UI.MenuV6
             return p;
         }
 
+        /// <summary>Q9e: the universe popup's corner close (the ARTIFACTS inspect's InspectClose, the sheets' header X): a
+        /// <see cref="Close"/> 56 stage px square, 12 px in from its slate's top-right corner (clear of a 22 px chamfer and its
+        /// rim), its X centred. The duel popups (inspect, the GY / hand / banished browsers) all close here. A re-call (each
+        /// show) places it again and keeps its dress.</summary>
+        public static CosmosPlate CloseCorner(Button b)
+        {
+            if (!On || b == null) return null;
+            var k = K(b.transform);
+            var rt = (RectTransform)b.transform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = Vector2.one;
+            rt.sizeDelta = Vector2.one * (56f * k);
+            rt.anchoredPosition = new Vector2(-12f * k, -12f * k);
+            var dressed = PlateOf(b.transform, ChipPlate);
+            if (dressed != null) return dressed;
+            var t = LabelOf(b);
+            if (t != null)
+            {
+                UiTheme.Stretch(t.rectTransform);
+                t.alignment = TextAnchor.MiddleCenter;
+            }
+
+            return Close(b);
+        }
+
         // ------------------------------------------------------------------ slates
 
         /// <summary>
@@ -216,23 +240,68 @@ namespace WRLDZ.UI.MenuV6
         /// the smoke test), and a CosmosPlate child "CosmosSlate" draws the glass with its gold rim (<paramref name="chamfer"/>
         /// stage px). <paramref name="dim"/> takes the universe's dim (CosmosPaint.Dim, or <paramref name="dimAlpha"/> when
         /// given). <paramref name="sky"/> adds the slate's own window of the universe (CosmosPaint.SlateSky), with the
-        /// Millennium crest when <paramref name="crest"/>. Re-calls restyle the same plate. Returns the plate.
+        /// Millennium crest when <paramref name="crest"/>. Q9e: <paramref name="opaque"/> draws the glass at full (a modal
+        /// popup: nothing behind reads through its words). Re-calls restyle the same plate. Returns the plate.
         /// </summary>
         public static CosmosPlate Panel(Image panel, float chamfer = 22f, Image dim = null, bool sky = false,
-            bool crest = false, float dimAlpha = -1f)
+            bool crest = false, float dimAlpha = -1f, bool opaque = false)
         {
             if (!On || panel == null) return null;
-            return Slate(panel.rectTransform, panel, chamfer, CosmosPlate.Style.Glass, dim, sky, crest, dimAlpha, "DuelPanel");
+            return Slate(panel.rectTransform, panel, chamfer, CosmosPlate.Style.Glass, dim, sky, crest, dimAlpha, "DuelPanel",
+                opaque);
         }
 
         /// <summary>Panel on a bare RectTransform (no Image): the plate itself blocks taps, as the cosmos sheet's slate does.
         /// A RectTransform with an Image goes through the Image overload.</summary>
         public static CosmosPlate Panel(RectTransform panel, float chamfer = 22f, Image dim = null, bool sky = false,
-            bool crest = false, float dimAlpha = -1f)
+            bool crest = false, float dimAlpha = -1f, bool opaque = false)
         {
             if (!On || panel == null) return null;
-            if (panel.TryGetComponent(out Image img)) return Panel(img, chamfer, dim, sky, crest, dimAlpha);
-            return Slate(panel, null, chamfer, CosmosPlate.Style.Glass, dim, sky, crest, dimAlpha, "DuelPanel");
+            if (panel.TryGetComponent(out Image img)) return Panel(img, chamfer, dim, sky, crest, dimAlpha, opaque);
+            return Slate(panel, null, chamfer, CosmosPlate.Style.Glass, dim, sky, crest, dimAlpha, "DuelPanel", opaque);
+        }
+
+        // ------------------------------------------------------------------ the board island
+
+        /// <summary>Q9e: the board island's edges on screen (ArOppFieldGlance: a world canvas at a fixed offset from the eye, so
+        /// its place is a fixed share of the screen's height at any width), measured in the q9d captures (y from the top):
+        /// landscape its top at 695 of 1080, portrait its bottom at 667 of 2340. As shares of the height from the bottom.</summary>
+        const float BoardTopLand = (1080f - 695f) / 1080f, BoardBottomPort = (2340f - 667f) / 2340f;
+
+        /// <summary>Q9e: the bottom of the HUD's status line (DuelFloatingHud "Status", anchored 0.848 to 0.898).</summary>
+        const float StatusBottom = .848f;
+
+        /// <summary>
+        /// Q9e: a duel popup's panel (the inspect sheet, the browsers) clear of the board island, so the island's name and LP
+        /// never sit under its rim or its words: landscape it spans from the island's top to the HUD's status line, portrait
+        /// from <paramref name="portY0"/> (a share of the height) to the island's bottom; 16 stage px clear of each. The x
+        /// anchors stay. Call it on every show (the canvas may have turned since the build). No-op while the universe is off.
+        /// </summary>
+        public static void ClearOfBoard(RectTransform panel, float portY0)
+        {
+            if (!On || panel == null) return;
+            var gap = 16f * K(panel);
+            float y0, y1, o0, o1 = gap;
+            if (Port(panel))
+            {
+                y0 = portY0;
+                y1 = BoardBottomPort;
+                o0 = 0f;
+                // the HUD's status toast hangs 16 px under the board there (DuelFloatingHud.LayoutToast: at most two caption
+                // lines, at least 3 caption sizes tall, 9 px pads): the popup starts under it, so a countdown stays readable
+                o1 = gap + (Mathf.Max(3f, 2.5f) * CosmosPaint.CaptionSize(true) + 18f + 16f) * K(panel);
+            }
+            else
+            {
+                y0 = BoardTopLand;
+                y1 = StatusBottom;
+                o0 = gap;
+            }
+
+            panel.anchorMin = new Vector2(panel.anchorMin.x, y0);
+            panel.anchorMax = new Vector2(panel.anchorMax.x, y1);
+            panel.offsetMin = new Vector2(panel.offsetMin.x, o0);
+            panel.offsetMax = new Vector2(panel.offsetMax.x, -o1);
         }
 
         /// <summary>Q9d: a full-screen backdrop (a popup's "Dim") as the universe's light dim (CosmosPaint.Dim: the field stays
@@ -281,8 +350,9 @@ namespace WRLDZ.UI.MenuV6
             if (line != null)
             {
                 Unletter(line);
+                // Q9e: with real figures ("Main 1", "LP 0"): the caption face's 1 and 0 read as I and O
                 AnimeType.Sub(line, Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(Port(line.transform)) *
-                                                             K(line.transform) * Mathf.Max(.1f, scale))));
+                                                             K(line.transform) * Mathf.Max(.1f, scale))), figures: true);
                 if (warm) line.color = AnimeType.WarmGold;
                 line.resizeTextForBestFit = false;
                 line.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -361,13 +431,15 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>Q9d: a sub-line in the universe header's caption face (CosmosPaint.HeadSub, 22 / 30 stage px) ×
         /// <paramref name="scale"/>, cream (warm gold when <paramref name="warm"/>). Keeps the words, rect, alignment and
         /// overflow. For body copy use CosmosPaint.BodyText, for a one-line caption CosmosPaint.Caption.</summary>
-        public static Text Sub(Text t, float scale = 1f, bool warm = false)
+        public static Text Sub(Text t, float scale = 1f, bool warm = false, bool figures = true)
         {
             if (!On || t == null) return null;
             Unletter(t);
             var size = Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.HeadSub(Port(t.transform)) * K(t.transform) *
                                                      Mathf.Max(.1f, scale)));
-            AnimeType.Sub(t, size);
+            // Q9e: with real figures: the duel's sub-lines carry LP, counts and stats ("LP 0", "GY 0", "ATK 1200"), and the
+            // caption face's own 1 and 0 read as I and O
+            AnimeType.Sub(t, size, figures);   // body copy (card text, a hint, a confirm's body) passes figures: false
             if (warm) t.color = AnimeType.WarmGold;
             t.resizeTextForBestFit = false;
             SanctuaryPainted.Tag(t, "DuelSub");
@@ -398,7 +470,7 @@ namespace WRLDZ.UI.MenuV6
         static Color PlateAlpha(bool live) => new(1f, 1f, 1f, live ? 1f : .55f);
 
         static CosmosPlate Slate(RectTransform host, Image face, float chamfer, CosmosPlate.Style look, Image dim,
-            bool sky, bool crest, float dimAlpha, string tag)
+            bool sky, bool crest, float dimAlpha, string tag, bool opaque = false)
         {
             var k = K(host);
             if (face != null) ClearFace(face);
@@ -411,7 +483,9 @@ namespace WRLDZ.UI.MenuV6
             p.Chamfer = chamfer * k;
             p.RimPx = Mathf.Max(1.5f, 2.2f * k);
             p.RimOnly = false;
-            p.color = Color.white;
+            // Q9e: opaque as the ARTIFACTS popup (ArtifactBoxScreen, Q9a2): CosmosPlate scales its fills (GlassFill .86,
+            // GlassFillLow .9) by its colour's alpha and the vertex colours clamp at 1, so this alpha draws them at full
+            p.color = opaque ? new Color(1f, 1f, 1f, 1f / CosmosPaint.GlassFill.a) : Color.white;
             p.SetVerticesDirty();
             if (sky && host.Find("SlateSky") == null)
                 CosmosPaint.SlateSky(host, p.transform, k, Port(host), (p.Chamfer + 2f * p.RimPx) * .5f + 3f * k, crest);

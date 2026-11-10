@@ -93,8 +93,15 @@ namespace WRLDZ.UI
             faceImg.sprite = DuelystUi.OrbRing() ?? DuelystUi.BtnCircle();
             faceImg.color = Color.white;
             faceImg.preserveAspect = true;
-            var portrait = AvatarPortraitView.CreateFullBodyFill(faceHost.transform, hideBackground: true, badgeCrop: true);
-            if (cosmosSheet) CosmosRing(faceHost.GetComponent<Button>(), faceImg);
+            // Q9e: on the cosmos sheet the badge-cropped figure sits inside the ring's glass disc (its calves ran ~60 px
+            // below the ring and under the hint line); the legacy ring keeps it as it was
+            var portrait = AvatarPortraitView.CreateFullBodyFill(
+                cosmosSheet ? RingClip(faceHost.transform) : faceHost.transform, hideBackground: true, badgeCrop: true);
+            if (cosmosSheet)
+            {
+                FaceFrame(portrait);
+                CosmosRing(faceHost.GetComponent<Button>(), faceImg);
+            }
 
             var nameT = frame.Title;
             if (nameT != null)
@@ -106,6 +113,13 @@ namespace WRLDZ.UI
             }
 
             var subT = frame.Subtitle;
+            if (subT != null && cosmosSheet)
+            {
+                // Q9e: "Lv100 · team · title" in figures (the caption face's 1 and 0 read as I and O: "LvIOO")
+                var c = subT.color;
+                AnimeType.Sub(subT, subT.fontSize, figures: true);
+                subT.color = c;
+            }
             if (subT != null && !cosmosSheet)   // Q9d: the cosmos header already letters its sub-line (CosmosPaint.HeaderType)
             {
                 WrldzType.StyleButtonLabel(subT, 14);
@@ -124,8 +138,9 @@ namespace WRLDZ.UI
             currT.horizontalOverflow = HorizontalWrapMode.Overflow;
             if (cosmosSheet)
             {
-                // Q9d: the wallet in the universe's caption face, warm gold (the map wallet's numerals)
-                CosmosPaint.Caption(currT, port, warm: true);
+                // Q9d: the wallet in the universe's caption face, warm gold (the map wallet's numerals). Q9e: in figures, as
+                // the map wallet's (the caption face's own 1 and 0 read "DCIO,OOO")
+                CosmosPaint.Caption(currT, port, warm: true, figures: true);
                 currT.alignment = TextAnchor.MiddleLeft;
             }
 
@@ -230,6 +245,13 @@ namespace WRLDZ.UI
                 onLeaveDuel?.Invoke();
             }, MenuCommandButton.Kind.Danger, centerTitle: true, titleSize: 16);
             FloatingPanel.Place(leaveOnSheet.GetComponent<RectTransform>(), 0.12f, 0.02f, 0.88f, 0.10f);
+            if (cosmosSheet && tileI > 0)
+            {
+                // Q9e: one grid gap (0.02) under the last tile row, as the rows keep between them (it met DUEL LOG's rim)
+                var lastY1 = tileY[Mathf.Min((tileI - 1) / 2, tileY.Length - 1)];
+                var y1 = lastY1 - 0.10f - 0.02f;
+                FloatingPanel.Place(leaveOnSheet.GetComponent<RectTransform>(), 0.12f, y1 - 0.08f, 0.88f, y1);
+            }
 
             // Tiny chips beside the floating action island — never over disk / holos.
             var systems = FloatingPanel.PrimaryButton(root, "SYS", () =>
@@ -355,12 +377,42 @@ namespace WRLDZ.UI
             var glass = new GameObject("RingGlass", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
             glass.transform.SetParent(ring.transform, false);
             glass.transform.SetAsFirstSibling();   // under the portrait
-            FloatingPanel.Place(glass.rectTransform, .035f, .035f, .965f, .965f);
+            FloatingPanel.Place(glass.rectTransform, RingInset, RingInset, 1f - RingInset, 1f - RingInset);
             glass.sprite = SheetDraw.Disc();
             glass.preserveAspect = true;
             var g = CosmosPaint.GlassFill;
             glass.color = new Color(g.r, g.g, g.b, 1f);
             glass.raycastTarget = false;
+        }
+
+        /// <summary>Q9e: the ring's glass disc inset (CosmosRing's RingGlass), the window the figure shows through.</summary>
+        const float RingInset = .035f;
+
+        /// <summary>Q9e: a circular mask over the ring's glass disc (the map trainer ring's FaceClip pattern): the figure's
+        /// calves and shoes stop at the disc. Takes the ring's layer.</summary>
+        static Transform RingClip(Transform ring)
+        {
+            var go = new GameObject("FaceClip", typeof(RectTransform), typeof(Image), typeof(Mask));
+            go.layer = ring.gameObject.layer;
+            go.transform.SetParent(ring, false);
+            FloatingPanel.Place(go.GetComponent<RectTransform>(), RingInset, RingInset, 1f - RingInset, 1f - RingInset);
+            var img = go.GetComponent<Image>();
+            img.sprite = SheetDraw.Disc();
+            img.preserveAspect = true;
+            img.color = Color.white;
+            img.raycastTarget = false;
+            go.GetComponent<Mask>().showMaskGraphic = false;
+            return go.transform;
+        }
+
+        /// <summary>Q9e: the figure keeps the ring's frame (its layers' crop is relative to the ring, not the smaller clip).</summary>
+        static void FaceFrame(AvatarPortraitView portrait)
+        {
+            if (portrait == null || !(portrait.transform is RectTransform rt)) return;
+            var o = RingInset / (1f - 2f * RingInset);
+            rt.anchorMin = new Vector2(-o, -o);
+            rt.anchorMax = new Vector2(1f + o, 1f + o);
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
         }
 
         static void ShowInfoSheet(Transform modalHost, string title, string body, Action onClose)

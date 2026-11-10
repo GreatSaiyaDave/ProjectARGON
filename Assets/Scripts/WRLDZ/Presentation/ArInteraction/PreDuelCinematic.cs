@@ -53,6 +53,8 @@ namespace WRLDZ.Presentation.ArInteraction
         float _awaitStartedAt;
         GameObject _drawCanvasGo;
         Button _drawFallbackBtn;
+        CanvasScaler _drawScaler;   // Q9e
+        Text _drawLabel;   // Q9e
         ArDuelMatchConfig _match;
         // Q9d: the beat stamp (universe only): its own canvas, a glass strip, a title and a sub-line
         GameObject _beatCanvasGo;
@@ -60,6 +62,9 @@ namespace WRLDZ.Presentation.ArInteraction
         Text _beatTitle, _beatSub;
         CanvasGroup _beatGroup;
         Coroutine _beatCo;
+        CanvasScaler _beatScaler;   // Q9e
+        float _beatK = -1f;   // Q9e: the scale and layout the strip was last dressed for
+        bool _beatPort;
 
         const float AutoDrawFailsafeSeconds = 12f;
         const float DeckHoldSeconds = 0.2f;
@@ -197,7 +202,8 @@ namespace WRLDZ.Presentation.ArInteraction
 
             // ── 2) Shuffle (must be obvious) ──
             State = Phase.Shuffling;
-            Hint("SHUFFLING DECK…");
+            // Q9e: the step's own words on the beat stamp under the universe (the hint alone never showed: q9d_land_shuffle)
+            Call("SHUFFLING DECK…", "SHUFFLING DECK…", hold: 1.2f);
             Debug.Log("[WRLDZ PreDuel] Shuffle phase");
             if (_ix?.PlayerDisk != null)
             {
@@ -243,12 +249,19 @@ namespace WRLDZ.Presentation.ArInteraction
             _nearDeckSeconds = 0f;
             Hint("TAP DRAW HAND  ·  Space  ·  or touch DECK");
             _ix?.PlayerDisk?.SetDeckHighlight(true);
-            if (_handProxy != null) _handProxy.gameObject.SetActive(true);
+            if (_handProxy != null)
+            {
+                _handProxy.gameObject.SetActive(true);
+                // Q9e: under the universe the pointer stand-in is not drawn (a flat neon-cyan sphere, the old palette); it
+                // still follows the pointer for the reach-the-deck draw
+                if (DuelCosmos.On && _handProxy.TryGetComponent(out MeshRenderer proxyMr)) proxyMr.enabled = false;
+            }
             if (_drawCanvasGo != null) _drawCanvasGo.SetActive(true);
             if (_drawFallbackBtn != null)
             {
                 _drawFallbackBtn.gameObject.SetActive(true);
                 _drawFallbackBtn.interactable = true;
+                LayoutDrawChip();   // Q9e: for the screen it shows on
             }
 
             // Editor: short pause so you can see DRAW HAND; device: longer failsafe
@@ -282,8 +295,7 @@ namespace WRLDZ.Presentation.ArInteraction
 
             // ── 4) Engine draw, then cards leave the disk well into the hand ──
             State = Phase.Drawing;
-            Hint("DRAW!");
-            Beat("DRAW!");
+            Call("DRAW!", "DRAW!");
             Debug.Log("[WRLDZ PreDuel] Draw from disk deck well");
 
             if (_engine != null)
@@ -331,6 +343,10 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             if (_engine == null || _engine.TurnNumber != 0 || _engine.Player == null || _engine.Opponent == null)
                 yield break;
+            // Q9e: the first call waits for the VS sting to finish, so the beat strip never stacks on it
+            if (BeatsShow)
+                while (Time.unscaledTime < DuelUI.VsStingUntil)
+                    yield return null;
             // Dim the standby disk glow so the coin/die hologram reads clean (restored below).
             _ix?.PlayerDisk?.Fx?.SuppressStandbyGlow(true);
             _ix?.OppDisk?.Fx?.SuppressStandbyGlow(true);
@@ -347,21 +363,18 @@ namespace WRLDZ.Presentation.ArInteraction
                 {
                     if (tries > 0)
                     {
-                        Hint("TIE  ·  ROLL AGAIN");
-                        Beat("TIE  ·  ROLL AGAIN", hold: .8f);
+                        Call("TIE  ·  ROLL AGAIN", "TIE  ·  ROLL AGAIN", hold: .8f);
                         yield return new WaitForSecondsRealtime(1.0f);
                     }
 
-                    Hint("FIRST TURN  ·  DICE ROLL");
-                    Beat("FIRST TURN", "DICE ROLL", hold: .9f);   // gone before the dice land
+                    Call("FIRST TURN  ·  DICE ROLL", "FIRST TURN", "DICE ROLL", .9f);   // gone before the dice land
                     _engine.Rng.SetPresentationContext(true, "First turn");
                     a = _engine.Rng.RollDie();
                     _engine.Rng.SetPresentationContext(false, "First turn");
                     b = _engine.Rng.RollDie();
                     _ix?.SyncNow();   // the arena dequeues the rolls into die holograms
                     yield return new WaitForSecondsRealtime(DieSettleSeconds);
-                    Hint($"{you} {a}  ·  {opp} {b}");
-                    Beat($"{you} {a}  ·  {opp} {b}", hold: .7f);
+                    Call($"{you} {a}  ·  {opp} {b}", $"{you} {a}  ·  {opp} {b}", hold: .7f);
                     yield return new WaitForSecondsRealtime(0.8f);
                     tries++;
                 } while (a == b && tries < 50);
@@ -376,10 +389,10 @@ namespace WRLDZ.Presentation.ArInteraction
             else
             {
                 var headsIsP1 = match == null || match.CoinHeadsIsPlayerOne;
-                Hint($"FIRST TURN  ·  COIN TOSS  ·  {you}: {(headsIsP1 ? "HEADS" : "TAILS")}  ·  {opp}: {(headsIsP1 ? "TAILS" : "HEADS")}");
                 // Q9d: the same words, the call on the stamp's sub-line; it clears before the coin is tossed
-                Beat("FIRST TURN", $"COIN TOSS  ·  {you}: {(headsIsP1 ? "HEADS" : "TAILS")}  ·  {opp}: {(headsIsP1 ? "TAILS" : "HEADS")}",
-                    hold: 1.0f);
+                Call($"FIRST TURN  ·  COIN TOSS  ·  {you}: {(headsIsP1 ? "HEADS" : "TAILS")}  ·  {opp}: {(headsIsP1 ? "TAILS" : "HEADS")}",
+                    "FIRST TURN", $"COIN TOSS  ·  {you}: {(headsIsP1 ? "HEADS" : "TAILS")}  ·  {opp}: {(headsIsP1 ? "TAILS" : "HEADS")}",
+                    1.0f);
                 yield return new WaitForSecondsRealtime(1.2f);
                 _engine.Rng.SetPresentationContext(true, "First turn");
                 var heads = _engine.Rng.TossCoin();
@@ -387,8 +400,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 yield return new WaitForSecondsRealtime(CoinSettleSeconds);
                 opponentFirst = heads != headsIsP1;
                 if (match != null) match.CoinLandedHeads = heads;
-                Hint($"{(heads ? "HEADS" : "TAILS")}");
-                Beat(heads ? "HEADS" : "TAILS", hold: .7f);
+                Call(heads ? "HEADS" : "TAILS", heads ? "HEADS" : "TAILS", hold: .7f);
                 yield return new WaitForSecondsRealtime(0.8f);
             }
 
@@ -399,8 +411,8 @@ namespace WRLDZ.Presentation.ArInteraction
                 match.OpponentGoesFirst = opponentFirst;
             }
 
-            Hint(opponentFirst ? $"{opp} GOES FIRST" : _engine.HumanVsHuman ? $"{you} GOES FIRST" : "YOU GO FIRST");
-            Beat(opponentFirst ? $"{opp} GOES FIRST" : _engine.HumanVsHuman ? $"{you} GOES FIRST" : "YOU GO FIRST", hold: 1.3f);
+            var goes = opponentFirst ? $"{opp} GOES FIRST" : _engine.HumanVsHuman ? $"{you} GOES FIRST" : "YOU GO FIRST";
+            Call(goes, goes, hold: 1.3f);
             Debug.Log($"[WRLDZ PreDuel] First turn · {method} → {(opponentFirst ? "opponent" : "player")}");
             // Hold the turn-order callout long enough to read before the disk deploy overwrites it.
             yield return new WaitForSecondsRealtime(1.5f);
@@ -587,6 +599,7 @@ namespace WRLDZ.Presentation.ArInteraction
             var scaler = _drawCanvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080, 2340);
+            _drawScaler = scaler;   // Q9e
 
             var go = new GameObject("DrawHandBtn", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(_drawCanvasGo.transform, false);
@@ -626,11 +639,45 @@ namespace WRLDZ.Presentation.ArInteraction
                 RequestDraw();
             });
             // Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the universe's gold CTA plate, the words in
-            // the anime lettering (ink bands on a cream keyline) at the header's size; the face stays the clear hit area
-            if (DuelCosmos.On)
-                DuelCosmos.Chip(_drawFallbackBtn, CosmosPlate.Style.Gold,
-                    Mathf.RoundToInt(CosmosPaint.HeadSize(DuelCosmos.Port(go.transform)) * .8f), label: t);
+            // the anime lettering (ink bands on a cream keyline); the face stays the clear hit area
+            _drawLabel = t;
+            LayoutDrawChip();
             _drawCanvasGo.SetActive(false);
+        }
+
+        /// <summary>
+        /// Q9e: DRAW HAND as the universe's CTA capsule (CosmosPaint.Capsule's sizes): CapsuleMin tall, the words at the CTA
+        /// size, as wide as the words plus one capsule height of gold either side, centred on the old chip's line (y .26).
+        /// The q9d chip kept the old anchors (x .18-.82): a 1229 px bar across the landscape view and over the board HUD.
+        /// No-op off the universe (the old bar stays).
+        /// </summary>
+        void LayoutDrawChip()
+        {
+            if (!DuelCosmos.On || _drawFallbackBtn == null || _drawLabel == null) return;
+            var rt = (RectTransform)_drawFallbackBtn.transform;
+            var k = StageK(_drawScaler, out var port);
+            // Chip sizes by DuelCosmos.K, which reads this canvas's rect (not laid out yet on a new canvas): its stage px
+            // are given at this screen's scale
+            var size = Mathf.Max(1, Mathf.RoundToInt(CosmosPaint.CapsuleSize(port) * k / Mathf.Max(.01f, DuelCosmos.K(rt))));
+            var plate = DuelCosmos.Chip(_drawFallbackBtn, CosmosPlate.Style.Gold, size, label: _drawLabel);
+            if (plate != null)
+            {
+                plate.Chamfer = 12f * k;   // Chip's own chamfer and rim, at this screen's scale
+                plate.RimPx = Mathf.Max(1.5f, 2f * k);
+                plate.SetVerticesDirty();
+            }
+
+            // the words' own width at their full size (a fit may have shrunk them in an earlier, narrower rect)
+            var fit = _drawLabel.GetComponent<DuelTextFit>();
+            var px = fit != null ? fit.BaseSize : _drawLabel.fontSize;
+            _drawLabel.fontSize = px;
+            var words = _drawLabel.preferredWidth + (fit != null ? fit.Tracking * (_drawLabel.text ?? "").Length : 0f);
+            var h = CosmosPaint.CapsuleMin(port) * k;
+            rt.anchorMin = rt.anchorMax = new Vector2(.5f, .26f);
+            rt.pivot = new Vector2(.5f, .5f);
+            rt.sizeDelta = new Vector2(Mathf.Ceil(words) + 2f * h, h);
+            rt.anchoredPosition = Vector2.zero;
+            if (fit != null) fit.Refit();
         }
 
         void UpdateHandProxy()
@@ -802,43 +849,87 @@ namespace WRLDZ.Presentation.ArInteraction
 
         void Hint(string msg) => _onHint?.Invoke(msg);
 
+        /// <summary>Q9e: a pre-duel call: the beat stamp when it shows, and then the HUD status line keeps quiet (it repeated
+        /// the stamp word for word); else the hint as before (off the universe, on lenses).</summary>
+        void Call(string hint, string title, string sub = null, float hold = 1.6f)
+        {
+            if (!Beat(title, sub, hold)) Hint(hint);
+        }
+
         // ------------------------------------------------------------------ Q9d: the beat stamp
 
         const float StampTime = .22f, StampFrom = 1.22f, BeatFade = .3f;
 
+        /// <summary>Q9e: the strip's width, stage px (the q9d strip's: .56 of the landscape stage, .84 of the portrait one).</summary>
+        const float LandStripW = 1075f, PortStripW = 907f;
+
+        /// <summary>Q9e: portrait: the strip's middle this far under the view's middle, stage px (the q9d spot, .38 up the
+        /// 2340 stage: under the opponent's feet, above the coin, far below the board HUD at the top).</summary>
+        const float PortStripDrop = 281f;
+
+        /// <summary>Q9e: landscape: the board HUD's top edge (ArOppFieldGlance, lower right) under the view's middle, stage px
+        /// (y 695 of 1080 in the q9d shots), and the gap the strip keeps above it.</summary>
+        const float LandBoardTop = 155f, BoardGap = 16f;
+
+        static readonly Vector2 PortStage = new(1080f, 2340f);
+
+        /// <summary>Q9e: the beat stamp shows: the universe is up, the view is a screen (an OpenXR headset draws no overlay
+        /// canvas) and this runs.</summary>
+        bool BeatsShow => DuelCosmos.On && !ArPresentationTarget.IsLenses && isActiveAndEnabled;
+
         /// <summary>
-        /// Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the first-turn and DRAW! beats on screen
+        /// Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the first-turn, shuffle and DRAW! beats on screen
         /// (the hint reaches only the HUD's status line): a glass strip with the gold rim, the words in the universe header's
         /// lettering, stamped in as the universe's piece titles are (1.22 to 1 in 220 ms; none in Battery Saver), held for
-        /// <paramref name="hold"/> seconds, then faded. The words are the hint's own. Universe only; no-op under the kill switch.
+        /// <paramref name="hold"/> seconds, then faded. The words are the hint's own. Q9e: one title band per layout (a sub-line
+        /// adds its own band under it), the words fitted to the strip, the strip clear of the board HUD. Returns false when no
+        /// beat shows (off the universe, on lenses).
         /// </summary>
-        void Beat(string title, string sub = null, float hold = 1.6f)
+        bool Beat(string title, string sub = null, float hold = 1.6f)
         {
-            if (!DuelCosmos.On || string.IsNullOrEmpty(title) || !isActiveAndEnabled) return;
+            if (!BeatsShow || string.IsNullOrEmpty(title)) return false;
             try
             {
                 EnsureBeatStrip();
-                if (_beatStrip == null || _beatTitle == null) return;
+                if (_beatStrip == null || _beatTitle == null || _beatCanvasGo == null) return false;
+                // live first (its alpha stays 0 until the stamp): the lettering and the fits read a live canvas
+                _beatCanvasGo.SetActive(true);
+                var k = StageK(_beatScaler, out var port);
+                if (Mathf.Abs(k - _beatK) > 1e-4f || port != _beatPort) DressBeat(k, port);
+
                 var hasSub = !string.IsNullOrEmpty(sub);
-                var port = DuelCosmos.Port(_beatStrip);
-                var k = DuelCosmos.K(_beatStrip);
-                var h = (CosmosPaint.HeadSize(port) * 1.6f + (hasSub ? CosmosPaint.HeadSub(port) * 1.7f : 0f)) * k;
-                _beatStrip.sizeDelta = new Vector2(0f, h);
-                Place(_beatTitle.rectTransform, .04f, hasSub ? .40f : .08f, .96f, hasSub ? .96f : .92f);
+                var titleH = CosmosPaint.HeadSize(port) * 1.6f * k;
+                var subH = CosmosPaint.HeadSub(port) * 1.7f * k;
+                var rim = Mathf.Max(1.5f, 2.2f * k);
+                var edge = rim + 5f;   // the sub-line stays inside the plate's inner line (rim + 4 units)
+                var side = rim + 4f + 14f * k;   // the inner line plus the chamfer: the words never reach the rim
+                var subBandH = subH + edge;
+                var w = (port ? PortStripW : LandStripW) * k;
+                _beatStrip.sizeDelta = new Vector2(w, titleH + (hasSub ? subBandH : 0f));
+                // landscape: the lowest reach (a sub-line beat at the stamp's 1.22) stays BoardGap above the board HUD's top
+                var drop = port
+                    ? PortStripDrop * k
+                    : (LandBoardTop - BoardGap) * k - (titleH + subBandH) * StampFrom * .5f;
+                _beatStrip.anchoredPosition = new Vector2(0f, -drop);
+                Band(_beatTitle.rectTransform, true, side, 0f, titleH);
                 _beatTitle.text = title;
                 if (_beatSub != null)
                 {
+                    Band(_beatSub.rectTransform, false, side, edge, subH);
                     _beatSub.text = hasSub ? sub : "";
                     _beatSub.gameObject.SetActive(hasSub);
                 }
 
-                if (_beatCanvasGo != null) _beatCanvasGo.SetActive(true);
+                if (_beatTitle.TryGetComponent(out DuelTextFit tf)) tf.Refit();
+                if (hasSub && _beatSub != null && _beatSub.TryGetComponent(out DuelTextFit sf)) sf.Refit();
                 if (_beatCo != null) StopCoroutine(_beatCo);
                 _beatCo = StartCoroutine(BeatCo(Mathf.Max(.2f, hold)));
+                return true;
             }
             catch (Exception ex)
             {
                 Debug.LogWarning("[WRLDZ PreDuel] beat stamp skipped: " + ex.Message);
+                return false;
             }
         }
 
@@ -852,6 +943,7 @@ namespace WRLDZ.Presentation.ArInteraction
             var scaler = _beatCanvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080, 2340);
+            _beatScaler = scaler;
             _beatGroup = _beatCanvasGo.GetComponent<CanvasGroup>();
             _beatGroup.blocksRaycasts = false;
             _beatGroup.interactable = false;
@@ -860,23 +952,92 @@ namespace WRLDZ.Presentation.ArInteraction
             var go = new GameObject("BeatStrip", typeof(RectTransform), typeof(Image));
             go.transform.SetParent(_beatCanvasGo.transform, false);
             _beatStrip = go.GetComponent<RectTransform>();
-            // under the middle of the view: clear of the status line, the cut-in band and DRAW HAND (0.22-0.30)
-            var port = DuelCosmos.Port(_beatStrip);
-            _beatStrip.anchorMin = new Vector2(port ? .08f : .22f, .38f);
-            _beatStrip.anchorMax = new Vector2(port ? .92f : .78f, .38f);
+            // Q9e: a fixed size in canvas units about the view's middle (Beat sizes and places it)
+            _beatStrip.anchorMin = _beatStrip.anchorMax = new Vector2(.5f, .5f);
             _beatStrip.pivot = new Vector2(.5f, .5f);
             _beatStrip.anchoredPosition = Vector2.zero;
-            _beatStrip.sizeDelta = new Vector2(0f, 120f);
+            _beatStrip.sizeDelta = new Vector2(LandStripW, 120f);
             var face = go.GetComponent<Image>();
             face.sprite = UiFoundation.WhiteSprite();
             face.raycastTarget = false;
             _beatTitle = DuelCosmos.NewText(_beatStrip, "Stamp", "");
             _beatSub = DuelCosmos.NewText(_beatStrip, "Sub", "");
-            Place(_beatSub.rectTransform, .04f, .06f, .96f, .42f);
-            DuelCosmos.Banner(_beatStrip, _beatTitle, _beatSub, CosmosPlate.Style.Glass);
-            _beatSub.alignment = TextAnchor.MiddleCenter;
-            _beatSub.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _beatK = -1f;   // Q9e: dressed by the first Beat, on a live canvas at the screen's scale
             _beatCanvasGo.SetActive(false);
+        }
+
+        /// <summary>
+        /// Q9e: the strip's plate and lettering at <paramref name="k"/> (canvas units per stage px): the glass plate with the
+        /// gold rim, the title at the header size, the sub-line at the header's sub size on one line fitted to the strip (it
+        /// wrapped past its band). DuelCosmos sizes by its K, which reads this canvas's rect: its sizes are given as shares of
+        /// that, so the words come out at this screen's scale.
+        /// </summary>
+        void DressBeat(float k, bool port)
+        {
+            _beatK = k;
+            _beatPort = port;
+            var plate = DuelCosmos.Banner(_beatStrip, null, null, CosmosPlate.Style.Glass);
+            if (plate != null)
+            {
+                plate.Chamfer = 14f * k;   // Banner's own chamfer and rim, at this screen's scale
+                plate.RimPx = Mathf.Max(1.5f, 2.2f * k);
+                plate.SetVerticesDirty();
+            }
+
+            var tt = _beatTitle.transform;
+            var headUnit = CosmosPaint.HeadSize(DuelCosmos.Port(tt)) * DuelCosmos.K(tt);
+            DuelCosmos.Title(_beatTitle, CosmosPaint.HeadSize(port) * k / Mathf.Max(.01f, headUnit));
+            if (_beatSub == null) return;
+            var st = _beatSub.transform;
+            var subUnit = CosmosPaint.HeadSub(DuelCosmos.Port(st)) * DuelCosmos.K(st);
+            DuelCosmos.Sub(_beatSub, CosmosPaint.HeadSub(port) * k / Mathf.Max(.01f, subUnit));
+            _beatSub.alignment = TextAnchor.MiddleCenter;
+            _beatSub.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _beatSub.verticalOverflow = VerticalWrapMode.Overflow;
+            var size = _beatSub.fontSize;
+            DuelTextFit.Attach(_beatSub, size, Mathf.Max(8, Mathf.RoundToInt(size * .6f)));
+        }
+
+        /// <summary>Q9e: a text band across the strip, <paramref name="side"/> in from each end: the top <paramref name="h"/>
+        /// units, or <paramref name="h"/> units sitting <paramref name="from"/> above the bottom.</summary>
+        static void Band(RectTransform rt, bool top, float side, float from, float h)
+        {
+            rt.anchorMin = new Vector2(0f, top ? 1f : 0f);
+            rt.anchorMax = new Vector2(1f, top ? 1f : 0f);
+            rt.pivot = new Vector2(.5f, top ? 1f : 0f);
+            rt.offsetMin = new Vector2(side, top ? -h : from);
+            rt.offsetMax = new Vector2(-side, top ? 0f : from + h);
+        }
+
+        /// <summary>
+        /// Q9e: canvas units per stage px on one of this sequence's own overlay canvases, from the screen and the canvas's
+        /// scaler (DuelCosmos.K's rule: the canvas over the 1920x1080 or 1080x2340 stage, fitted uniformly). DuelCosmos.K reads
+        /// the canvas rect, which a canvas made this frame has not laid out yet and a switched-off one does not report: the
+        /// q9d beats came out at K 1 in landscape (1.78x too big) and YOU GO FIRST, stamped while a beat was live, at .5625.
+        /// </summary>
+        static float StageK(CanvasScaler sc, out bool port)
+        {
+            float sw = Mathf.Max(2f, Screen.width), sh = Mathf.Max(2f, Screen.height);
+            var f = 1f;
+            if (sc != null && sc.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
+            {
+                var r = sc.referenceResolution;
+                if (r.x > 0f && r.y > 0f)
+                    f = sc.screenMatchMode switch
+                    {
+                        CanvasScaler.ScreenMatchMode.Expand => Mathf.Min(sw / r.x, sh / r.y),
+                        CanvasScaler.ScreenMatchMode.Shrink => Mathf.Max(sw / r.x, sh / r.y),
+                        _ => Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(sw / r.x, 2f), Mathf.Log(sh / r.y, 2f), sc.matchWidthOrHeight))
+                    };
+            }
+            else if (sc != null && sc.uiScaleMode == CanvasScaler.ScaleMode.ConstantPixelSize)
+                f = sc.scaleFactor;
+
+            f = Mathf.Max(.01f, f);
+            float cw = sw / f, ch = sh / f;
+            port = ch > cw;
+            var stage = port ? PortStage : MenuAspect.LandStage;
+            return Mathf.Max(.05f, Mathf.Min(cw / stage.x, ch / stage.y));
         }
 
         IEnumerator BeatCo(float hold)
@@ -915,14 +1076,6 @@ namespace WRLDZ.Presentation.ArInteraction
             const float c1 = 1.70158f, c3 = c1 + 1f;
             var y = x - 1f;
             return 1f + c3 * y * y * y + c1 * y * y;
-        }
-
-        static void Place(RectTransform rt, float x0, float y0, float x1, float y1)
-        {
-            rt.anchorMin = new Vector2(x0, y0);
-            rt.anchorMax = new Vector2(x1, y1);
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
         }
 
         void OnDestroy()
