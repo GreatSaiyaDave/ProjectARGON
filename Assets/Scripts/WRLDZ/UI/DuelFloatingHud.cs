@@ -54,9 +54,17 @@ namespace WRLDZ.UI
         // Q9e: the status island as built (fractions of the HUD); under the universe LayoutToast sizes it to its words
         const float StatusX0 = 0.34f, StatusY0 = 0.848f, StatusX1 = 0.66f, StatusY1 = 0.898f;
 
-        /// <summary>Q9e: the AR board's bottom edge on a portrait screen (ArOppFieldGlance at its TallOffset), from the
-        /// bottom: 667 of 2340 px from the top in the q9d portrait captures.</summary>
-        const float PortBoardBottom = 1f - 667f / 2340f;
+        /// <summary>Q9f: the phase CTA / context band (Actions, Context: fractions of the HUD's height), its chip row's bottom
+        /// inset (a fraction of the band) and the row's padding (canvas units).</summary>
+        const float ThumbY0 = 0.128f, ThumbY1 = 0.186f, ThumbRowY0 = 0.08f, ThumbRowPad = 4f;
+
+        /// <summary>Q9f: portrait, the bottom corner pieces' top: DuelUI's BottomDock (two 96 stage px capsules, 10 px pads),
+        /// stage px from the bottom; its top is y 2128 of 2340 in the q9e portrait captures.</summary>
+        const float PortDockTop = 212f;
+
+        /// <summary>Q9f: portrait, the 3D hand fan's highest card (a world fan at a fixed offset from the eye, so a share of
+        /// the height from the bottom): y 2134 of 2340 in q9e/q9d_port_inspect (2147 in q9d_port_hud).</summary>
+        const float PortFanTop = (2340f - 2134f) / 2340f;
 
         RectTransform _statusRt;
         bool _scoreShown = true;
@@ -151,16 +159,16 @@ namespace WRLDZ.UI
             status.SetActive(false);
 
             // Phase CTAs — floating chips, no black well behind them.
-            ActionWindow = Island(Root, "Actions", 0.28f, 0.128f, 0.72f, 0.186f,
+            ActionWindow = Island(Root, "Actions", 0.28f, ThumbY0, 0.72f, ThumbY1,
                 new Color(0f, 0f, 0f, 0f), blockRaycasts: false).GetComponent<RectTransform>();
             ClearIslandPlate(ActionWindow);
-            ActionRow = Row(ActionWindow, "Row", 0.02f, 0.08f, 0.98f, 0.92f);
+            ActionRow = Row(ActionWindow, "Row", 0.02f, ThumbRowY0, 0.98f, 0.92f);
 
             // Pass / Cancel / Tributes — same band, only while a window is open.
-            ContextWindow = Island(Root, "Context", 0.28f, 0.128f, 0.72f, 0.186f,
+            ContextWindow = Island(Root, "Context", 0.28f, ThumbY0, 0.72f, ThumbY1,
                 new Color(0f, 0f, 0f, 0f), blockRaycasts: false).GetComponent<RectTransform>();
             ClearIslandPlate(ContextWindow);
-            ContextRow = Row(ContextWindow, "Row", 0.02f, 0.08f, 0.98f, 0.92f);
+            ContextRow = Row(ContextWindow, "Row", 0.02f, ThumbRowY0, 0.98f, 0.92f);
             ContextWindow.gameObject.SetActive(false);
 
             if (DuelCosmos.On) CosmosDress(gyImg, status);
@@ -198,8 +206,13 @@ namespace WRLDZ.UI
             {
                 var l = pip != null ? pip.GetComponentInChildren<Text>(true) : null;
                 if (l == null) continue;
-                AnimeType.Sub(l, Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(DuelCosmos.Port(l.transform)) *
-                                                               DuelCosmos.K(l.transform) * .7f)), figures: true);
+                // Q9f: one face for the four pips (M1 BP M2 EP), the display face flat (DuelUI's SetPhasePill colours it):
+                // switching by digits put M1 / M2 in the display face and BP / EP in the caption face
+                var pk = DuelCosmos.K(l.transform);
+                var align = l.alignment;
+                AnimeType.Title(l, Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(DuelCosmos.Port(l.transform)) * pk * .7f)),
+                    Mathf.Max(1f, AnimeType.KeySub * pk * .75f), tracking: 0f, upper: false, noBands: true);
+                l.alignment = align;
                 l.color = AnimeType.SubCream;
             }
 
@@ -212,9 +225,9 @@ namespace WRLDZ.UI
 
             if (status != null && StatusLine != null && DuelCosmos.Toast(status.GetComponent<Image>(), StatusLine) != null)
             {
-                // Q9e: digits in figures ("Main 1", "Drawing 5 cards"), never truncated: LayoutToast fits the words and the
-                // strip to at most two lines, and in portrait moves the strip off the board
-                AnimeType.Sub(StatusLine, StatusLine.fontSize, figures: true);
+                // Q9e: never truncated: LayoutToast fits the words and the strip to at most two lines, and in portrait moves
+                // the strip off the board. Q9f: its words in one face whatever they say (ToastFace)
+                ToastFace();
                 StatusLine.verticalOverflow = VerticalWrapMode.Overflow;
                 _statusRt = status.GetComponent<RectTransform>();
                 StatusLine.RegisterDirtyLayoutCallback(OnToastWords);
@@ -229,8 +242,36 @@ namespace WRLDZ.UI
         /// <summary>Q9e: new words (SetStatus, or DuelUI writing the Text itself) are laid out at once.</summary>
         void OnToastWords()
         {
-            if (_toastBusy || StatusLine == null || StatusLine.text == _toastShown) return;
+            if (StatusLine == null) return;
+            // Q9f: words emptied (DuelUI writing "" into the Text) hide the strip at once, not after its fade
+            if (_cosmos && StatusGroup != null && ToastEmpty) StatusGroup.alpha = 0f;
+            if (_toastBusy || StatusLine.text == _toastShown) return;
             LayoutToast();
+        }
+
+        /// <summary>Q9f: the toast has no words to show (its strip stays hidden until words arrive).</summary>
+        bool ToastEmpty => StatusLine == null || string.IsNullOrWhiteSpace(StatusLine.text);
+
+        /// <summary>
+        /// Q9f: the toast's words in one face whatever they say: the display face, flat, in the line's own tone (DuelUI's
+        /// StatusTone: cream, warm gold, carnelian). Switching by digits drew "Drawing 5 cards…" and "LIFE POINTS 8000" in the
+        /// display face but "Drawing a card..." and "DUEL DISK — ACTIVATE" in the caption face, beat to beat; the caption face's
+        /// own 1 and 0 read as I and O, so the one face is the display face (as the HUD's pips). Dresses again only when
+        /// another style put another face on it (DuelUI's DuelCosmos.Toast after Create letters it as a caption).
+        /// </summary>
+        void ToastFace()
+        {
+            var t = StatusLine;
+            if (t == null) return;
+            var face = AnimeType.Display(out _);
+            if (face == null) return;
+            if (t.font == face && !t.TryGetComponent(out SubFigures _) && !t.TryGetComponent(out BandFaceEffect _)) return;
+            var c = t.color;
+            var align = t.alignment;
+            AnimeType.Title(t, t.fontSize, Mathf.Max(1f, AnimeType.KeySub * DuelCosmos.K(t.transform)), tracking: 0f,
+                upper: false, noBands: true);
+            t.color = c;
+            t.alignment = align;
         }
 
         /// <summary>
@@ -238,8 +279,9 @@ namespace WRLDZ.UI
         /// fits, else two lines broken at a " · " separator (the separator goes with the break, so none dangles at a line's
         /// start or end), the size stepping down to 60 % until both lines fit; plain words wrap at spaces. Landscape keeps the
         /// built strip (top centre, under the phase island) and grows it down for a second line. Portrait (the AR board at the
-        /// top) hangs the strip 16 stage px under the board, centred, as wide as its words (from the built width to the screen
-        /// less 48 stage px a side); with the score islands shown it hangs under them.
+        /// top) centres the strip as wide as its words (from the built width to the screen less 48 stage px a side); with the
+        /// score islands shown it hangs under them. Q9f: without them it sits low, over the dock and the hand fan and under the
+        /// phase CTA / context chips (under the board it ran into the referee's caption over the robot's head).
         /// </summary>
         void LayoutToast()
         {
@@ -254,30 +296,29 @@ namespace WRLDZ.UI
             _toastBusy = true;
             try
             {
-                // the face its words take, before measuring (DuelUI re-dresses the toast after Create, which drops the
-                // figures; this also puts them back)
-                SubFigures.Attach(StatusLine);
+                // the face its words take, before measuring (DuelUI re-dresses the toast after Create in the caption face;
+                // Q9f: this puts the one display face back)
+                ToastFace();
                 var port = root.y > root.x;
                 var k = DuelCosmos.K(Root);
                 var baseSize = Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(port) * k));
                 var minSize = Mathf.Max(8, Mathf.RoundToInt(baseSize * .6f));
                 var padH = 18f * k;
                 var padV = 9f * k;
-                float maxW, minW, minH, top, drop;
+                float maxW, minW, minH;
+                // Q9f: portrait without the score islands (the AR board at the top) the strip sits low (under the board it
+                // ran into the referee's three-line caption over the robot's head)
+                var low = port && !_scoreShown;
                 if (port)
                 {
                     maxW = root.x - 2f * 48f * k;
                     minW = Mathf.Min(maxW, (StatusX1 - StatusX0) * root.x);
                     minH = 3f * CosmosPaint.CaptionSize(true) * k;
-                    top = _scoreShown ? StatusY1 : PortBoardBottom;
-                    drop = _scoreShown ? 0f : 16f * k;   // the duel popups keep the same 16 px under the board
                 }
                 else
                 {
                     maxW = minW = (StatusX1 - StatusX0) * root.x;
                     minH = (StatusY1 - StatusY0) * root.y;
-                    top = StatusY1;
-                    drop = 0f;
                 }
 
                 var size = baseSize;
@@ -287,10 +328,24 @@ namespace WRLDZ.UI
                     shown = FitToast(words, baseSize, minSize, maxW - 2f * padH, out size, out textW, out textH);
                 var w = Mathf.Clamp(textW + 2f * padH, minW, maxW);
                 var h = Mathf.Max(minH, textH + 2f * padV);
-                _statusRt.anchorMin = _statusRt.anchorMax = new Vector2(.5f, top);
-                _statusRt.pivot = new Vector2(.5f, 1f);
-                _statusRt.sizeDelta = new Vector2(w, h);
-                _statusRt.anchoredPosition = new Vector2(0f, -drop);
+                if (low)
+                {
+                    // Q9f: centred in the free band between the dock / hand fan (below) and the phase CTA / context chips
+                    // (above): at 1080 x 2340 that band is y 2026-2128, the strip ~15 px clear of each (at least 8)
+                    var foot = Mathf.Max(PortDockTop * k, PortFanTop * root.y);
+                    var chips = (ThumbY0 + ThumbRowY0 * (ThumbY1 - ThumbY0)) * root.y + ThumbRowPad;
+                    _statusRt.anchorMin = _statusRt.anchorMax = new Vector2(.5f, 0f);
+                    _statusRt.pivot = new Vector2(.5f, 0f);
+                    _statusRt.sizeDelta = new Vector2(w, h);
+                    _statusRt.anchoredPosition = new Vector2(0f, foot + Mathf.Max(8f * k, (chips - foot - h) * .5f));
+                }
+                else
+                {
+                    _statusRt.anchorMin = _statusRt.anchorMax = new Vector2(.5f, StatusY1);
+                    _statusRt.pivot = new Vector2(.5f, 1f);
+                    _statusRt.sizeDelta = new Vector2(w, h);
+                    _statusRt.anchoredPosition = Vector2.zero;
+                }
                 var lr = StatusLine.rectTransform;
                 lr.anchorMin = Vector2.zero;
                 lr.anchorMax = Vector2.one;
@@ -493,6 +548,13 @@ namespace WRLDZ.UI
             ApplyLpPulse(OppLp, _oppPulse, _oppLpBase);
 
             if (StatusGroup == null) return;
+            if (_cosmos && ToastEmpty)
+            {
+                // Q9f: no words, no strip (an empty slate poked out above the deploy cut-in): hidden until words arrive
+                StatusGroup.alpha = 0f;
+                return;
+            }
+
             var target = Time.unscaledTime < _statusFreshUntil ? 1f : 0f;
             StatusGroup.alpha = Mathf.MoveTowards(StatusGroup.alpha, target, Time.unscaledDeltaTime * 2.4f);
         }
@@ -574,7 +636,7 @@ namespace WRLDZ.UI
             if (_phaseGo != null) _phaseGo.SetActive(on);
             if (_oppScoreGo != null) _oppScoreGo.SetActive(on);
             if (_scoreShown == on) return;
-            _scoreShown = on;   // Q9e: in portrait the toast hangs under the islands, or under the AR board without them
+            _scoreShown = on;   // Q9e: in portrait the toast hangs under the islands, or (Q9f) sits low without them
             _toastRoot = Vector2.zero;
         }
 
@@ -644,7 +706,7 @@ namespace WRLDZ.UI
             Place(rt, x0, y0, x1, y1);
             var h = go.AddComponent<HorizontalLayoutGroup>();
             h.spacing = 8;
-            h.padding = new RectOffset(6, 6, 4, 4);
+            h.padding = new RectOffset(6, 6, 4, 4);   // Q9f: ThumbRowPad is its bottom
             h.childAlignment = TextAnchor.MiddleCenter;
             h.childControlWidth = true;
             h.childControlHeight = true;

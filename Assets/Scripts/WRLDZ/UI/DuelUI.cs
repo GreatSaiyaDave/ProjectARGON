@@ -360,8 +360,8 @@ namespace WRLDZ.UI
                     if (_hint != null) _hint.text = msg;
                     // Q9e: under the universe the status toast fades in only through SetStatus (a pre-duel hint written
                     // straight into its Text stayed invisible)
-                    if (DuelCosmos.On && _floatHud != null && !string.IsNullOrEmpty(msg))
-                        _floatHud.SetStatus(msg);
+                    if (DuelCosmos.On && _floatHud != null)
+                        _floatHud.SetStatus(msg ?? "");   // Q9f: an empty hint clears the toast (an empty toast shows nothing)
                     else if (_status != null && !string.IsNullOrEmpty(msg))
                         _status.text = msg;
                 },
@@ -460,7 +460,6 @@ namespace WRLDZ.UI
 
         void LateUpdate()
         {
-            if (DuelCosmos.On) SyncCrests();   // Q9e
             if (!_fieldDirty || _refreshing) return;
             _fieldDirty = false;
             RefreshNow();
@@ -1260,61 +1259,21 @@ namespace WRLDZ.UI
             sub.color = DuelystUi.TextCream;
             sub.text = "IT'S TIME TO DUEL";
             Place(sub.rectTransform, 0.08f, 0.06f, 0.92f, 0.36f);
-            if (DuelCosmos.On)
-            {
-                CosmosVsSting(dim, box, you, vs, opp, sub);
-                CrestLive(box, false);   // the sting is hidden until ShowVsSting
-            }
-        }
-
-        /// <summary>Q9d: a cosmos slate's puzzle crest is live only while its sheet shows (DuelCosmos.CrestLive).
-        /// Q9e: the VS sting and the leave confirm give their medallion back when they are built and go live in the same
-        /// frame (Bind → BuildUi → ShowVsSting; EnsureLeaveConfirm → ShowLeaveConfirm). Object.Destroy waits for the frame's
-        /// end, so CrestLive still found the doomed medallion, made no new one, and the slate showed the bare gold disc. A
-        /// given-back medallion (inactive, being destroyed) is renamed first, so going live makes a new one.</summary>
-        static void CrestLive(Transform host, bool live)
-        {
-            if (live && host != null && DuelCosmos.On)
-            {
-                var gone = host.Find("EyeCrest/PuzzleMedallion");
-                if (gone != null && !gone.gameObject.activeSelf) gone.name = "PuzzleMedallionGone";
-            }
-
-            DuelCosmos.CrestLive(host, live);
-            CrestDisc(host);
-        }
-
-        /// <summary>Q9e: a duel slate's crest disc shows only under a drawn medallion: before the assembled puzzle's first frame
-        /// (its shaders still loading) or without one (no puzzle: edit mode, a missing piece set) the slate has no crest, never
-        /// a blank gold disc. Kept in step each frame while a slate shows (LateUpdate).</summary>
-        static void CrestDisc(Transform host)
-        {
-            if (!DuelCosmos.On || host == null) return;
-            var crest = host.Find("EyeCrest");
-            if (crest == null || !crest.TryGetComponent(out Image disc)) return;
-            var medal = crest.Find("PuzzleMedallion");
-            var drawn = medal != null && medal.gameObject.activeSelf && medal.TryGetComponent(out RawImage raw) &&
-                        raw.enabled && raw.texture != null;
-            if (disc.enabled != drawn) disc.enabled = drawn;
-        }
-
-        /// <summary>Q9e: the crests of the duel slates on screen follow their medallions (CrestDisc).</summary>
-        void SyncCrests()
-        {
-            if (_vsSting != null && _vsSting.activeInHierarchy) CrestDisc(_vsSting.transform.Find("Box"));
-            if (_leaveConfirm != null && _leaveConfirm.activeInHierarchy) CrestDisc(_leaveConfirm.transform.Find("Box"));
-            if (_overlay != null && _overlay.activeInHierarchy) CrestDisc(_overlay.transform.Find("Box"));
+            if (DuelCosmos.On) CosmosVsSting(dim, box, you, vs, opp, sub);
         }
 
         /// <summary>
         /// Q9d: the VS sting as a cosmos slate over the universe's dim (its own lighter alpha: the stage stays visible): the
-        /// glass with its window of the universe and the puzzle crest, the names in the header lettering (yours cream to
-        /// gold, the opponent's carnelian), VS large between them and the line under them in the caption face.
+        /// glass with its window of the universe, the names in the header lettering (yours cream to gold, the opponent's
+        /// carnelian), VS large between them and the line under them in the caption face.
+        /// Q9f: no puzzle crest on the duel's own slates (VS, leave confirm, result): at their size the medallion read as a
+        /// smudge on a disc with the rim through it, here it sat on the referee's caption, and it ran the puzzle's camera
+        /// in the duel.
         /// </summary>
         static void CosmosVsSting(Image dim, RectTransform box, Text you, Text vs, Text opp, Text sub)
         {
             if (box == null) return;
-            DuelCosmos.Panel(box, 26f, dim, sky: true, crest: true, dimAlpha: 0.42f);
+            DuelCosmos.Panel(box, 26f, dim, sky: true, crest: false, dimAlpha: 0.42f);
             DuelCosmos.Title(you, 0.62f);
             DuelCosmos.Title(opp, 0.62f, CosmosPlate.Style.Danger);
             DuelCosmos.Title(vs, 1.15f);
@@ -1362,7 +1321,6 @@ namespace WRLDZ.UI
             _vsSting.transform.SetAsLastSibling();
             var box = _vsSting.transform.Find("Box");
             if (box != null) box.gameObject.SetActive(true);
-            CrestLive(box, true);   // Q9d
             if (Application.isPlaying && isActiveAndEnabled)
             {
                 VsStingUntil = Time.unscaledTime + 0.22f + 0.90f + 0.18f + 0.05f;   // VsStingCo's pop-in, hold and fade
@@ -1380,7 +1338,6 @@ namespace WRLDZ.UI
             yield return new WaitForSecondsRealtime(0.90f);
             if (_vsSting != null)
                 yield return MenuMotion.SheetOut(_vsSting, 0.18f);
-            CrestLive(box, false);   // Q9d
             VsStingUntil = 0f;   // Q9e
         }
 
@@ -2033,7 +1990,6 @@ namespace WRLDZ.UI
             // Anime: fold disks when the duel ends
             _arSpace?.RetractDisks();
             if (_vsSting != null) _vsSting.SetActive(false);
-            if (_vsSting != null) CrestLive(_vsSting.transform.Find("Box"), false);   // Q9d
             VsStingUntil = 0f;   // Q9e: the sting is gone
             if (_overlay == null) return;
             var win = _engine.Winner != null && _engine.Winner.IsPlayer;
@@ -2096,9 +2052,13 @@ namespace WRLDZ.UI
 
         /// <summary>Q9e: the 2D hand tray and the shuffle fab come back when the disks fold at the end (RebuildHand's fallback,
         /// SyncDiskControls), so they stuck out under the result sheet as a dead hand and a dead fab: hidden while it is up
-        /// (RebuildHand and SyncDiskControls keep them hidden; a restart brings them back).</summary>
+        /// (RebuildHand and SyncDiskControls keep them hidden; a restart brings them back). Q9f: the MAP / ↻ dock too (its
+        /// gold MAP stood beside the sheet's gold TO THE MAP).</summary>
         void HideUnderResult()
         {
+            var dock = _btnMenu != null ? _btnMenu.transform.parent : null;
+            if (dock != null && dock.gameObject.activeSelf) dock.gameObject.SetActive(false);
+
             if (_handRow != null && _handRow.gameObject.activeSelf)
             {
                 ClearChildren(_handRow);
@@ -2115,7 +2075,7 @@ namespace WRLDZ.UI
 
         /// <summary>
         /// Q9d: the duel result as a cosmos sheet (owner 2026-11-10: the remaining menus in the new style, "include preduel and
-        /// duel UI"): the glass slate with its window of the universe and the assembled puzzle crest on the rim, the outcome in
+        /// duel UI"): the glass slate with its window of the universe (Q9f: no crest, CosmosVsSting), the outcome in
         /// the header lettering (the header's gold bands for a win or a draw, carnelian for a loss and SOUL TAKEN), a LEVEL UP!
         /// stamp when the level rose, one glass row per reward the result already holds (XP, level, digizeni, Duel Coin, Set
         /// Energy; the summary's other parts — orb, story loot, soul — as a line under them), and the existing Map / Restart
@@ -2131,7 +2091,6 @@ namespace WRLDZ.UI
             var port = DuelCosmos.Port(box);
             if (_resultBody == null) CosmosResultFrame(box, k, port);
             if (_resultBody == null) return;
-            CrestLive(box, true);   // a restart gave the medallion back
 
             DuelCosmos.Title(_overlayTitle, 1.3f,
                 soulTaken || (!win && !draw) ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass);
@@ -2180,7 +2139,59 @@ namespace WRLDZ.UI
             }
 
             if (_overlayRestartBtn != null) DuelCosmos.Chip(_overlayRestartBtn, CosmosPlate.Style.Glass, upper: true);
+            FitResultBox(box, k, port);   // Q9f
+            ResultSky(box);
             LayoutRebuilder.MarkLayoutForRebuild(_resultBody);
+        }
+
+        /// <summary>
+        /// Q9f: the result slate's place on each show. Landscape: the frame's box beside the board HUD. Portrait: clear of the
+        /// board HUD as the duel's other popups are (DuelCosmos.ClearOfBoard: under its foot and the status toast's room; 16
+        /// stage px over the screen's foot) and as tall as its words need (the header, the body column's preferred height,
+        /// the CTA band, 14 stage px of air), centred in that room. The fixed .15-.83 box ran its rim and crest across the
+        /// board's zone row and held ~1180 px of empty slate under a practice duel's two lines (q9e q9d_port_result_1s).
+        /// More words than the room keep the room (the body column's mask clips, as before).
+        /// </summary>
+        void FitResultBox(RectTransform box, float k, bool port)
+        {
+            if (box == null || _resultBody == null) return;
+            if (!port)
+            {
+                Place(box, 0.27f, 0.06f, 0.73f, 0.94f);
+                return;
+            }
+
+            var canvasH = _overlay.transform is RectTransform ort ? ort.rect.height : 0f;
+            if (canvasH < 2f) return;
+            Place(box, 0.06f, 0.15f, 0.94f, 0.83f);
+            DuelCosmos.ClearOfBoard(box, 16f * k / canvasH);
+            var room = box.rect.height;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_resultBody);
+            // the body's offsets are the frame's header (top) and CTA band (foot) in canvas units
+            var need = -_resultBody.offsetMax.y + LayoutUtility.GetPreferredHeight(_resultBody) + _resultBody.offsetMin.y +
+                       14f * k;
+            var spare = Mathf.Max(0f, room - need) * 0.5f;
+            box.offsetMin += new Vector2(0f, spare);
+            box.offsetMax -= new Vector2(0f, spare);
+        }
+
+        /// <summary>Q9f: the result slate's window of the universe at the box's size. CosmosSky lays its nebula, stars and
+        /// figures out at the size it was built at, so a refitted box builds it again: the old one is renamed and hidden first
+        /// (Destroy waits for the frame's end, and the slate builds a sky only where it finds no "SlateSky").</summary>
+        void ResultSky(RectTransform box)
+        {
+            if (box == null || !DuelCosmos.On) return;
+            if (box.Find("SlateSky") is RectTransform old)
+            {
+                var sky = old.GetComponentInChildren<CosmosSky>(true);
+                if (sky == null || Vector2.Distance(sky.StageRect.size, old.rect.size) < 2f) return;
+                old.name = "SlateSkyGone";
+                old.gameObject.SetActive(false);
+                if (Application.isPlaying) Destroy(old.gameObject);
+                else DestroyImmediate(old.gameObject);
+            }
+
+            DuelCosmos.Panel(box.GetComponent<Image>(), 26f, _overlay.GetComponent<Image>(), sky: true, crest: false);
         }
 
         static void SetResultLine(Text t, string line)
@@ -2190,15 +2201,17 @@ namespace WRLDZ.UI
             t.gameObject.SetActive(!string.IsNullOrEmpty(line));
         }
 
-        /// <summary>Q9d: the result sheet's frame, once: the slate and its sky, the header, the body column and the CTA band.</summary>
+        /// <summary>Q9d: the result sheet's frame, once: the slate, the header, the body column and the CTA band (Q9f: the sky
+        /// and the box's place on each show, FitResultBox / ResultSky).</summary>
         void CosmosResultFrame(RectTransform box, float k, bool port)
         {
             var overlayImg = _overlay.GetComponent<Image>();
             if (port) Place(box, 0.06f, 0.15f, 0.94f, 0.83f);
             else Place(box, 0.27f, 0.06f, 0.73f, 0.94f);
-            DuelCosmos.Panel(box.GetComponent<Image>(), 26f, overlayImg, sky: true, crest: true);
+            // Q9f: no crest (CosmosVsSting); the sky is built at the fitted box (ResultSky)
+            DuelCosmos.Panel(box.GetComponent<Image>(), 26f, overlayImg, sky: false, crest: false);
 
-            // the header under the crest, a gold rule under it (DualMenuPresenter.BuildCosmosFrame's)
+            // the header at the top, a gold rule under it (DualMenuPresenter.BuildCosmosFrame's)
             var top = 44f * k;
             var headH = (port ? 150f : 120f) * k;
             var tr = _overlayTitle.rectTransform;
@@ -2458,10 +2471,14 @@ namespace WRLDZ.UI
 
                     if (ReferobotNarrates(line))
                         line = ""; // he says it; no second copy on screen (and no status-line fallback)
-                    else if (string.IsNullOrEmpty(line))
+                    else if (string.IsNullOrEmpty(line) && !DuelCosmos.On)
                         line = _engine.StatusLine();
+                    // Q9e: under the universe there is no engine status fallback (its "Game#0 · Draw · You 8000 · AI 8000"
+                    // readout repeats the HUD's islands): no hint, no toast. During the pre-duel its own hints own the toast.
+                    var preDuelOwns = DuelCosmos.On && (!_preDuelComplete || _engine.OpeningSequenceActive);
 
-                    if (_floatHud != null)
+                    if (preDuelOwns) { }
+                    else if (_floatHud != null)
                         _floatHud.SetStatus(line);
                     else
                         _status.text = line ?? "";
@@ -3394,8 +3411,9 @@ namespace WRLDZ.UI
                 _btnShuffleHand.gameObject.SetActive(!onDisk && !ArPresentationTarget.IsSalvageOst &&
                                                      !CosmosResultUp);   // Q9e: not under the result sheet
             var dock = _btnMenu != null ? _btnMenu.transform.parent : null;
-            if (dock != null && dock.gameObject.activeSelf == onDisk)
-                dock.gameObject.SetActive(!onDisk);
+            var dockUp = !onDisk && !CosmosResultUp;   // Q9f: not under the result sheet (HideUnderResult)
+            if (dock != null && dock.gameObject.activeSelf != dockUp)
+                dock.gameObject.SetActive(dockUp);
             CosmosCorners(false);   // Q9e: the canvas turned or changed size
         }
 
@@ -3894,19 +3912,19 @@ namespace WRLDZ.UI
             }
         }
 
-        static Sprite _goldIcon, _goldIconFrom;
+        static readonly Dictionary<Sprite, Sprite> GoldIcons = new();   // Q9e: one recolour per source icon
 
         /// <summary>
-        /// Q9e: the shuffle icon (Solid Vision cyan line art, icons/icon_arena_shuffle.png) in the universe's gold, as the
-        /// companion SYS fab's gold glyph: each texel keeps its alpha and takes a ramp by its brightness, the rim gold
+        /// Q9e: a Solid Vision cyan line-art icon (the shuffle fab's icons/icon_arena_shuffle.png, the companion's SYS / MAP
+        /// fabs) in the universe's gold, as the companion SYS fab's gold glyph: each texel keeps its alpha and takes a ramp by its brightness, the rim gold
         /// (CosmosPaint.Rim) to cream (AnimeType.Cream: the line's bright core), with mipmaps, so the thin line reads at fab
         /// size (at 60 px in portrait it broke into a dotted smudge). Play mode only (edit mode keeps the art); null or an
         /// unreadable texture keeps the sprite.
         /// </summary>
-        static Sprite GoldIcon(Sprite src)
+        internal static Sprite GoldIcon(Sprite src)
         {
             if (src == null || !Application.isPlaying) return src;
-            if (_goldIcon != null && _goldIconFrom == src) return _goldIcon;
+            if (GoldIcons.TryGetValue(src, out var done) && done != null) return done;
             var tex = src.texture;
             if (tex == null || !tex.isReadable) return src;
             Color32[] px;
@@ -3946,8 +3964,7 @@ namespace WRLDZ.UI
             var spr = Sprite.Create(gold, r, new Vector2(src.pivot.x / r.width, src.pivot.y / r.height),
                 src.pixelsPerUnit, 0, SpriteMeshType.FullRect, src.border);
             spr.name = src.name + "_gold";
-            _goldIcon = spr;
-            _goldIconFrom = src;
+            GoldIcons[src] = spr;
             return spr;
         }
 
@@ -7022,7 +7039,6 @@ namespace WRLDZ.UI
             _logLines.Clear();
             if (_log != null) _log.text = "";
             if (_overlay != null) _overlay.SetActive(false);
-            if (_overlay != null) CrestLive(_overlay.transform.Find("Box"), false);   // Q9d
             if (_onRestart != null) _onRestart.Invoke();
             else _engine.RestartDuel();
         }
@@ -7099,14 +7115,12 @@ namespace WRLDZ.UI
             };
             _leaveConfirm.SetActive(true);
             _leaveConfirm.transform.SetAsLastSibling();
-            CrestLive(_leaveConfirm.transform.Find("Box"), true);   // Q9d
         }
 
         void HideLeaveConfirm()
         {
             _leaveConfirmAction = null;
             if (_leaveConfirm != null) _leaveConfirm.SetActive(false);
-            if (_leaveConfirm != null) CrestLive(_leaveConfirm.transform.Find("Box"), false);   // Q9d
         }
 
         void EnsureLeaveConfirm()
@@ -7146,11 +7160,7 @@ namespace WRLDZ.UI
                 HideLeaveConfirm();
                 act?.Invoke();
             }, GbaTheme.CmdDanger);
-            if (DuelCosmos.On)
-            {
-                CosmosLeaveConfirm(dimImg, boxImg, row, keep);
-                CrestLive(box, false);   // shown by ShowLeaveConfirm
-            }
+            if (DuelCosmos.On) CosmosLeaveConfirm(dimImg, boxImg, row, keep);
 
             _leaveConfirm = dim.gameObject;
             _leaveConfirm.SetActive(false);
@@ -7158,9 +7168,9 @@ namespace WRLDZ.UI
 
         /// <summary>
         /// Q9d: the leave / forfeit confirm as the cosmos QUIT sheet (QuitSheet: "Fold your Spirit Dueler?", STAY / FOLD): the
-        /// glass slate with its window of the universe and the crest over the universe's dim, the question in the header
-        /// lettering, the body in the caption face, KEEP DUELING on the gold plate and FORFEIT on the carnelian one, in a band
-        /// as tall as QUIT's plates. The words, the modal dim and both actions stay.
+        /// glass slate with its window of the universe over the universe's dim (Q9f: no crest, CosmosVsSting), the question in
+        /// the header lettering, the body in the caption face, KEEP DUELING on the gold plate and FORFEIT on the carnelian
+        /// one, in a band as tall as QUIT's plates. The words, the modal dim and both actions stay.
         /// </summary>
         void CosmosLeaveConfirm(Image dim, Image box, RectTransform row, Button keep)
         {
@@ -7174,7 +7184,7 @@ namespace WRLDZ.UI
                 brt.anchorMax = new Vector2(brt.anchorMax.x, 0.693f);
             }
 
-            DuelCosmos.Panel(box, 26f, dim, sky: true, crest: true);
+            DuelCosmos.Panel(box, 26f, dim, sky: true, crest: false);   // Q9f: no crest (CosmosVsSting)
             DuelCosmos.Title(_leaveConfirmTitle, 0.62f);
             if (_leaveConfirmBody != null)
             {

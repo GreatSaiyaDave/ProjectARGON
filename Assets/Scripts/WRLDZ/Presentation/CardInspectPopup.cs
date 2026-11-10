@@ -39,6 +39,13 @@ namespace WRLDZ.Presentation
         RectTransform _panelRt, _previewRt, _descRt, _actionsRt;
         Button _cornerClose;
 
+        /// <summary>Q9f: an action chip's inner margin each side (stage px): the pre-duel START DUEL's words sit 22 px inside
+        /// its plate (q9e SetupConfirm / Title rects), clear of the 12 px chamfer and the rim.</summary>
+        const float ChipPad = 22f;
+
+        /// <summary>Q9f: the action row's words (the plays and CLOSE), lettered at one size by <see cref="EvenRow"/>.</summary>
+        readonly List<RowWord> _rowWords = new();
+
         /// <summary>Card currently shown (null if closed).</summary>
         public CardInstance ShownCard => IsOpen ? _shownCard : null;
 
@@ -331,6 +338,7 @@ namespace WRLDZ.Presentation
             // Actions — DestroyImmediate so a same-frame re-Show cannot stack duplicates
             for (var i = _actionRow.childCount - 1; i >= 0; i--)
                 DestroyImmediate(_actionRow.GetChild(i).gameObject);
+            _rowWords.Clear();   // Q9f
 
             if (actions != null)
             {
@@ -378,7 +386,18 @@ namespace WRLDZ.Presentation
                     t.resizeTextMinSize = 14;
                     t.resizeTextMaxSize = 24;
                     t.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    if (_cosmos) CosmosChip(btn, t, CosmosLook(col, primary));   // Q9d
+                    if (_cosmos)
+                    {
+                        var look = CosmosLook(col, primary);
+                        CosmosChip(btn, t, look);   // Q9d
+                        // Q9f: as wide as its words at the capsule size plus its margins, at least the margins: a row too
+                        // narrow for every word at that size gives each chip its words' share, so they step down together
+                        var k = DuelCosmos.K(btnGo.transform);
+                        le.minWidth = 2f * ChipPad * k;
+                        le.preferredWidth = ChipWords(t) + 2f * ChipPad * k;
+                        AddRowWord(t, look);
+                    }
+
                     primary = false;
                 }
             }
@@ -407,14 +426,28 @@ namespace WRLDZ.Presentation
             ct.resizeTextMaxSize = 22;
             if (_cosmos)
             {
-                // Q9d: CLOSE / CANCEL on a glass chip, a little wider for the display face's words
+                // Q9d: CLOSE / CANCEL on a glass chip
                 var k = DuelCosmos.K(closeGo.transform);
-                closeLe.preferredWidth = Mathf.Max(96f, 120f * k);
                 CosmosChip(closeGo.GetComponent<Button>(), ct, CosmosPlate.Style.Glass);
-                // Q9e: as wide as its word at the capsule size (its margins, the rim and the keyline too), so CANCEL keeps
-                // the plays' size instead of stepping down
-                closeLe.preferredWidth = Mathf.Max(closeLe.preferredWidth, ChipWords(ct) + 28f * k);
+                // Q9f: sized as the plays are (its words at the capsule size plus its margins), then the row's words at one size
+                closeLe.minWidth = 2f * ChipPad * k;
+                closeLe.preferredWidth = ChipWords(ct) + 2f * ChipPad * k;
+                AddRowWord(ct, CosmosPlate.Style.Glass);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_actionsRt != null ? _actionsRt : (RectTransform)_actionRow);
+                EvenRow();
             }
+        }
+
+        /// <summary>Q9f: a resize (the canvas turned, its first layout) fits the action words again and evens them.</summary>
+        void LateUpdate()
+        {
+            if (!_cosmos || _rowWords.Count == 0) return;
+            foreach (var w in _rowWords)
+                if (w.Moved())
+                {
+                    EvenRow();
+                    return;
+                }
         }
 
         public void Hide()
@@ -576,15 +609,16 @@ namespace WRLDZ.Presentation
         }
 
         /// <summary>Q9e: the width a chip's words take at their fitter's base size (the size the chip's height gives them),
-        /// letter spacing included.</summary>
+        /// letter spacing included. Q9f: measured as TextFx.FitWidth measures (the spacing after every letter), rounded up
+        /// and a px spare, so a label given exactly this width keeps that size.</summary>
         static float ChipWords(Text t)
         {
             if (t == null || !t.TryGetComponent(out DuelTextFit fit)) return 0f;
             var keep = t.fontSize;
             t.fontSize = fit.BaseSize;
-            var w = t.preferredWidth + Mathf.Max(0, (t.text ?? "").Length - 1) * fit.Tracking;
+            var w = t.preferredWidth + (t.text ?? "").Length * fit.Tracking;
             t.fontSize = keep;
-            return w;
+            return Mathf.Ceil(w) + 1f;
         }
 
         /// <summary>Q9d: a one-line caption in the universe's caption face (the sheets' caption size on this canvas), cream or
@@ -628,12 +662,13 @@ namespace WRLDZ.Presentation
         }
 
         /// <summary>Q9d: an action chip as a DuelCosmos chip (the plate, the anime lettering in the plate's tone, the hover
-        /// light). Q9e: the words in upper case, as every other duel chip ("SUMMON ATK"), with a small margin; they step down
-        /// further than a menu chip's (the long plays, "SPECIAL SUMMON (1/2)").</summary>
+        /// light). Q9e: the words in upper case, as every other duel chip ("SUMMON ATK"); they step down further than a menu
+        /// chip's (the long plays, "SPECIAL SUMMON (1/2)"). Q9f: <see cref="ChipPad"/> inside each side (was 10 px: SUMMON ATK
+        /// ran to the gold plate's rims).</summary>
         static void CosmosChip(Button b, Text label, CosmosPlate.Style look)
         {
             if (b == null || label == null) return;
-            var pad = 10f * DuelCosmos.K(b.transform);
+            var pad = ChipPad * DuelCosmos.K(b.transform);
             var rt = label.rectTransform;
             rt.offsetMin = new Vector2(pad, 0f);
             rt.offsetMax = new Vector2(-pad, 0f);
@@ -642,6 +677,96 @@ namespace WRLDZ.Presentation
             {
                 fit.MinSize = Mathf.Max(10, Mathf.RoundToInt(fit.BaseSize * 0.4f));
                 fit.Refit();
+            }
+        }
+
+        /// <summary>Q9f: one word of the action row, with what its fitter and its lettering were built at.</summary>
+        sealed class RowWord
+        {
+            public Text T;
+            public DuelTextFit Fit;
+            public InkKeyline Line;
+            public Shadow Drop;
+            public Color LineColor;
+            public int Base, Min;
+            public float Share, Track, Key;
+            public Vector2 Drop0, Seen = new(-1f, -1f);
+
+            /// <summary>Its rect changed since <see cref="EvenRow"/> last saw it.</summary>
+            public bool Moved()
+            {
+                if (T == null) return false;
+                var s = T.rectTransform.rect.size;
+                return Mathf.Abs(s.x - Seen.x) > .5f || Mathf.Abs(s.y - Seen.y) > .5f;
+            }
+        }
+
+        /// <summary>Q9f: records a chip's words after <see cref="CosmosChip"/> lettered them (DuelCosmos.Letter: the fitter,
+        /// the keyline in cream on gold and in ink otherwise, AnimeType.Title's drop at (.6, -1.3) x the keyline).</summary>
+        void AddRowWord(Text t, CosmosPlate.Style look)
+        {
+            if (t == null || !t.TryGetComponent(out DuelTextFit fit)) return;
+            var w = new RowWord
+            {
+                T = t,
+                Fit = fit,
+                Base = fit.BaseSize,
+                Min = fit.MinSize,
+                Share = fit.HeightShare,
+                Track = fit.Tracking,
+                LineColor = look == CosmosPlate.Style.Gold ? AnimeType.Cream : AnimeType.Ink
+            };
+            t.TryGetComponent(out w.Line);
+            foreach (var s in t.GetComponents<Shadow>())
+                if (!(s is Outline))
+                {
+                    w.Drop = s;
+                    break;
+                }
+
+            if (w.Drop != null)
+            {
+                w.Drop0 = w.Drop.effectDistance;
+                w.Key = -w.Drop0.y / 1.3f;
+            }
+
+            _rowWords.Add(w);
+        }
+
+        /// <summary>
+        /// Q9f: the action row's words at one size (q9e port: SUMMON ATK, SET FACE-DOWN and CLOSE each best-fitted to its own
+        /// chip at three sizes): each fitted to its own chip from the capsule size, then all set to the smallest of those. Each
+        /// fitter then holds that size through its own refits; the keyline, the drop and the letter spacing scale with it, so
+        /// the gold chip's ink keeps its full-size proportions (ink on gold, as START DUEL). Again on every show and on a resize
+        /// (<see cref="LateUpdate"/>).
+        /// </summary>
+        void EvenRow()
+        {
+            var size = int.MaxValue;
+            foreach (var w in _rowWords)
+            {
+                if (w.T == null || w.Fit == null) continue;
+                w.Fit.BaseSize = w.Base;
+                w.Fit.MinSize = w.Min;
+                w.Fit.HeightShare = w.Share;
+                w.Fit.Tracking = w.Track;
+                w.Fit.Refit();
+                size = Mathf.Min(size, w.T.fontSize);
+            }
+
+            foreach (var w in _rowWords)
+            {
+                if (w.T == null) continue;
+                w.Seen = w.T.rectTransform.rect.size;
+                if (w.Fit == null || size == int.MaxValue) continue;
+                var r = size / (float)Mathf.Max(1, w.Base);
+                w.Fit.BaseSize = size;
+                w.Fit.MinSize = Mathf.Min(w.Min, size);
+                w.Fit.HeightShare = 0f;
+                w.Fit.Tracking = w.Track * r;
+                w.Fit.Refit();
+                if (w.Line != null && w.Key > 0f) w.Line.Set(w.LineColor, Mathf.Max(1f, w.Key * r));
+                if (w.Drop != null) w.Drop.effectDistance = w.Drop0 * r;
             }
         }
 

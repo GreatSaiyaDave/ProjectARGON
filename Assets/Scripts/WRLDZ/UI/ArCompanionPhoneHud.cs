@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.Core;
@@ -61,12 +62,15 @@ namespace WRLDZ.UI
 
             DualMenuPresenter.Frame frame = default;
             Transform dim = null;
+            // Q9f: under the universe the opponent board HUD hides while the sheet is open (its islands ran under the sheet's
+            // right rim: "AIN PHASE 1", the M1 pip cut, field slots under the corner) and shows again when it closes or the
+            // companion goes
+            var boardCover = cosmos ? root.gameObject.AddComponent<ArCompanionBoardCover>() : null;
             void ShowSheet(bool open)
             {
                 if (frame.Root != null) frame.Root.gameObject.SetActive(open);
                 if (dim != null) dim.gameObject.SetActive(open);
-                // Q9d: the cosmos slate's puzzle crest is live only while the sheet shows (its camera would draw all duel)
-                if (frame.Root != null) DuelCosmos.CrestLive(frame.Root, open);
+                if (boardCover != null) boardCover.Set(open && frame.Root != null);
                 if (!open) ClearModal();
             }
 
@@ -78,7 +82,10 @@ namespace WRLDZ.UI
             // re-mark would turn its tiles back into Stone chips. Any other frame (lenses, a fallback) keeps today's mark.
             var cosmosSheet = cosmos && sheet != null && DuelCosmos.Over(sheet);
             if (cosmosSheet)
+            {
                 DuelCosmos.Mark(sheet);
+                DropCrest(frame);   // Q9f
+            }
             else if (sheet != null)
                 SanctuaryChrome.Mark(sheet.gameObject, true, SanctuaryHost.Overlay);
             dim = root.Find("Dim");
@@ -239,7 +246,8 @@ namespace WRLDZ.UI
                 });
             }
 
-            var leaveOnSheet = HubChrome.Capsule(sheet, "← MAP / LEAVE DUEL", () =>
+            // Q9f: on the cosmos sheet no "←" (the display face has none: a thin fallback glyph on another baseline)
+            var leaveOnSheet = HubChrome.Capsule(sheet, cosmosSheet ? "MAP / LEAVE DUEL" : "← MAP / LEAVE DUEL", () =>
             {
                 FreeUiKit.PlayConfirm();
                 onLeaveDuel?.Invoke();
@@ -247,10 +255,13 @@ namespace WRLDZ.UI
             FloatingPanel.Place(leaveOnSheet.GetComponent<RectTransform>(), 0.12f, 0.02f, 0.88f, 0.10f);
             if (cosmosSheet && tileI > 0)
             {
-                // Q9e: one grid gap (0.02) under the last tile row, as the rows keep between them (it met DUEL LOG's rim)
-                var lastY1 = tileY[Mathf.Min((tileI - 1) / 2, tileY.Length - 1)];
-                var y1 = lastY1 - 0.10f - 0.02f;
-                FloatingPanel.Place(leaveOnSheet.GetComponent<RectTransform>(), 0.12f, y1 - 0.08f, 0.88f, y1);
+                // Q9f: the leave bar sits on the tile grid, the next cell at the tiles' columns, height and gaps: beside DUEL
+                // LOG when the tiles leave a cell free (centred at 0.12-0.88 it lined up with neither column and the right
+                // cell stayed empty), else a row of both columns under the grid
+                var row = tileI / 2;
+                var y1 = Mathf.Max(0.10f, tileY[0] - 0.12f * row);
+                var x0 = tileI % 2 == 1 ? 0.52f : 0.02f;
+                FloatingPanel.Place(leaveOnSheet.GetComponent<RectTransform>(), x0, y1 - 0.10f, 0.98f, y1);
             }
 
             // Tiny chips beside the floating action island — never over disk / holos.
@@ -262,8 +273,9 @@ namespace WRLDZ.UI
                 if (status != null)
                     status.text = open ? "Systems open · AR field behind" : "AR field · disks + holos";
             }, centerLabel: true);
-            // Compact capsules, equal inset from each edge, same band as phase CTAs.
-            DressFab(systems, ImagineAssets.IconArenaSys());
+            // Compact capsules, equal inset from each edge, same band as phase CTAs. Q9f: under the universe the Solid Vision
+            // cyan line icons in the universe's gold (DuelUI.GoldIcon), as the shuffle fab's
+            DressFab(systems, cosmos ? DuelUI.GoldIcon(ImagineAssets.IconArenaSys()) : ImagineAssets.IconArenaSys());
             FloatingPanel.Place(systems.GetComponent<RectTransform>(), 0.012f, 0.132f, 0.066f, 0.188f);
 
             var leaveFab = FloatingPanel.PrimaryButton(root, "MAP", () =>
@@ -271,7 +283,7 @@ namespace WRLDZ.UI
                 FreeUiKit.PlayConfirm();
                 onLeaveDuel?.Invoke();
             }, danger: true, centerLabel: true);
-            DressFab(leaveFab, ImagineAssets.IconCompass());
+            DressFab(leaveFab, cosmos ? DuelUI.GoldIcon(ImagineAssets.IconCompass()) : ImagineAssets.IconCompass());
             FloatingPanel.Place(leaveFab.GetComponent<RectTransform>(), 0.934f, 0.132f, 0.988f, 0.188f);
             if (cosmos)
             {
@@ -430,5 +442,68 @@ namespace WRLDZ.UI
             HubChrome.LiftPlate(panel.GetComponent<Image>(), DuelystUi.Cyan);
             FloatingPanel.Place(close.GetComponent<RectTransform>(), 0.25f, 0.06f, 0.75f, 0.16f);
         }
+
+        /// <summary>
+        /// Q9f: the PROFILE slate without the puzzle crest, as the duel's other slates (VS, leave, result): at this size the
+        /// medallion read as a smudge on a flat disc with the rim through it, and it kept a puzzle camera in the duel. The
+        /// header, its rule and the body well go back up by the drop the frame gave them for the crest (DualMenuPresenter:
+        /// the header's top 10 px in, then the drop).
+        /// </summary>
+        static void DropCrest(DualMenuPresenter.Frame frame)
+        {
+            var root = frame.Root;
+            var crest = root != null ? root.Find("EyeCrest") : null;
+            if (crest == null) return;
+            crest.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(crest.gameObject);
+            var header = frame.Title != null ? frame.Title.transform.parent as RectTransform : null;
+            if (header == null) return;
+            var k = SheetDraw.CanvasK(root);
+            var drop = -header.offsetMax.y - 10f * k;
+            if (drop <= .5f) return;
+            var up = new Vector2(0f, drop);
+            header.offsetMin += up;
+            header.offsetMax += up;
+            if (root.Find("HeadRule") is RectTransform rule) rule.anchoredPosition += up;
+            if (root.Find("BodyWell") is RectTransform well) well.offsetMax += up;
+        }
+    }
+
+    /// <summary>
+    /// Q9f: the AR companion's PROFILE sheet covers the opponent board HUD (ArOppFieldGlance.SetCovered) while it is open: the
+    /// board's islands ran under the sheet's right rim. Sits on the companion's root; the board shows again when the sheet
+    /// closes or the companion is destroyed.
+    /// </summary>
+    sealed class ArCompanionBoardCover : MonoBehaviour
+    {
+        readonly List<WRLDZ.Presentation.ArInteraction.ArOppFieldGlance> _covered = new();
+
+        public void Set(bool covered)
+        {
+            if (!covered)
+            {
+                Release();
+                return;
+            }
+
+            foreach (var g in FindObjectsByType<WRLDZ.Presentation.ArInteraction.ArOppFieldGlance>(FindObjectsInactive.Include))
+            {
+                if (g == null) continue;
+                // by name: SetCovered comes with the board's universe dress (ArOppFieldGlance, landed with another
+                // session's uncommitted rework of that file); without it the board simply stays
+                g.SendMessage("SetCovered", true, SendMessageOptions.DontRequireReceiver);
+                if (!_covered.Contains(g)) _covered.Add(g);
+            }
+        }
+
+        void Release()
+        {
+            foreach (var g in _covered)
+                if (g != null)
+                    g.SendMessage("SetCovered", false, SendMessageOptions.DontRequireReceiver);
+            _covered.Clear();
+        }
+
+        void OnDestroy() => Release();
     }
 }

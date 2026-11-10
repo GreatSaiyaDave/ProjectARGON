@@ -132,10 +132,12 @@ namespace WRLDZ.Presentation.ArInteraction
             EnsureCaption();
             if (_captionCosmos)
             {
-                // Q9e: shown before the words change, so their figure face (SubFigures) follows at once; then fitted
+                // Q9e: shown, worded, then fitted. Q9f: under the VS sting it waits, and FaceCaption shows it after
                 if (_captionRoot != null) _captionRoot.gameObject.SetActive(true);
                 if (_caption != null) _caption.text = line;
                 FitCosmosCaption();
+                _stingHid = StingUp && _captionRoot != null;
+                if (_stingHid) _captionRoot.gameObject.SetActive(false);
             }
             else
             {
@@ -167,13 +169,34 @@ namespace WRLDZ.Presentation.ArInteraction
             _officiating?.Tick(Time.deltaTime);
 
             if (_captionRoot == null) return;
-            if (Time.time > _hideAt)
+            if (_captionCosmos && StingUp)
             {
+                // Q9f: the VS sting is on screen: the caption steps aside (it sat on the sting's rim under the crest and
+                // said the sting's own line) and its line's time waits, so the line shows again once the sting is gone
+                if (Time.time <= _hideAt)
+                {
+                    _hideAt += Time.deltaTime;
+                    if (_captionRoot.gameObject.activeSelf) _stingHid = true;
+                }
+
                 _captionRoot.gameObject.SetActive(false);
                 return;
             }
 
-            // Q9e: refit when the figure face swapped in late or the screen turned
+            if (Time.time > _hideAt)
+            {
+                _stingHid = false;
+                _captionRoot.gameObject.SetActive(false);
+                return;
+            }
+
+            if (_stingHid)
+            {
+                _stingHid = false;
+                _captionRoot.gameObject.SetActive(true);
+            }
+
+            // Q9e: refit when the face or the screen changed
             if (_captionCosmos && _caption != null && (_caption.font != _fitFont || !MenuAspect.IsLandscape != _fitPort))
                 FitCosmosCaption();
             if (cam == null) return;
@@ -454,8 +477,9 @@ namespace WRLDZ.Presentation.ArInteraction
         const float CaptionBoxW = 920f, CaptionBoxH = 150f;
 
         // Q9e: the universe caption, in canvas units. The em is CaptionFont units; the wrap measure is the legacy box width
-        // (14.4 em: every scripted line fits in three lines). Pads and chamfer are stage px (the status strip's 18 px pad, the
-        // toast's 8 px chamfer), turned into canvas units by the caption's units per stage px.
+        // (14.4 em: every scripted line fits in three lines, Q9f: in the display face too, the widest at 14.2 em). Pads and
+        // chamfer are stage px (the status strip's 18 px pad, the toast's 8 px chamfer), turned into canvas units by the
+        // caption's units per stage px.
         const int CaptionFont = 64;
         const int CaptionMaxLines = 3;
         const float CaptionPadX = 18f, CaptionPadY = 12f, CaptionChamfer = 8f;
@@ -466,6 +490,11 @@ namespace WRLDZ.Presentation.ArInteraction
         CosmosPlate _captionSlate;
         Font _fitFont;
         bool _fitPort;
+        /// <summary>Q9f: the VS sting hid the caption while its line was still up (it shows again after).</summary>
+        bool _stingHid;
+
+        /// <summary>Q9f: the VS sting is on screen (DuelUI.VsStingUntil is 0 when it is not).</summary>
+        static bool StingUp => Time.unscaledTime < WRLDZ.UI.DuelUI.VsStingUntil;
 
         void EnsureCaption()
         {
@@ -479,6 +508,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 _captionRoot = null;
                 _caption = null;
                 _captionSlate = null;
+                _stingHid = false;
             }
 
             if (cosmos)
@@ -520,9 +550,10 @@ namespace WRLDZ.Presentation.ArInteraction
         }
 
         /// <summary>
-        /// Q9e: the caption in the universe lettering: the caption face (a line with digits in the display face), cream, on a
-        /// small glass slate with the gold rim sized to the words. The whole line shows: it wraps, shrinks only past three
-        /// lines and is never cut. The slate's bottom stays where the legacy box's bottom was, over his head.
+        /// Q9e: the caption in the universe lettering, on a small glass slate with the gold rim sized to the words. The whole
+        /// line shows: it wraps, shrinks only past three lines and is never cut. The slate's bottom stays where the legacy
+        /// box's bottom was, over his head. Q9f: one face for every line, the display face, flat cream, as written (manga
+        /// speech lettering, its figures read right), not the caption face switching to the display face on a digit.
         /// </summary>
         void EnsureCosmosCaption()
         {
@@ -548,7 +579,8 @@ namespace WRLDZ.Presentation.ArInteraction
             _caption.text = "";
             _caption.alignment = TextAnchor.MiddleCenter;
             _caption.raycastTarget = false;
-            AnimeType.Sub(_caption, CaptionFont, figures: true);
+            var key = AnimeType.KeySub * CaptionFont / CosmosPaint.CaptionSize(!MenuAspect.IsLandscape);
+            AnimeType.Title(_caption, CaptionFont, key, tracking: 0f, upper: false, noBands: true);
             if (_caption.font == null) _caption.font = WrldzType.Body();
             _caption.horizontalOverflow = HorizontalWrapMode.Wrap;
             _caption.verticalOverflow = VerticalWrapMode.Overflow;
@@ -561,7 +593,9 @@ namespace WRLDZ.Presentation.ArInteraction
 
         /// <summary>
         /// Q9e: wraps the words at the box width, steps the size down only past three lines (to 60 %; past that it runs on,
-        /// never cut), and sizes the slate to the widest line and the lines plus the pads.
+        /// never cut), and sizes the slate to the widest line and the lines plus the pads. Q9f: measured in the display face;
+        /// the lines are then balanced: the narrowest measure that keeps the line count, so they run even and the last one is
+        /// never a lone word ("Arena sealed. / Disks linked. IT'S / TIME TO DUEL!", not "… IT'S TIME TO / DUEL!").
         /// </summary>
         void FitCosmosCaption()
         {
@@ -578,16 +612,31 @@ namespace WRLDZ.Presentation.ArInteraction
             while (true)
             {
                 t.fontSize = size;
-                var set = t.GetGenerationSettings(new Vector2(CaptionBoxW, 0f));
-                set.horizontalOverflow = HorizontalWrapMode.Wrap;
-                set.verticalOverflow = VerticalWrapMode.Overflow;
-                textH = gen.GetPreferredHeight(words, set) / ppu;
+                textH = gen.GetPreferredHeight(words, WrapAt(t, CaptionBoxW)) / ppu;
                 if (gen.lineCount <= CaptionMaxLines || size <= min) break;
                 size = Mathf.Max(min, size - 2);
             }
 
-            var textW = Mathf.Min(CaptionBoxW, WidestLine(gen, words) / ppu);
-            if (textW <= 0f) textW = CaptionBoxW;
+            // Q9f: balance the lines (12 halvings of the box: under a quarter of a canvas unit)
+            var lines = gen.lineCount;
+            var wrapW = CaptionBoxW;
+            if (lines > 1)
+            {
+                float lo = 0f, hi = CaptionBoxW;
+                for (var i = 0; i < 12; i++)
+                {
+                    var mid = (lo + hi) * .5f;
+                    gen.Populate(words, WrapAt(t, mid));
+                    if (gen.lineCount <= lines) hi = mid;
+                    else lo = mid;
+                }
+
+                wrapW = hi;
+                textH = gen.GetPreferredHeight(words, WrapAt(t, wrapW)) / ppu;
+            }
+
+            var textW = Mathf.Min(wrapW, WidestLine(gen, words) / ppu);
+            if (textW <= 0f) textW = wrapW;
             var w = textW + 2f * CaptionPadX * k;
             var h = textH + 2f * CaptionPadY * k;
             _captionRoot.sizeDelta = new Vector2(w, h);
@@ -595,8 +644,13 @@ namespace WRLDZ.Presentation.ArInteraction
             var tr = t.rectTransform;
             tr.anchorMin = tr.anchorMax = new Vector2(.5f, .5f);
             tr.anchoredPosition = Vector2.zero;
-            tr.sizeDelta = new Vector2(CaptionBoxW, textH);
-            if (t.TryGetComponent(out InkKeyline key)) key.Set(AnimeType.Ink, AnimeType.KeySub * k * size / CaptionFont);
+            tr.sizeDelta = new Vector2(wrapW, textH);
+            // the keyline and (Q9f) the display face's drop follow the size, as AnimeType.Title sets them
+            var keyPx = AnimeType.KeySub * k * size / CaptionFont;
+            if (t.TryGetComponent(out InkKeyline key)) key.Set(AnimeType.Ink, keyPx);
+            foreach (var drop in t.GetComponents<Shadow>())
+                if (drop.GetType() == typeof(Shadow))
+                    drop.effectDistance = new Vector2(keyPx * .6f, -keyPx * 1.3f);
 
             if (_captionSlate != null)
             {
@@ -611,6 +665,15 @@ namespace WRLDZ.Presentation.ArInteraction
 
             _fitFont = t.font;
             _fitPort = port;
+        }
+
+        /// <summary>Q9f: the caption's generation settings wrapping at <paramref name="width"/> canvas units, never cut.</summary>
+        static TextGenerationSettings WrapAt(Text t, float width)
+        {
+            var set = t.GetGenerationSettings(new Vector2(width, 0f));
+            set.horizontalOverflow = HorizontalWrapMode.Wrap;
+            set.verticalOverflow = VerticalWrapMode.Overflow;
+            return set;
         }
 
         /// <summary>Q9e: the widest laid-out line (generator px), from its first to its last visible glyph.</summary>

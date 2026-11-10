@@ -115,11 +115,25 @@ namespace WRLDZ.Presentation.ArInteraction
             if (DuelCosmos.On)
             {
                 // Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the universe's plates and lettering, the
-                // band's size and slide unchanged: a glass plate round the live shot (the accent edge stays), the name on a
-                // carnelian plate in the carnelian bands, DUEL! in the cream-to-gold bands, both at their old sizes
+                // band's slide unchanged: a glass plate round the live shot, the name on a carnelian plate in the carnelian
+                // bands, DUEL! in the cream-to-gold bands, both at their old sizes
                 DuelCosmos.Banner(_band);
-                DuelCosmos.Banner(plate, nameText, look: CosmosPlate.Style.Danger, titleScale: HeadShare(nameText, 40f));
+                var namePlate = DuelCosmos.Banner(plate, nameText, look: CosmosPlate.Style.Danger, titleScale: HeadShare(nameText, 40f));
+                // Q9e: the name plate opaque (the duelist's chest badges showed through behind the name), as the duel popups
+                // (DuelCosmos.Panel opaque): the Danger fills (.86 / .9) scaled by 1 / .86 clamp to full
+                if (namePlate != null) namePlate.color = new Color(1f, 1f, 1f, 1f / CosmosPaint.GlassFill.a);
                 DuelCosmos.Title(duelText, HeadShare(duelText, 92f));
+                // Q9e: no Solid Vision pink edge: the plate's gold rim runs round all four sides
+                var accentEdge = _band.Find("Accent");
+                if (accentEdge != null) accentEdge.gameObject.SetActive(false);
+                // Q9e: the band fits a narrow (portrait) canvas: 1500 wide, it ran ~290 px off each side of a 1080 x 2340
+                // screen and cut the name to "FEROBOT" and DUEL! to its "D"
+                var fit = FitWidth(scaler, _band.sizeDelta.y);
+                if (fit < _band.sizeDelta.x)
+                {
+                    _band.sizeDelta = new Vector2(fit, _band.sizeDelta.y);
+                    raw.uvRect = Crop(fit, _band.sizeDelta.y);
+                }
             }
 
             Place(0f);
@@ -160,6 +174,33 @@ namespace WRLDZ.Presentation.ArInteraction
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             return (RectTransform)go.transform;
+        }
+
+        /// <summary>
+        /// Q9e: the widest band (canvas units) whose held slide stays on screen: turned 4°, drifting ±40 (Place), 16 units
+        /// clear of each side. The canvas width comes from the screen and the scaler (a canvas made this frame is not laid
+        /// out yet). 1920x1080: ~1787 (the 1500 band stays); 1080x2340: ~843.
+        /// </summary>
+        static float FitWidth(CanvasScaler sc, float h)
+        {
+            float sw = Mathf.Max(2f, Screen.width), sh = Mathf.Max(2f, Screen.height);
+            var r = sc != null ? sc.referenceResolution : new Vector2(1920f, 1080f);
+            var m = sc != null ? sc.matchWidthOrHeight : .5f;
+            var f = Mathf.Max(.01f, Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(sw / r.x, 2f), Mathf.Log(sh / r.y, 2f), m)));
+            var cw = sw / f;
+            var a = 4f * Mathf.Deg2Rad;
+            return Mathf.Max(200f, (cw - 2f * (40f + 16f) - h * Mathf.Sin(a)) / Mathf.Cos(a));
+        }
+
+        /// <summary>Q9e: the live shot's crop for a <paramref name="w"/> x <paramref name="h"/> band (8 units inset), never
+        /// stretched (Build's rule for the 1500 x 360 band).</summary>
+        static Rect Crop(float w, float h)
+        {
+            var aspectBand = (w - 16f) / Mathf.Max(1f, h - 16f);
+            var aspectRt = 1024f / 440f;
+            return aspectBand > aspectRt
+                ? new Rect(0f, 0.5f - aspectRt / aspectBand * 0.5f, 1f, aspectRt / aspectBand)
+                : new Rect(0.5f - aspectBand / aspectRt * 0.5f, 0f, aspectBand / aspectRt, 1f);
         }
 
         /// <summary>Q9d: the share of the universe header size (on this canvas) that letters <paramref name="px"/> canvas units:

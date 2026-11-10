@@ -149,7 +149,9 @@ namespace WRLDZ.Presentation.ArInteraction
                 var duelist = _ix.OppDuelist;
                 if (duelist != null && duelist.isActiveAndEnabled)
                 {
-                    Hint("DUEL!");   // the cut-in letters DUEL! itself, so no beat strip here
+                    // the cut-in letters DUEL! itself, so no beat strip here; Q9f: under the universe the status toast clears
+                    // for the cut-in (its slate showed behind the band, with the same word or the DEPLOY hint)
+                    Hint(DuelCosmos.On ? "" : "DUEL!");
                     var len = duelist.PlayDeployCinematic();
                     _ix.OppDuelist2?.PlayDeployCinematic();
                     // ~2.5 s on the opponent + ~4 s on your Spirit Dueler's activation = the ~6 s deploy cinematic (art bar)
@@ -169,7 +171,9 @@ namespace WRLDZ.Presentation.ArInteraction
                 {
                     // No AI duelist body was raised (rig not humanoid, or a nav duelist): the "DUEL!" beat still plays —
                     // a cut-in over the opponent's own blade deploy instead of the body's pose.
-                    Hint("DUEL!");   // the cut-in letters DUEL! itself, so no beat strip here
+                    // the cut-in letters DUEL! itself, so no beat strip here; Q9f: under the universe the status toast clears
+                    // for the cut-in (its slate showed behind the band, with the same word or the DEPLOY hint)
+                    Hint(DuelCosmos.On ? "" : "DUEL!");
                     var diskName = _engine?.Opponent != null && !string.IsNullOrEmpty(_engine.Opponent.Name)
                         ? _engine.Opponent.Name : null;
                     DeployCutIn.Show(null, _stageCam != null ? _stageCam : Camera.main, 3.4f,
