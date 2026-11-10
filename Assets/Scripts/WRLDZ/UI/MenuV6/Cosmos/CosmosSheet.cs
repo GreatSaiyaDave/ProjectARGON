@@ -281,11 +281,11 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>Q9a: a one-line caption (a cell's name or count, a readout label, a wallet value) in place of
         /// FloatingPanel.Caption: the caption face at CaptionSize × <paramref name="scale"/>, cream or warm gold; with
         /// <paramref name="fit"/> it steps down to its rect's width (to 60 %). Re-call after its words change.</summary>
-        public static Text Caption(Text t, bool port, bool warm = false, float scale = 1f, bool fit = true)
+        public static Text Caption(Text t, bool port, bool warm = false, float scale = 1f, bool fit = true, bool figures = false)
         {
             if (t == null) return null;
             var size = Mathf.Max(8, Mathf.RoundToInt(CaptionSize(port) * K(t.transform) * Mathf.Max(.1f, scale)));
-            Letter(t, size, warm);
+            Letter(t, size, warm, figures);
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             if (fit) AnimeFit.Attach(t, size, Mathf.Max(8, Mathf.RoundToInt(size * .6f)));
@@ -293,12 +293,12 @@ namespace WRLDZ.UI.MenuV6
         }
 
         /// <summary>The sub-line lettering on any Text (an earlier display face's bands and slant go).</summary>
-        static void Letter(Text t, int size, bool warm)
+        static void Letter(Text t, int size, bool warm, bool figures = false)
         {
             foreach (var e in t.GetComponents<BaseMeshEffect>())
                 if (e is BandFaceEffect || e is AnimeSlant)
                     Object.DestroyImmediate(e);
-            AnimeType.Sub(t, size);
+            AnimeType.Sub(t, size, figures);
             if (warm) t.color = AnimeType.WarmGold;
             t.resizeTextForBestFit = false;
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.Presentation;
@@ -405,6 +406,82 @@ namespace WRLDZ.UI.Shell
             if (img != null && SanctuaryPaint.On(img.transform)) SanctuaryPainted.Tag(img, "PaintWell");
             QuietFill(img, MenuChromePrefs.PanelColor,
                 EldritchPalette.WithAlpha(EldritchPalette.Sandstone, 0.55f));
+            // Q9a2: a cosmos well stays the slate's dark glass: its scroll viewport's 1 % white hit fill (added after this
+            // call) drew a flat grey box in the linear colour space, so it goes clear (CosmosWellHits)
+            if (img != null && MenuV6.CosmosPaint.On(img.transform))
+            {
+                if (!img.TryGetComponent(out CosmosWellHits hits)) hits = img.gameObject.AddComponent<CosmosWellHits>();
+                hits.Scan();
+            }
+        }
+
+        /// <summary>Q9a2: a cosmos tab row (BAG's tabs, the ARTIFACTS filter chips; call it after the faces are painted): each
+        /// "Title" kept <paramref name="pad"/> stage px inside its plate's edge (the plate's inner line sits 7 px in, and the
+        /// labels ran onto it), then the whole row in one size (<see cref="CosmosShareFit"/>). Off the universe, or while the
+        /// row is hidden (no layout), nothing changes.</summary>
+        public static void CosmosTabRow(IList<Image> faces, float pad = 14f)
+        {
+            if (faces == null) return;
+            Image first = null;
+            foreach (var f in faces)
+                if (f != null)
+                {
+                    first = f;
+                    break;
+                }
+
+            if (first == null || !MenuV6.CosmosPaint.On(first.transform)) return;
+            var row = first.transform.parent as RectTransform;
+            if (row == null || !row.gameObject.activeInHierarchy) return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(row);   // the faces' real widths (a first build has none yet)
+            var p = pad * SheetDraw.CanvasK(row);
+            var titles = new List<Text>(faces.Count);
+            foreach (var f in faces)
+            {
+                var face = f != null ? f.transform as RectTransform : null;
+                var tr = face != null ? face.Find("Title") as RectTransform : null;
+                if (tr == null || !tr.TryGetComponent(out Text t)) continue;
+                var w = face.rect.width;
+                if (w <= 1f) return;
+                // from the title's own anchors: only an edge closer to the face's edge than the pad moves in
+                tr.offsetMin = new Vector2(Mathf.Max(0f, p - tr.anchorMin.x * w), tr.offsetMin.y);
+                tr.offsetMax = new Vector2(-Mathf.Max(0f, p - (1f - tr.anchorMax.x) * w), tr.offsetMax.y);
+                titles.Add(t);
+            }
+
+            CosmosShareFit(titles);
+        }
+
+        /// <summary>Q9a2: one size for cosmos labels that sit side by side (a tab row, a grid's captions): each is fitted to its
+        /// own rect's width from its AnimeFit base (else its size) down to <paramref name="floor"/>, and all take the smallest
+        /// fit and the narrowest tracking; AnimeFit re-fits from there when a width changes. False (nothing shared) while a
+        /// label has no width yet.</summary>
+        public static bool CosmosShareFit(IList<Text> texts, int floor = 8)
+        {
+            if (texts == null) return false;
+            var share = int.MaxValue;
+            var track = float.MaxValue;
+            foreach (var t in texts)
+            {
+                if (t == null || string.IsNullOrEmpty(t.text)) continue;
+                var w = t.rectTransform.rect.width;
+                if (w <= 1f) return false;
+                t.fontSize = t.TryGetComponent(out MenuV6.AnimeFit fit) ? fit.BaseSize : t.fontSize;
+                TextFx.FitWidth(t, w, floor);
+                share = Mathf.Min(share, t.fontSize);
+                if (t.TryGetComponent(out LetterSpacingEffect ls)) track = Mathf.Min(track, ls.Spacing);
+            }
+
+            if (share == int.MaxValue) return false;
+            foreach (var t in texts)
+            {
+                if (t == null || string.IsNullOrEmpty(t.text)) continue;
+                if (track < float.MaxValue && t.TryGetComponent(out LetterSpacingEffect ls)) ls.Spacing = track;
+                var min = t.TryGetComponent(out MenuV6.AnimeFit fit) ? Mathf.Min(fit.MinSize, share) : Mathf.Min(floor, share);
+                MenuV6.AnimeFit.Attach(t, share, min);
+            }
+
+            return true;
         }
 
         /// <summary>Map / wallet chip — obsidian slate, sandstone rim + millennia ticks.</summary>
@@ -853,6 +930,44 @@ namespace WRLDZ.UI.Shell
             img.sprite = icon;
             img.preserveAspect = true;
             img.raycastTarget = false;
+        }
+    }
+
+    /// <summary>Q9a2: on a cosmos list well (<see cref="HubChrome.PaintWell"/>): every direct child named "Viewport" (the
+    /// scroll sheets add it right after painting the well) gets <see cref="CosmosHitArea"/>.</summary>
+    [DisallowMultipleComponent]
+    public sealed class CosmosWellHits : MonoBehaviour
+    {
+        void OnTransformChildrenChanged() => Scan();
+
+        public void Scan()
+        {
+            for (var i = 0; i < transform.childCount; i++)
+            {
+                var c = transform.GetChild(i);
+                if (c.name == "Viewport" && c.TryGetComponent(out Image _) && !c.TryGetComponent(out CosmosHitArea _))
+                    c.gameObject.AddComponent<CosmosHitArea>();
+            }
+        }
+    }
+
+    /// <summary>Q9a2: a hit area's near-clear fill (white at 1 %: in the linear colour space it blends to a flat sRGB ~28
+    /// grey over the navy slate) draws fully clear, like the cosmos faces' alpha-0 hit areas; the Image keeps its quad and
+    /// its raycasts. Checked at each mesh build, so the colour the sheet sets after adding the child counts, and a fill
+    /// above 2 % draws as it is.</summary>
+    [DisallowMultipleComponent]
+    public sealed class CosmosHitArea : BaseMeshEffect
+    {
+        public override void ModifyMesh(VertexHelper vh)
+        {
+            if (!IsActive() || graphic == null || graphic.color.a > .02f) return;
+            var v = new UIVertex();
+            for (var i = 0; i < vh.currentVertCount; i++)
+            {
+                vh.PopulateUIVertex(ref v, i);
+                v.color = new Color32(v.color.r, v.color.g, v.color.b, 0);
+                vh.SetUIVertex(v, i);
+            }
         }
     }
 }

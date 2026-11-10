@@ -310,6 +310,7 @@ namespace WRLDZ.UI.Shell
                 var himg = header.GetComponent<Image>();
                 if (himg != null) himg.color = new Color(0f, 0f, 0f, 0f);   // the slate is the header's ground
                 MenuV6.CosmosPaint.HeaderType(titleT, subT);
+                FitHeadSub(subT, k);
 
                 var rule = new GameObject("HeadRule", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
                 rule.transform.SetParent(root, false);
@@ -369,6 +370,43 @@ namespace WRLDZ.UI.Shell
                 if (dimImg != null) FloatingPanel.DestroyNow(dimImg.gameObject);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Q9a2: the cosmos header's sub-line in its slot under the title (PLAYER VS AI's purpose line wrapped one word onto a
+        /// second line pressed on the rule): one line, fitted down from its size to 70 % (AnimeFit keeps it fitted); a line
+        /// still too long there breaks at the space nearest its middle into two balanced lines, sized so both stand clear of
+        /// the title and the rule. Before the header has a width (an edit-mode build) the wrapping line stays.
+        /// </summary>
+        static void FitHeadSub(Text sub, float k)
+        {
+            if (sub == null || string.IsNullOrEmpty(sub.text)) return;
+            var rt = sub.rectTransform;
+            float w = rt.rect.width - 4f * k, h = rt.rect.height;   // the ink keyline's reach on both sides
+            if (w <= 1f || h <= 1f) return;
+            var size = sub.fontSize;
+            var min = Mathf.Max(8, Mathf.RoundToInt(size * .7f));
+            sub.horizontalOverflow = HorizontalWrapMode.Overflow;
+            sub.verticalOverflow = VerticalWrapMode.Overflow;
+            TextFx.FitWidth(sub, w, min);
+            if (sub.preferredWidth <= w)
+            {
+                MenuV6.AnimeFit.Attach(sub, size, min);   // one line, fitted again when the header's width changes
+                return;
+            }
+
+            var s = sub.text;
+            var cut = -1;
+            for (var d = 0; d < s.Length / 2 && cut < 0; d++)
+            {
+                if (s[s.Length / 2 + d] == ' ') cut = s.Length / 2 + d;
+                else if (s[s.Length / 2 - d] == ' ') cut = s.Length / 2 - d;
+            }
+
+            sub.horizontalOverflow = HorizontalWrapMode.Wrap;
+            if (cut > 0) sub.text = s.Substring(0, cut) + "\n" + s.Substring(cut + 1);
+            sub.fontSize = min;
+            while (sub.fontSize > 8 && sub.preferredHeight > h * .86f) sub.fontSize--;
         }
 
         // ------------------------------------------------------------------ the v6.3 false door (P3)

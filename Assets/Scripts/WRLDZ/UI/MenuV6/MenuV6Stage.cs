@@ -2040,6 +2040,7 @@ namespace WRLDZ.UI.MenuV6
             if (Status == null || Status.transform.parent == null || _statusLettered) return;
             _statusLettered = true;
             _statusSize = CosmosPaint.CaptionSize(!Land);
+            if (!Land) StatusInGap();
             AnimeType.Sub(Status, _statusSize);
             Status.alignment = TextAnchor.MiddleCenter;
             Status.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -2058,6 +2059,29 @@ namespace WRLDZ.UI.MenuV6
             }
 
             SyncStatusStrip();
+        }
+
+        /// <summary>
+        /// Q9a2: portrait: the lettering-only status line centred in the free band between the deck / world-map slate
+        /// (GlassDeck, its gold rim on its last px) and the NEWS bar (news_band_0), at a size whose caps take about half of
+        /// that band (its 34 px box overlapped the slate by 8 px, so the words hung from the slate's rim). Both edges are
+        /// their unshifted stage rects; the line keeps its safe-area shift (it moves with them, SafeArea).
+        /// </summary>
+        void StatusInGap()
+        {
+            var top = StatusPort.y;
+            var bottom = StatusPort.yMax;
+            var deck = Parts.SlateL != null ? Parts.SlateL.Find("GlassDeck") as RectTransform : null;
+            if (deck != null) top = _stageRect.y + (1f - deck.anchorMin.y) * _stageRect.height;
+            var band = Layout != null ? Layout.LayerById("news_band_0") : null;
+            if (band != null) bottom = band.Rect.y;
+            var gap = bottom - top;
+            if (gap < 16f || gap > 80f) return;   // not the plan this was measured on: the line stays where it was
+            var s = Status.rectTransform;
+            var shift = s.anchoredPosition;
+            MenuV6Layout.Place(s, new Rect(StatusPort.x, top, StatusPort.width, gap), _stageRect);
+            s.anchoredPosition = shift;
+            _statusSize = Mathf.Min(_statusSize, Mathf.RoundToInt(gap * .7f));
         }
 
         /// <summary>The strip shows while the line has words, on the line's rect, as faded as the line under a sheet; the words

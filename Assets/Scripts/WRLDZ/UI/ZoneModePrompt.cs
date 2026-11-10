@@ -83,27 +83,27 @@ namespace WRLDZ.UI
             MenuMotion.PlayOn(panel.gameObject, MenuMotion.PopIn(panel.gameObject, MenuMotion.Sheet));
             var host = frame.BodyHost;
             // Q9a (owner 2026-11-10: the remaining menus in the new style): on cosmos glass CANCEL goes (the footer BACK runs
-            // the same onClose) and the choice rows stand on the body's foot where it was, 0.12 tall at 0.14 steps as before,
-            // so no empty band is left above BACK; the purpose line takes the room above them
+            // the same onClose). Q9a2: the purpose line and the choice rows keep their q5a places in both looks (q9a stood
+            // the rows on the body's foot and left the line alone, small, in an empty band); CANCEL's slot stays empty
             var cosmos = WRLDZ.UI.MenuV6.CosmosPaint.On(host);
-            var rowsN = kind == MapZoneKind.Raid || kind == MapZoneKind.Tear ? 3 : 2;
-            float SlotY(int i) => 0.06f + 0.14f * i;
 
             var purpose = string.IsNullOrEmpty(flavor)
                 ? MapZoneCatalog.PurposeTitle(kind)
                 : flavor;
             var body = FloatingPanel.Body(host, purpose, 13);
-            var purposeY0 = cosmos ? SlotY(rowsN) + 0.02f
-                : kind == MapZoneKind.Raid || kind == MapZoneKind.Tear ? 0.78f : 0.70f;
+            var purposeY0 = kind == MapZoneKind.Raid || kind == MapZoneKind.Tear ? 0.78f : 0.70f;
             FloatingPanel.Grid.Full(body.rectTransform, purposeY0, 0.98f);
             body.alignment = TextAnchor.UpperCenter;
             body.color = DuelystUi.TextCream;
             if (cosmos)
             {
                 // Q9a: the universe's sub-line lettering (cream caption face); the LensGate note and the harvest toast
-                // only swap the words, so they keep it. Centred in its band, which runs down to the choice rows.
-                WRLDZ.UI.MenuV6.CosmosPaint.BodyText(body, WRLDZ.UI.MenuV6.CosmosPaint.PortOf(host));
-                body.alignment = TextAnchor.MiddleCenter;
+                // only swap the words, so they keep it. Q9a2: at the list rows' size, under the header, wrapping in its band
+                var port = WRLDZ.UI.MenuV6.CosmosPaint.PortOf(host);
+                WRLDZ.UI.MenuV6.CosmosPaint.BodyText(body, port);
+                body.fontSize = Mathf.RoundToInt(WRLDZ.UI.MenuV6.CosmosPaint.RowSize(port) *
+                                                 WRLDZ.UI.MenuV6.SheetDraw.CanvasK(host));
+                body.alignment = TextAnchor.UpperCenter;
             }
 
             var locked = street8000Locked;
@@ -126,12 +126,11 @@ namespace WRLDZ.UI
                 FloatingPanel.Grid.Pair(
                     solo.GetComponent<RectTransform>(),
                     trio.GetComponent<RectTransform>(),
-                    cosmos ? SlotY(2) : 0.62f, cosmos ? SlotY(2) + 0.12f : 0.74f);
+                    0.62f, 0.74f);
             }
 
             // Tear pair lifts to leave room for ZONE MODE above the HARVEST / BOSS row.
-            var enterY0 = cosmos ? SlotY(kind == MapZoneKind.Tear ? 2 : 1)
-                : kind == MapZoneKind.Raid ? 0.46f : kind == MapZoneKind.Tear ? 0.64f : 0.52f;
+            var enterY0 = kind == MapZoneKind.Raid ? 0.46f : kind == MapZoneKind.Tear ? 0.64f : 0.52f;
             var enterY1 = enterY0 + 0.12f;
             // owner 2026-11-02: no phone AR — the AR choice means the lenses; without them it stays shut and says so
             // (the three-choice prompt of GDD:111 stays: ENTER AR / DIGITAL / back)
@@ -246,7 +245,7 @@ namespace WRLDZ.UI
                 FloatingPanel.Grid.Pair(
                     harvest.GetComponent<RectTransform>(),
                     boss.GetComponent<RectTransform>(),
-                    cosmos ? SlotY(0) : 0.36f, cosmos ? SlotY(0) + 0.12f : 0.48f);
+                    0.36f, 0.48f);
             }
 
             // Q9a: the cosmos slate's footer BACK is the way out (it runs onClose); CANCEL stays on the kill-switch frame

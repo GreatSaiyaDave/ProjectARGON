@@ -432,6 +432,8 @@ namespace WRLDZ.UI.MenuV6
                 if (Universe()) CosmosLetters.Sub(_caps[i], AnimeType.SubCream);
             }
 
+            if (Universe()) FitCaps(_caps);
+
             var bspec = SheetData.Spec(texts, "beg");
             if (bspec == null) bspec = RJ.D(RJ.D(J, "texts"), "duelBegins");
             if (bspec != null)
@@ -458,13 +460,14 @@ namespace WRLDZ.UI.MenuV6
             _note = SheetDraw.Group(noteHost.gameObject);
             var notePlate = SheetDraw.Part(noteHost, "Plate", RJ.D(parts, "vsnote_plate"), StageRect);
             var note = Label(noteHost, "Text", SheetData.Spec(texts, "vsnote"), NoteText, StageRect);
-            if (Universe()) CosmosNote(notePlate, note);
+            if (Universe()) CosmosNote(notePlate, note, _F);
         }
 
         /// <summary>Q9a: the stand-in note over the universe: its strip a cosmos glass plate at the same rect (a sheet's status
         /// strip), its words in the sub-line face, as quiet as the page's (its alpha kept).</summary>
-        static void CosmosNote(Image plate, Text note)
+        static void CosmosNote(Image plate, Text note, Rect frame)
         {
+            RectTransform cosmos = null;
             if (plate != null && plate.transform.parent != null)
             {
                 var go = new GameObject("CosmosPlate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
@@ -482,9 +485,79 @@ namespace WRLDZ.UI.MenuV6
                 p.Chamfer = 8f;
                 p.raycastTarget = false;
                 plate.gameObject.SetActive(false);
+                cosmos = rt;
             }
 
             CosmosLetters.Sub(note, AnimeType.SubCream, true);
+            if (cosmos != null) FitNote(cosmos, note, frame);
+        }
+
+        /// <summary>Q9a2: the wider sub-line face ran the ZONE MODE caption past its own box towards the sheet's rim (portrait).
+        /// Each caption keeps one line inside its box (the page's c3cap slot, centred on its card, inside the rim), and the
+        /// three share the size the longest one needs, so they still read as one set.</summary>
+        static void FitCaps(Text[] caps)
+        {
+            if (caps == null) return;
+            var size = int.MaxValue;
+            foreach (var t in caps)
+            {
+                if (t == null) continue;
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                var box = t.rectTransform.rect.width;
+                if (box > 8f && CosmosLetters.Width(t) > box)
+                    TextFx.FitWidth(t, box, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .75f)));
+                size = Mathf.Min(size, t.fontSize);
+            }
+
+            if (size == int.MaxValue) return;
+            foreach (var t in caps)
+            {
+                if (t == null || t.fontSize <= size) continue;
+                var ls = t.GetComponent<LetterSpacingEffect>();
+                if (ls != null) ls.Spacing *= size / (float)t.fontSize;
+                t.fontSize = size;
+            }
+        }
+
+        /// <summary>Q9a2: the wider sub-line face ran the note past its plate's rim ('TEAR ART' outside it). The line keeps to
+        /// one line inside the plate, the page's pad (its inset from the plate's left) on both sides, centred: a step down in
+        /// size first (to 90 %), then the plate grows about its centre (never past the frame less 48 px a side), then the size
+        /// gives. Stage px (the sheet's space is 1:1).</summary>
+        static void FitNote(RectTransform plate, Text note, Rect frame)
+        {
+            if (plate == null || note == null) return;
+            var nr = note.rectTransform;
+            var pl = plate.localPosition.x + plate.rect.xMin;
+            var pw = plate.rect.width;
+            if (pw < 8f) return;
+            var nl = nr.localPosition.x + nr.rect.xMin;
+            var nx = nr.localPosition.x + nr.rect.xMax;
+            var pad = Mathf.Clamp(nl - pl, 4f, 16f);
+            note.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var room = pw - 2f * pad;
+            if (CosmosLetters.Width(note) > room)
+                TextFx.FitWidth(note, room, Mathf.Max(8, Mathf.RoundToInt(note.fontSize * .9f)));
+            var need = CosmosLetters.Width(note) + 2f * pad;
+            if (need > pw)
+            {
+                var grow = Mathf.Min(need, frame.width - 96f) - pw;
+                if (grow > 0f)
+                {
+                    plate.offsetMin -= new Vector2(grow * .5f, 0f);
+                    plate.offsetMax += new Vector2(grow * .5f, 0f);
+                    pl -= grow * .5f;
+                    pw += grow;
+                }
+
+                room = pw - 2f * pad;
+                if (CosmosLetters.Width(note) > room) TextFx.FitWidth(note, room, 8);
+            }
+
+            // the line's box is the plate less its pad, the line centred in it (its vertical alignment kept)
+            nr.offsetMin += new Vector2(pl + pad - nl, 0f);
+            nr.offsetMax += new Vector2(pl + pw - pad - nx, 0f);
+            var a = (int)note.alignment;
+            if (a % 3 == 0) note.alignment = (TextAnchor)(a + 1);
         }
 
         Card BuildCard(RectTransform clip, Rect inner, int i, object spec, object glow, object faceTexts)
@@ -636,6 +709,7 @@ namespace WRLDZ.UI.MenuV6
                 }
             }
 
+            if (Universe()) FitArmed(built, rr.width, gap);
             // centred on the frame's axis, the page's gaps between the pieces
             float total = 0;
             foreach (var (_, w) in built) total += w;
@@ -646,6 +720,27 @@ namespace WRLDZ.UI.MenuV6
                 var r = StageRectOf(rt);
                 MenuV6Layout.Place(rt, new Rect(x, r.y, w, r.height), StageRect);
                 x += w + gap;
+            }
+        }
+
+        /// <summary>Q9a2: the wider sub-line face ran the armed row past the page's row (land 600-1322 against the page's
+        /// 622-1298; portrait to 12 px off the rim). When the row is wider than the page's (<paramref name="room"/>, stage px,
+        /// centred on the frame), every word steps down by the same share; the icon, the dots and the gaps keep their size.</summary>
+        static void FitArmed(List<(RectTransform rt, float w)> built, float room, float gap)
+        {
+            if (built == null || built.Count == 0 || room <= 1f) return;
+            float fixedW = gap * Math.Max(0, built.Count - 1), textW = 0f;
+            foreach (var (rt, w) in built)
+                if (rt != null && rt.TryGetComponent<Text>(out _)) textW += w;
+                else fixedW += w;
+            if (textW <= 1f || fixedW + textW <= room) return;
+            var k = Mathf.Max(.7f, (room - fixedW) / textW);
+            for (var i = 0; i < built.Count; i++)
+            {
+                var (rt, w) = built[i];
+                if (rt == null || !rt.TryGetComponent(out Text t)) continue;
+                TextFx.FitWidth(t, w * k, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .7f)));
+                built[i] = (rt, CosmosLetters.Width(t));
             }
         }
 

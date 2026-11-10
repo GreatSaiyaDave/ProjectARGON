@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.UI.Shell;
@@ -278,8 +279,28 @@ namespace WRLDZ.UI.MenuV6
         public static RectTransform Open(Transform modalHost)
         {
             DualMenuPresenter.Frame frame = default;
-            void Close() => DualMenuPresenter.Dismiss(frame);
+            // Q9a2: on the universe the sheets are see-through glass, so the sheet under CREDITS (SETTINGS) hides while CREDITS is
+            // up (both sheets' words showed through each other) and comes back when it closes
+            var under = new List<GameObject>();
+            if (modalHost != null && CosmosPaint.On(modalHost))
+                for (var i = 0; i < modalHost.childCount; i++)
+                {
+                    var c = modalHost.GetChild(i).gameObject;
+                    if (c.activeSelf) under.Add(c);
+                }
+
+            void Close()
+            {
+                DualMenuPresenter.Dismiss(frame);
+                foreach (var g in under)
+                    if (g != null)
+                        g.SetActive(true);
+            }
+
             frame = DualMenuPresenter.BuildFrame(modalHost, Title, Subtitle, Close);
+            foreach (var g in under)
+                if (g != null && (frame.Root == null || g != frame.Root.gameObject))
+                    g.SetActive(false);
             if (frame.BodyHost == null) return frame.Root;
             var body = FloatingPanel.Body(frame.BodyHost, BootFlowUI.CreditsText, 18);
             body.name = "CreditsText";

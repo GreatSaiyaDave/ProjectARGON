@@ -86,10 +86,11 @@ namespace WRLDZ.UI.Shell
             FloatingPanel.Stretch(listPane.GetComponent<RectTransform>(), 4f);
             var lpImg = listPane.GetComponent<Image>();
             lpImg.sprite = UiFoundation.WhiteSprite();
-            lpImg.color = new Color(1f, 1f, 1f, 0.01f);
+            // Q9a2: clear on cosmos (white at 1 % blends to a flat grey box over the slate in the linear colour space)
+            lpImg.color = new Color(1f, 1f, 1f, st.Cosmos ? 0f : 0.01f);
             lpImg.raycastTarget = false;
             st.ListPane = listPane.transform;
-            st.ListHost = ScrollColumn(listPane.GetComponent<RectTransform>(), ar);
+            st.ListHost = ScrollColumn(listPane.GetComponent<RectTransform>(), ar, st.Cosmos);
 
             var grid = new GameObject("GridHost", typeof(RectTransform), typeof(Image));
             grid.transform.SetParent(stage, false);
@@ -200,7 +201,7 @@ namespace WRLDZ.UI.Shell
             {
                 // Q9a: the meter a glass cell beside the wallet's, its count in the caption face (Rebuild paints the gold bar)
                 MenuV6.CosmosPaint.Cell(fillHost.GetComponent<Image>(), false);
-                MenuV6.CosmosPaint.Caption(st.FillLabel, st.Port, warm: true, scale: .8f);
+                MenuV6.CosmosPaint.Caption(st.FillLabel, st.Port, warm: true, scale: .8f, figures: true);
             }
         }
 
@@ -244,7 +245,7 @@ namespace WRLDZ.UI.Shell
             t.color = DuelystUi.GoldHot;
             // Q9a: the amount on one line in the caption face, fitted to the chip (the body face was cut to nothing in
             // landscape and wrapped under its sign in portrait)
-            if (st.Cosmos) MenuV6.CosmosPaint.Caption(t, st.Port, warm: true);
+            if (st.Cosmos) MenuV6.CosmosPaint.Caption(t, st.Port, warm: true, figures: true);
         }
 
         static void BuildInspect(Transform detail, State st, bool ar)
@@ -330,14 +331,14 @@ namespace WRLDZ.UI.Shell
             return go.GetComponent<RectTransform>();
         }
 
-        static Transform ScrollColumn(RectTransform pane, bool ar)
+        static Transform ScrollColumn(RectTransform pane, bool ar, bool cosmos = false)
         {
             var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image));
             viewport.transform.SetParent(pane, false);
             FloatingPanel.Stretch(viewport.GetComponent<RectTransform>(), 8f);
             var vpImg = viewport.GetComponent<Image>();
             vpImg.sprite = UiFoundation.WhiteSprite();
-            vpImg.color = new Color(1, 1, 1, 0.01f);
+            vpImg.color = new Color(1, 1, 1, cosmos ? 0f : 0.01f);   // Q9a2: a clear hit area on cosmos (no grey box)
             vpImg.raycastTarget = true;
 
             var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup),
@@ -390,6 +391,9 @@ namespace WRLDZ.UI.Shell
                 }
                 HubChrome.PaintPlate(face, on ? DuelystUi.GoldHot : DuelystUi.Cyan, gold: on);
             }
+
+            // Q9a2: on cosmos the tab words stand inside their plates' inner line, the row in one size
+            if (st.Cosmos) HubChrome.CosmosTabRow(st.TabFaces);
 
             RefreshWallet(st);
             var vm = st.Vm;
@@ -652,7 +656,7 @@ namespace WRLDZ.UI.Shell
                 if (st.Cosmos)
                 {
                     // Q9a: the pocket number and its deck box in the caption face, one line each, fitted to the holster
-                    MenuV6.CosmosPaint.Caption(title, st.Port, warm: true, scale: .85f);
+                    MenuV6.CosmosPaint.Caption(title, st.Port, warm: true, scale: .85f, figures: true);
                     MenuV6.CosmosPaint.Caption(body, st.Port);
                     if (!filled) body.color = new Color(.62f, .6f, .56f, 1f);   // the cosmos rows' dead grey
                 }

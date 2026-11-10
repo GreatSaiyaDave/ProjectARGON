@@ -20,6 +20,7 @@ namespace WRLDZ.UI.MenuV6
             HideRules(parts.SlateL, hidden);
             HideRules(parts.SlateR, hidden);
             Frame(parts.DeckPlaque);
+            InsideCard(parts.DeckPlaque, "DeckName", 20f);
             if (stage.Kind == MenuLayoutKind.Landscape)
                 ReflowRight(parts.SlateR, new Rect(1394f, 214f, 426f, 752f));
             // Q6a: portrait keeps that medal as a still on its top band, not under a slate
@@ -88,7 +89,9 @@ namespace WRLDZ.UI.MenuV6
                     var full = stage.Data != null ? stage.Data.Name : null;
                     if (!string.IsNullOrEmpty(full) && t.text != full && t.text.EndsWith("…")) t.text = full;
                     CosmosLetters.Title(t, true, 2f, false);
-                    CosmosLetters.KeepIn(t, t.rectTransform.rect.width, stage.Kind == MenuLayoutKind.Portrait ? 30 : 24);
+                    // Q9a2: the display face is wider than the Stone's: the name may run on into the free slate to its right (up
+                    // to the slate's rim or the next piece on its line) before it steps down, so it is not cut
+                    CosmosLetters.KeepIn(t, CosmosLetters.RoomRight(t), stage.Kind == MenuLayoutKind.Portrait ? 30 : 24);
                     return;
                 }
                 case "DeckName":
@@ -136,6 +139,10 @@ namespace WRLDZ.UI.MenuV6
                     CosmosLetters.Sub(t, AnimeType.SubCream);
                     // the voice's typing rig writes its stored colour while it types: it takes the new one
                     if (t.name == "Voice" && stage != null && stage.Life != null && stage.Life.Find("voice") is VoiceRig vr) vr.Rebase();
+                    // Q9a2: the chapter row's arrow (SlateLink's Go) sits over the last px of this line's box; its figures in
+                    // the wider display face ran up to it ("Island Shore · 0 / 10"): a one-line line stays 14 px clear
+                    if (t.name == "ChapterSub" && t.text.IndexOf('\n') < 0 && CosmosLetters.Width(t) <= t.rectTransform.rect.width + 1f)
+                        CosmosLetters.KeepLine(t, t.rectTransform.rect.width - 14f);
                     return;
             }
         }
@@ -291,6 +298,35 @@ namespace WRLDZ.UI.MenuV6
                 plaque.gameObject.AddComponent<CosmosPlateHover>().Plate = plate;
         }
 
+        /// <summary>Q9a2: a line on the deck card kept <paramref name="pad"/> stage px inside the card's inner line (its rim,
+        /// the gap and the 1 px line: CosmosPlate) — the display face is wider than the Stone's, and "Burning Metal" ran
+        /// into the rim. Its box ends there; one line steps down (to 80 %), then wraps in its slot rather than cross the rim.</summary>
+        static void InsideCard(ArcaneButton plaque, string name, float pad)
+        {
+            if (plaque == null) return;
+            var card = plaque.transform.Find("CosmosCard");
+            var host = plaque.transform as RectTransform;
+            var line = plaque.transform.Find(name) as RectTransform;
+            var t = line != null ? line.GetComponent<Text>() : null;
+            if (host == null || t == null || string.IsNullOrEmpty(t.text)) return;
+            var rim = card != null && card.TryGetComponent(out CosmosPlate p) ? p.RimPx : 2f;
+            var c = new Vector3[4];
+            line.GetWorldCorners(c);
+            var lo = host.InverseTransformPoint(c[0]);
+            var hi = host.InverseTransformPoint(c[2]);
+            var room = host.rect.xMax - (rim + 4f + 1f) - pad - lo.x;
+            var was = hi.x - lo.x;
+            if (room <= 1f) return;
+            // one line in its old box (the slot may be a two-line one in Wrap mode): it stays one line while it can
+            var one = t.text.IndexOf('\n') < 0 && CosmosLetters.Width(t) <= was + 1f;
+            if (was > room) line.offsetMax = new Vector2(line.offsetMax.x - (was - room), line.offsetMax.y);
+            if (!one) return;   // a name that wrapped in its slot wraps in the narrower box
+            var wrap = t.horizontalOverflow;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            if (CosmosLetters.Width(t) > room + .5f) TextFx.FitWidth(t, room, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .8f)));
+            t.horizontalOverflow = CosmosLetters.Width(t) > room + .5f ? HorizontalWrapMode.Wrap : wrap;
+        }
+
         /// <summary>
         /// Right slate: NEWS, then the store, then the day's task, as three rows. The voice moves to the foot
         /// so it no longer sits between the things you can open.
@@ -310,11 +346,12 @@ namespace WRLDZ.UI.MenuV6
             Widen(slate, slateRect, "Voice", 22f);
             PlaceY(slate, slateRect, "NewsCap", top + 18f);
             // each row's link wash reaches 10 px below its sub-line (SlateLink.Pad): the next row starts clear of it
+            // Q9a2: a row's sub-line sits under its title's drawn lines (Row), and the next row under that sub-line
             var y = top + 48f;
-            Row(slate, slateRect, y, "icon_tear", "News1", "News1Sub");
-            y = Mathf.Max(y + 84f, y + 30f + Rows.Height(Find(slate, "News1Sub")) + 24f);
-            Row(slate, slateRect, y, "icon_tablet", "News2", "News2Sub");
-            var ev = Mathf.Max(y + 88f, y + 30f + Rows.Height(Find(slate, "News2Sub")) + 18f);
+            var sub = Row(slate, slateRect, y, "icon_tear", "News1", "News1Sub");
+            y = Mathf.Max(y + 84f, sub + Rows.Height(Find(slate, "News1Sub")) + 24f);
+            sub = Row(slate, slateRect, y, "icon_tablet", "News2", "News2Sub");
+            var ev = Mathf.Max(y + 88f, sub + Rows.Height(Find(slate, "News2Sub")) + 18f);
             PlaceY(slate, slateRect, "EventsCap", ev);
             Row(slate, slateRect, ev + 30f, "icon_tower", "Event", "EventSub");
             PlaceY(slate, slateRect, "VoiceCap", top + 560f);
@@ -334,13 +371,42 @@ namespace WRLDZ.UI.MenuV6
                 var h = t.rect.height;
                 return text != null && !string.IsNullOrEmpty(text.text) ? Mathf.Max(h, text.preferredHeight) : h;
             }
+
+            /// <summary>Q9a2: how much taller a title's words draw than one line of them (0 when they do not wrap): the
+            /// display face is wider than the Stone's, and NEWS row 2's title ran onto a second line under its sub-line.</summary>
+            internal static float Extra(RectTransform t)
+            {
+                var text = t != null ? t.GetComponent<Text>() : null;
+                if (text == null || string.IsNullOrEmpty(text.text) || text.horizontalOverflow != HorizontalWrapMode.Wrap) return 0f;
+                var ppu = text.pixelsPerUnit;
+                if (ppu <= 0f || t.rect.width <= 1f) return 0f;
+                var gen = text.cachedTextGeneratorForLayout;
+                var s = text.GetGenerationSettings(new Vector2(t.rect.width, 0f));
+                var all = gen.GetPreferredHeight(text.text, s) / ppu;
+                s.horizontalOverflow = HorizontalWrapMode.Overflow;
+                var one = gen.GetPreferredHeight(text.text, s) / ppu;
+                return Mathf.Max(0f, all - one);
+            }
         }
 
-        static void Row(RectTransform slate, Rect slateRect, float y, string icon, string title, string sub)
+        /// <summary>A row's icon, title and sub-line from <paramref name="y"/>; returns the sub-line's top (stage px).
+        /// Q9a2: a title that wraps grows down by its extra lines (its first line stays where one line sat, whatever its
+        /// alignment) and its sub-line steps down by as much, so the two never print over each other.</summary>
+        static float Row(RectTransform slate, Rect slateRect, float y, string icon, string title, string sub)
         {
             PlaceY(slate, slateRect, icon, y + 6f);
             PlaceY(slate, slateRect, title, y + 2f);
-            PlaceY(slate, slateRect, sub, y + 30f);
+            var tt = Find(slate, title);
+            var extra = Rows.Extra(tt);
+            if (extra > .5f && StageRectOf(tt, slate, slateRect, out var r))
+            {
+                r.height += extra;
+                MenuV6Layout.Place(tt, r, slateRect);
+            }
+            else extra = 0f;
+
+            PlaceY(slate, slateRect, sub, y + 30f + extra);
+            return y + 30f + extra;
         }
 
         static void PlaceY(RectTransform slate, Rect slateRect, string name, float stageY)
@@ -411,7 +477,7 @@ namespace WRLDZ.UI.MenuV6
             var pitch = Pitch(t);
             var ls = t.GetComponent<LetterSpacingEffect>();
             var track = ls != null ? ls.Spacing : 0f;
-            AnimeType.Sub(t, t.fontSize);
+            AnimeType.Sub(t, t.fontSize, figures: true);   // Q9a2: the slates' short value lines (Lv 100, 0 / 10, 40/40 ...)
             if (keepTracking && ls != null) ls.Spacing = track;
             if (t.TryGetComponent(out InkKeyline key))
                 key.Set(AnimeType.Ink, Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, t.fontSize / 18f)));
@@ -459,12 +525,46 @@ namespace WRLDZ.UI.MenuV6
 
         /// <summary>A line that fit its slot in the Stone's face fits it in the new one: stepped down (to 80 %), then left
         /// on one line rather than broken.</summary>
-        internal static void KeepLine(Text t)
+        internal static void KeepLine(Text t) => KeepLine(t, t.rectTransform.rect.width);
+
+        /// <summary>Q9a2: <see cref="KeepLine(Text)"/> inside <paramref name="max"/> stage px (a line that must stay clear of
+        /// something at its box's end).</summary>
+        internal static void KeepLine(Text t, float max)
         {
-            var max = t.rectTransform.rect.width;
-            if (max <= 1f || Width(t) <= max + .5f) return;
+            if (t == null || max <= 1f || Width(t) <= max + .5f) return;
             TextFx.FitWidth(t, max, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .8f)));
             if (Width(t) > max + .5f) t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        }
+
+        /// <summary>Q9a2: the width a left-aligned line may take from its rect's left edge: on to its parent's right edge (less
+        /// the slate's rim, 26 px) or to the nearest other piece on its line, whichever comes first (12 px short of it). A line
+        /// that is not left-aligned keeps its own rect's width.</summary>
+        internal static float RoomRight(Text t)
+        {
+            if (t == null) return 0f;
+            var rt = t.rectTransform;
+            var own = rt.rect.width;
+            var a = t.alignment;
+            if (a != TextAnchor.UpperLeft && a != TextAnchor.MiddleLeft && a != TextAnchor.LowerLeft) return own;
+            if (!(rt.parent is RectTransform parent)) return own;
+            var c = new Vector3[4];
+            rt.GetWorldCorners(c);
+            var lo = parent.InverseTransformPoint(c[0]);
+            var hi = parent.InverseTransformPoint(c[2]);
+            var right = parent.rect.xMax - 26f;
+            for (var i = 0; i < parent.childCount; i++)
+            {
+                var s = parent.GetChild(i) as RectTransform;
+                if (s == null || s == rt || !s.gameObject.activeInHierarchy || s.GetComponentInChildren<Graphic>(false) == null) continue;
+                s.GetWorldCorners(c);
+                var slo = parent.InverseTransformPoint(c[0]);
+                var shi = parent.InverseTransformPoint(c[2]);
+                // a piece on the name's line (overlapping its height) that starts to the right of the name's middle
+                if (shi.y <= lo.y || slo.y >= hi.y || slo.x <= (lo.x + hi.x) * .5f) continue;
+                right = Mathf.Min(right, slo.x - 12f);
+            }
+
+            return Mathf.Max(own, right - lo.x);
         }
 
         /// <summary>A name kept inside <paramref name="maxWidth"/>: stepped down to <paramref name="minSize"/>, then cut with

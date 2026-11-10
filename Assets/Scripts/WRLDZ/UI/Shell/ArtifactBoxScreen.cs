@@ -109,6 +109,7 @@ namespace WRLDZ.UI.Shell
 
             Action rebuild = null;
             var chipFaces = new List<(Filter f, Image face, Outline edge)>();
+            var chipImgs = new List<Image>();
             void Chip(Filter f, string label)
             {
                 var b = HubChrome.Capsule(filterBar.transform, label, () =>
@@ -119,6 +120,7 @@ namespace WRLDZ.UI.Shell
                     centerTitle: true, titleSize: 13);
                 b.GetComponent<LayoutElement>().minHeight = ar ? 32 : 40;
                 chipFaces.Add((f, b.GetComponent<Image>(), b.GetComponent<Outline>()));
+                chipImgs.Add(b.GetComponent<Image>());
             }
 
             Chip(Filter.All, "ALL");
@@ -144,10 +146,15 @@ namespace WRLDZ.UI.Shell
                             : MenuCommandButton.EdgeSecondary;
                 }
 
+                // Q9a2: on cosmos the chip words stand inside their plates' inner line, the row in one size
+                if (cosmos) HubChrome.CosmosTabRow(chipImgs);
+
                 FloatingPanel.DestroyChildrenNow(content.transform);
                 FillGrid(content.transform, acc, filter, focusDefId, ar, (def, inst) =>
                 {
-                    inspectGo = ShowInspect(frame.Root, inspectGo, def, inst, ar, HideInspect);
+                    // Q9a2: on cosmos the popup lives in the body under the filter row (its dim over the chips and the grid)
+                    inspectGo = ShowInspect(cosmos ? body : frame.Root, inspectGo, def, inst, ar, HideInspect,
+                        ar ? 0.86f : 0.88f);
                 }, cosmos, port);
             };
             rebuild();
@@ -211,11 +218,13 @@ namespace WRLDZ.UI.Shell
                 return;
             }
 
+            var names = cosmos ? new List<Text>() : null;
+            var counts = cosmos ? new List<Text>() : null;
             for (var i = 0; i < shown.Count; i++)
             {
                 var inst = shown[i];
                 var def = ArtifactCatalog.Get(inst.defId);
-                var face = BuildFace(host, def, inst, ar, () => onInspect?.Invoke(def, inst), cosmos, port);
+                var face = BuildFace(host, def, inst, ar, () => onInspect?.Invoke(def, inst), cosmos, port, names, counts);
                 if (string.Equals(inst.defId, focusDefId, StringComparison.OrdinalIgnoreCase))
                 {
                     // Q9a: on cosmos the focused card's glass lights (a tint would show the cleared frame again)
@@ -227,10 +236,19 @@ namespace WRLDZ.UI.Shell
                     }
                 }
             }
+
+            // Q9a2: one name size and one count size for the whole grid (each tile fitted its own: 'QTY 9999999' stood
+            // larger than 'QTY 10000593' beside it), measured once the cells have their size
+            if (cosmos && host is RectTransform grid && grid.gameObject.activeInHierarchy)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(grid);
+                HubChrome.CosmosShareFit(names);
+                HubChrome.CosmosShareFit(counts);
+            }
         }
 
         static GameObject BuildFace(Transform parent, ArtifactDef def, ArtifactInstance inst, bool ar,
-            Action onClick, bool cosmos = false, bool port = false)
+            Action onClick, bool cosmos = false, bool port = false, List<Text> names = null, List<Text> counts = null)
         {
             var go = new GameObject(def?.id ?? "artifact", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
@@ -288,28 +306,39 @@ namespace WRLDZ.UI.Shell
                 qty.color = DuelystUi.GoldHot;
                 qty.raycastTarget = false;
                 FloatingPanel.Place(qty.rectTransform, 0.12f, 0.03f, 0.88f, 0.10f);
-                if (cosmos) MenuV6.CosmosPaint.Caption(qty, port, warm: true, scale: .75f);
+                if (cosmos)
+                {
+                    MenuV6.CosmosPaint.Caption(qty, port, warm: true, scale: .75f, figures: true);
+                    // Q9a2: the count stands above the glass card's inner line (it sat on it, its tail on the gold rim),
+                    // across the inner width; FillGrid gives every count one size
+                    FloatingPanel.Place(qty.rectTransform, 0.09f, 0.075f, 0.91f, 0.19f);
+                    counts?.Add(qty);
+                }
             }
 
             if (cosmos)
             {
-                // Q9a: the name and type line in the caption face, each fitted into its own slot (the type line, like a
-                // card's, steps down further: the orb sits at its end)
+                // Q9a: the name in the caption face, fitted into its slot. Q9a2: across the card's inner width, one size for
+                // the grid (FillGrid); the type line goes: at the card's width it fitted to ~5 px, below reading size (the
+                // inspect popup shows it)
                 MenuV6.CosmosPaint.Caption(name, port, scale: .8f, fit: false);
+                FloatingPanel.Place(name.rectTransform, 0.09f, 0.86f, 0.91f, 0.96f);
                 MenuV6.AnimeFit.Attach(name, name.fontSize, 8);
-                MenuV6.CosmosPaint.Caption(type, port, scale: .65f, fit: false);
-                MenuV6.AnimeFit.Attach(type, type.fontSize, 6);
+                names?.Add(name);
+                type.gameObject.SetActive(false);
+                orb.SetActive(false);   // Q9a2: its orb sat at the end of the type line; alone it floated by itself
             }
 
             return go;
         }
 
         static GameObject ShowInspect(RectTransform host, GameObject inspectGo, ArtifactDef def,
-            ArtifactInstance inst, bool ar, Action hide)
+            ArtifactInstance inst, bool ar, Action hide, float tabsY0 = 0.88f)
         {
             if (inspectGo != null)
                 FloatingPanel.DestroyDeferred(inspectGo);
 
+            var cosmos = MenuV6.CosmosPaint.On(host);
             var go = new GameObject("Inspect", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(host, false);
             FloatingPanel.Stretch(go.GetComponent<RectTransform>());
@@ -321,8 +350,11 @@ namespace WRLDZ.UI.Shell
             dimBtn.transition = Selectable.Transition.None;
             dimBtn.onClick.AddListener(() => hide?.Invoke());
 
-            var plate = HubChrome.Sheet(go.transform, "InspectPlate",
-                0.08f, ar ? 0.18f : 0.16f, 0.92f, ar ? 0.82f : 0.84f);
+            // Q9a2: on cosmos (the host is the body) the popup takes the grid's room under the filter row, never the chips
+            var plate = cosmos
+                ? HubChrome.Sheet(go.transform, "InspectPlate", 0.02f, 0.015f, 0.98f, Mathf.Max(0.5f, tabsY0 - 0.025f))
+                : HubChrome.Sheet(go.transform, "InspectPlate",
+                    0.08f, ar ? 0.18f : 0.16f, 0.92f, ar ? 0.82f : 0.84f);
 
             var title = FloatingPanel.Title(plate, def?.name ?? "Artifact", ar ? 16 : 20);
             FloatingPanel.Place(title.rectTransform, 0.06f, 0.82f, 0.78f, 0.96f);
@@ -350,12 +382,16 @@ namespace WRLDZ.UI.Shell
             body.verticalOverflow = VerticalWrapMode.Overflow;
             FloatingPanel.Place(body.rectTransform, 0.06f, 0.08f, 0.94f, 0.70f);
 
-            if (MenuV6.CosmosPaint.On(plate))
+            if (cosmos)
             {
                 // Q9a: on cosmos the universe's dim, a rimmed glass sheet, the name in the anime lettering (the size of the
                 // universe's own popup, QUIT), the type line warm gold and the text in the caption face
                 MenuV6.CosmosPaint.Dim(dim);
-                MenuV6.CosmosPaint.Cell(plate.GetComponent<Image>(), false, 18f);
+                var glass = MenuV6.CosmosPaint.Cell(plate.GetComponent<Image>(), false, 18f);
+                // Q9a2: the sheet is opaque, whatever the menu's Transparency: CosmosPlate scales its fills (GlassFill .86,
+                // GlassFillLow .9) by its colour's alpha and the vertex colours clamp at 1, so this alpha draws them at full
+                // (at .9 the grid's words still read through the popup's own, in the linear colour space)
+                if (glass != null) glass.color = new Color(1f, 1f, 1f, 1f / MenuV6.CosmosPaint.GlassFill.a);
                 var port = MenuV6.CosmosPaint.PortOf(plate);
                 var k = MenuV6.SheetDraw.CanvasK(plate);
                 var size = Mathf.RoundToInt((port ? 46f : 38f) * k);
