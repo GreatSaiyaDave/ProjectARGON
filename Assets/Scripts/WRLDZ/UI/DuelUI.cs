@@ -460,7 +460,12 @@ namespace WRLDZ.UI
 
         void LateUpdate()
         {
-            if (!_fieldDirty || _refreshing) return;
+            if (!_fieldDirty || _refreshing)
+            {
+                if (!_refreshing) SyncRailHandOff();
+                return;
+            }
+
             _fieldDirty = false;
             RefreshNow();
         }
@@ -3400,13 +3405,16 @@ namespace WRLDZ.UI
             _floatHud?.SetContextVisible(false);
         }
 
-        /// <summary>Returns true when the disk panel is up and carries the phase keys (and MAIN 1 in a Standby pause).</summary>
+        /// <summary>Returns true when the disk panel is up and carries the phase keys (and MAIN 1 in a Standby pause).
+        /// Off the lenses only while it is in the stage camera's frame (<see cref="RailCarriesControls"/>): otherwise the
+        /// floating action row carries them and the disk's keys light the same way for when the player looks down.</summary>
         bool SetPhaseButtons(bool battle, bool main2, bool end, bool standbyPause = false, bool main1 = false)
         {
             var rail = PlayerPhaseRail();
             if (rail != null)
-            {
                 rail.SetEnabled(battle, main2, end, standbyPause, main1);
+            if (rail != null && (ArPresentationTarget.IsWearable || RailCarriesControls(rail)))
+            {
                 _floatHud?.SetActionsVisible(false);
                 SetBtn(_btnBattle, false);
                 SetBtn(_btnMain2, false);
@@ -3425,13 +3433,15 @@ namespace WRLDZ.UI
         }
 
         /// <summary>
-        /// Shuffle / Restart / Map live on the disk control panel while it is up; the screen versions
-        /// come back whenever it is not (disk folded, no AR stage) so there is always a way out.
+        /// Shuffle / Restart / Map live on the disk control panel while it carries the controls; the screen versions
+        /// come back whenever it does not (disk folded, no AR stage, or off the lenses the disk out of the camera's
+        /// frame) so there is always a way out.
         /// </summary>
         void SyncDiskControls()
         {
             var rail = PlayerPhaseRail();
-            var onDisk = rail != null && rail.IsShowing;
+            var onDisk = RailCarriesControls(rail);
+            _railInFrame = rail != null && rail.IsShowing && rail.InView;
             if (rail != null)
                 rail.SetUtility(CanRearrangeHand(out var who) && who.Hand.Count >= 2, RestartAllowed);
             if (_btnShuffleHand != null)
@@ -3442,6 +3452,37 @@ namespace WRLDZ.UI
             if (dock != null && dock.gameObject.activeSelf != dockUp)
                 dock.gameObject.SetActive(dockUp);
             CosmosCorners(false);   // Q9e: the canvas turned or changed size
+        }
+
+        /// <summary>
+        /// The disk panel carries the phase keys and SHUFFLE / RESTART / MAP. On lenses whenever it is up (the wrist is in view
+        /// there; unchanged). Everywhere else (Editor sim, desktop, phone) only while it is up AND its keys are in the stage
+        /// camera's frame (<see cref="ArDiskPhaseButtons.InView"/>): the digital stage frames the arena, and after the deploy
+        /// showcase lowers the arm the disk sits below the frame, where its keys were reachable only by free-look. Then the
+        /// screen chips carry them; looking down at the disk (free-look, gyro) hands them back to it, one face per control.
+        /// </summary>
+        static bool RailCarriesControls(ArDiskPhaseButtons rail) =>
+            rail != null && rail.IsShowing && (rail.InView || ArPresentationTarget.IsWearable);
+
+        /// <summary>The rail's showing-and-in-frame state the controls were last laid out for (SyncDiskControls).</summary>
+        bool _railInFrame;
+
+        /// <summary>
+        /// The disk came into or left the camera's frame (free-look, gyro, a camera beat), or deployed / folded, since the
+        /// last refresh: move the controls between the disk and the screen now, not at the next engine event. Off the lenses
+        /// only; reads the rail the cheap way (no scene search) and the presentation only when the state changed.
+        /// </summary>
+        void SyncRailHandOff()
+        {
+            if (_engine?.Player == null || _arSpace == null) return;
+            var ix = _arSpace.Interaction;
+            if (ix == null) return;
+            var rail = ix.PlayerDisk != null ? ix.PlayerDisk.PhaseButtons : null;
+            var inFrame = rail != null && rail.IsShowing && rail.InView;
+            if (inFrame == _railInFrame) return;
+            _railInFrame = inFrame;
+            if (!ArPresentationTarget.IsWearable)
+                UpdateButtonStates();
         }
 
         ArDiskPhaseButtons PlayerPhaseRail()

@@ -34,6 +34,25 @@ namespace WRLDZ.Presentation.ArInteraction
 
         const float FlashTime = 0.22f;
 
+        /// <summary>Key centres at least this far inside the frame's sides / top, and above this share of its height at the
+        /// bottom, to come into view. The bottom keeps clear of the 3D hand fan (a world fan at a fixed offset under the eye:
+        /// its highest card is ~9 % of the frame's height in the q9d captures) and the thumb chips.</summary>
+        const float FrameInSide = 0.04f, FrameInBottom = 0.12f;
+
+        /// <summary>Out of view again once a key centre crosses these (the hysteresis: half a key off the edge, or into the fan).</summary>
+        const float FrameOutSide = 0f, FrameOutBottom = 0.07f;
+
+        /// <summary>A phase key at least this share of the frame's short side tall (walked far off, the keys are specks).</summary>
+        const float MinKeyShare = 0.018f;
+
+        /// <summary>The keys' face at most ~75° off the line to the eye (edge-on, or seen from under the disk, they don't read).</summary>
+        const float MinFacing = 0.25f;
+
+        /// <summary>A new in-view state counts once it has held this long (a summon / attack camera beat sweeping past).</summary>
+        const float FrameSettle = 0.2f;
+
+        static readonly Vector3[] Corners = new Vector3[4];
+
         static readonly ArDiskPhaseKind[] Kinds =
         {
             ArDiskPhaseKind.Battle, ArDiskPhaseKind.Main2, ArDiskPhaseKind.End,
@@ -76,6 +95,8 @@ namespace WRLDZ.Presentation.ArInteraction
         bool _restartShown = true;
         bool _flipped;
         bool _main1Mode;
+        bool _inView;
+        float _frameFlipAt = -1f;
 
         public Transform Root => transform;
 
@@ -84,6 +105,14 @@ namespace WRLDZ.Presentation.ArInteraction
 
         /// <summary>True while the disk is deployed and the panel is on it.</summary>
         public bool IsShowing => _deployed && (_rig == null || _rig.IsDeployed);
+
+        /// <summary>
+        /// True while the panel is showing and its keys are inside the stage camera's frame, big enough and facing the eye.
+        /// The digital duel (Editor sim, desktop, phone) frames the arena, not the wrist: once the deploy showcase lowers the
+        /// arm the disk is below the frame, so DuelUI keeps its screen chips while this is false and hands the keys to the
+        /// disk when the player looks down at it (free-look, gyro). Lenses ignore it (the disk is the control there).
+        /// </summary>
+        public bool InView => _inView;
 
         public static ArDiskPhaseButtons Create(Transform parent, int layer)
         {
@@ -319,10 +348,16 @@ namespace WRLDZ.Presentation.ArInteraction
             var show = IsShowing;
             if (_panel.gameObject.activeSelf != show)
                 _panel.gameObject.SetActive(show);
-            if (!show) return;
+            if (!show)
+            {
+                _inView = false;
+                _frameFlipAt = -1f;
+                return;
+            }
 
             var cam = ArStageView.FindCamera(transform);
             if (_canvas != null && cam != null) _canvas.worldCamera = cam;
+            TrackFrame(cam);
 
             if (_drag == null)
             {
@@ -356,6 +391,51 @@ namespace WRLDZ.Presentation.ArInteraction
                 k.Cap.color = Color.Lerp(Cap, new Color(a.r * 0.55f, a.g * 0.55f, a.b * 0.55f, 1f), k.Flash);
                 k.Rect.localScale = Vector3.one * (1f - 0.05f * k.Flash);
             }
+        }
+
+        /// <summary><see cref="InView"/>: the frame test with its hysteresis, taken once it has held <see cref="FrameSettle"/>.</summary>
+        void TrackFrame(Camera cam)
+        {
+            var now = KeysInFrame(cam, _inView);
+            if (now == _inView)
+            {
+                _frameFlipAt = -1f;
+                return;
+            }
+
+            if (_frameFlipAt < 0f) _frameFlipAt = Time.unscaledTime;
+            if (Time.unscaledTime - _frameFlipAt < FrameSettle) return;
+            _inView = now;
+            _frameFlipAt = -1f;
+        }
+
+        /// <summary>Every shown key's centre inside the frame (the in or out insets by <paramref name="wasIn"/>), in front of
+        /// the camera, the panel facing it and a phase key tall enough to read. The stage RT is the viewport's shape and fills
+        /// it, so the camera's viewport is the screen's.</summary>
+        bool KeysInFrame(Camera cam, bool wasIn)
+        {
+            if (cam == null || _keys == null) return false;
+            // the window's +Z faces up off the hub, the side the keys read from (the panel canvas reads on its −Z)
+            var toEye = cam.transform.position - transform.position;
+            if (toEye.sqrMagnitude < 1e-8f || Vector3.Dot(transform.forward, toEye.normalized) < MinFacing) return false;
+
+            var side = wasIn ? FrameOutSide : FrameInSide;
+            var bottom = wasIn ? FrameOutBottom : FrameInBottom;
+            foreach (var k in _keys)
+            {
+                if (k == null || k.Go == null || !k.Go.activeInHierarchy) continue;
+                var v = cam.WorldToViewportPoint(k.Rect.position);
+                if (v.z <= cam.nearClipPlane || v.x < side || v.x > 1f - side || v.y < bottom || v.y > 1f - side)
+                    return false;
+            }
+
+            var key = _keys[(int)ArDiskPhaseKind.Battle];
+            if (key == null || key.Rect == null) return false;
+            key.Rect.GetWorldCorners(Corners);   // bottom-left, top-left, top-right, bottom-right
+            var a = cam.WorldToScreenPoint(Corners[0]);
+            var b = cam.WorldToScreenPoint(Corners[1]);
+            var shortSide = Mathf.Min(cam.pixelWidth, cam.pixelHeight);
+            return shortSide > 0 && Vector2.Distance(a, b) >= MinKeyShare * shortSide;
         }
 
         void OnDestroy()
