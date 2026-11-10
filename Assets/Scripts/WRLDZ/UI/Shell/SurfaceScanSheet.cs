@@ -82,6 +82,24 @@ namespace WRLDZ.UI.Shell
             b.Status.color = DuelystUi.TextMuted;
             b.Status.horizontalOverflow = HorizontalWrapMode.Wrap;
 
+            // Q9a (owner 2026-11-10: the remaining menus in the new style): on cosmos glass the step line is a warm-gold
+            // sub-line, the live metres the anime display lettering, the meter a glass strip with a gold fill (lit once the
+            // surface locks: Refresh) and the status line the universe's glass strip
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(body))
+            {
+                var port = WRLDZ.UI.MenuV6.CosmosPaint.PortOf(body);
+                var k = WRLDZ.UI.MenuV6.SheetDraw.CanvasK(body);
+                WRLDZ.UI.MenuV6.CosmosPaint.BodyText(b.Step, port, warm: true);
+                b.Step.alignment = TextAnchor.MiddleCenter;
+                WRLDZ.UI.MenuV6.AnimeType.Title(b.Live, Mathf.RoundToInt(WRLDZ.UI.MenuV6.CosmosPaint.HeadSize(port) * k),
+                    2.6f * k, tracking: 2f * k, upper: false);   // Refresh writes "0.0 m": the unit stays lower case
+                b.Live.alignment = TextAnchor.MiddleCenter;
+                b.Live.verticalOverflow = VerticalWrapMode.Overflow;
+                WRLDZ.UI.MenuV6.CosmosPaint.GoldBar(trackImg, b.MeterFill);
+                WRLDZ.UI.MenuV6.CosmosPaint.StatusStrip(b.Status);
+                b.Status.alignment = TextAnchor.MiddleCenter;
+            }
+
             b.Lock = HubChrome.Capsule(body, "LOCK HERE", onLock, MenuCommandButton.Kind.Gold,
                 centerTitle: true, titleSize: 16);
             b.Rescan = HubChrome.Capsule(body, "RESCAN", onRescan, MenuCommandButton.Kind.Primary,
@@ -133,7 +151,10 @@ namespace WRLDZ.UI.Shell
                 rt.anchorMax = new Vector2(Mathf.Max(0.06f, t), 1f);
                 rt.offsetMin = new Vector2(2f, 2f);
                 rt.offsetMax = new Vector2(-2f, -2f);
-                b.MeterFill.color = ready ? DuelystUi.GoldHot : DuelystUi.Cyan;
+                // Q9a: a cosmos fill is its gold plate (Mount): it lights when ready; a flat colour would show at its cut corners
+                var fp = b.MeterFill.transform.Find("Plate");
+                if (fp != null && fp.TryGetComponent(out WRLDZ.UI.MenuV6.CosmosPlate plate)) plate.Lit = ready;
+                else b.MeterFill.color = ready ? DuelystUi.GoldHot : DuelystUi.Cyan;
             }
 
             if (b.Well != null)

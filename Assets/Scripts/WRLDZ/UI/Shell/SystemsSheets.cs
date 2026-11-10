@@ -717,12 +717,18 @@ namespace WRLDZ.UI.Shell
         {
             var row = new GameObject("Referobot", typeof(RectTransform), typeof(LayoutElement), typeof(Image));
             row.transform.SetParent(host, false);
+            // Q9a (owner 2026-11-10: the remaining menus in the new style): on cosmos glass the referee's plate is a glass
+            // row plate with the gold filament rim, his portrait in a rim-only frame, his name in the anime lettering
+            var cosmos = WRLDZ.UI.MenuV6.CosmosPaint.On(host);
+            var port = cosmos && WRLDZ.UI.MenuV6.CosmosPaint.PortOf(host);
+            var k = cosmos ? WRLDZ.UI.MenuV6.SheetDraw.CanvasK(host) : 1f;
             var le = row.GetComponent<LayoutElement>();
-            le.minHeight = 108f;
-            le.preferredHeight = 108f;
+            le.minHeight = 108f * k;
+            le.preferredHeight = 108f * k;
             var plate = row.GetComponent<Image>();
             plate.raycastTarget = false;
-            HubChrome.QuietFill(plate, new Color(0.04f, 0.06f, 0.10f, 0.72f), null, true);
+            if (cosmos) WRLDZ.UI.MenuV6.CosmosPaint.Cell(plate, false, 10f);
+            else HubChrome.QuietFill(plate, new Color(0.04f, 0.06f, 0.10f, 0.72f), null, true);
 
             var face = new GameObject("Face", typeof(RectTransform), typeof(Image));
             face.transform.SetParent(row.transform, false);
@@ -735,6 +741,24 @@ namespace WRLDZ.UI.Shell
             img.sprite = StreamingSprite.ReferobotPortrait() ?? UiFoundation.WhiteSprite();
             img.preserveAspect = true;
             img.raycastTarget = false;
+            if (cosmos)
+            {
+                // a square frame where the portrait already sat (centred in its old box), the portrait just inside its rim
+                var side = 108f * k * (0.92f - 0.08f);
+                fr.anchorMin = fr.anchorMax = new Vector2(0.15f, 0.5f);
+                fr.sizeDelta = Vector2.one * (side - 16f * k);
+                var rim = new GameObject("FaceRim", typeof(RectTransform), typeof(CanvasRenderer),
+                    typeof(WRLDZ.UI.MenuV6.CosmosPlate));
+                rim.transform.SetParent(row.transform, false);
+                var rr = rim.GetComponent<RectTransform>();
+                rr.anchorMin = rr.anchorMax = new Vector2(0.15f, 0.5f);
+                rr.sizeDelta = Vector2.one * side;
+                var rp = rim.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+                rp.RimOnly = true;
+                rp.Chamfer = 8f * k;
+                rp.RimPx = Mathf.Max(1.5f, 2f * k);
+                rp.raycastTarget = false;
+            }
 
             var name = FloatingPanel.Body(row.transform, "MR. REFEROBOT", 16);
             name.color = DuelystUi.GoldHot;
@@ -743,6 +767,15 @@ namespace WRLDZ.UI.Shell
             var sub = FloatingPanel.Caption(row.transform, "Referee  ·  dailies  ·  quiz", 13);
             sub.alignment = TextAnchor.UpperLeft;
             FloatingPanel.Place(sub.rectTransform, 0.30f, 0.10f, 0.98f, 0.50f);
+            if (cosmos)
+            {
+                // the name in the button lettering at the rows' size (cream to warm gold), the sub-line in the caption face
+                var size = Mathf.RoundToInt(WRLDZ.UI.MenuV6.CosmosPaint.RowSize(port) * k);
+                WRLDZ.UI.MenuV6.AnimeType.Title(name, size, 2f * k, tracking: 1.2f * k);
+                name.verticalOverflow = VerticalWrapMode.Overflow;   // the body face's Truncate hid the name in its band
+                WRLDZ.UI.MenuV6.AnimeFit.Attach(name, size, Mathf.RoundToInt(size * .6f));
+                WRLDZ.UI.MenuV6.CosmosPaint.Caption(sub, port);
+            }
         }
 
         static void Head(Transform host, string text) => HubChrome.ListHead(host, text);

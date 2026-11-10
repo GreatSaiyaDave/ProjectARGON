@@ -330,9 +330,13 @@ namespace WRLDZ.UI.Shell
         {
             if (img == null) return;
             // Q5: under the cosmos look a glass (or gold) plate, not carved sandstone over lapis
-            if (img.GetComponent<ArcaneButton>() == null && MenuV6.CosmosPaint.On(img.transform))
+            if (MenuV6.CosmosPaint.On(img.transform))
             {
-                MenuV6.CosmosPaint.PlatePaint(img, gold);
+                // Q9a: a capsule's ArcaneButton face too (BAG tabs, ARTIFACTS chips re-paint it on every toggle): its cosmos
+                // plate goes gold / glass in place, never stone + L-ticks
+                if (img.GetComponent<ArcaneButton>() != null) MenuV6.CosmosPaint.FacePaint(img, gold);
+                else MenuV6.CosmosPaint.PlatePaint(img, gold);
+                HideTicks(img.transform);
                 return;
             }
 
@@ -456,6 +460,20 @@ namespace WRLDZ.UI.Shell
             Arm("TickBL_V", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(thick, arm), new Vector2(inset, inset));
             Arm("TickBR_H", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(arm, thick), new Vector2(-inset, inset));
             Arm("TickBR_V", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(thick, arm), new Vector2(-inset, inset));
+        }
+
+        static readonly string[] TickArms =
+            { "TickTL_H", "TickTL_V", "TickTR_H", "TickTR_V", "TickBL_H", "TickBL_V", "TickBR_H", "TickBR_V" };
+
+        /// <summary>Q9a: hides the L-corner arms a face got before the cosmos look came up (CornerTicks shows them again).</summary>
+        static void HideTicks(Transform parent)
+        {
+            if (parent == null) return;
+            foreach (var n in TickArms)
+            {
+                var t = parent.Find(n);
+                if (t != null) t.gameObject.SetActive(false);
+            }
         }
 
         /// <summary>Floating overlay sheet — obsidian slate, sandstone rim, umbrax wash.</summary>
@@ -687,7 +705,12 @@ namespace WRLDZ.UI.Shell
                 title.alignment = TextAnchor.MiddleLeft;
                 title.horizontalOverflow = HorizontalWrapMode.Wrap;
                 title.verticalOverflow = VerticalWrapMode.Truncate;
-                if (v6) title.color = gold ? SanctuaryPaint.Gold : onClick != null ? SanctuaryPaint.Cream : SanctuaryPaint.Muted;
+                if (v6)
+                {
+                    // Q9a: a cosmos row keeps the colour CosmosPaint.Capsule gave it (gold, cream, the dead grey)
+                    if (!MenuV6.CosmosPaint.On(btn.transform))
+                        title.color = gold ? SanctuaryPaint.Gold : onClick != null ? SanctuaryPaint.Cream : SanctuaryPaint.Muted;
+                }
                 else title.color = gold ? EldritchPalette.GoldHot : EldritchPalette.TextCream;
             }
 

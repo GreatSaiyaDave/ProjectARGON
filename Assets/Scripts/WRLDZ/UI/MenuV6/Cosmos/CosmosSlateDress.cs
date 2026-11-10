@@ -15,6 +15,8 @@ namespace WRLDZ.UI.MenuV6
         public static void Apply(MenuV6Stage stage, StageParts parts, List<GameObject> hidden)
         {
             if (stage == null || parts == null) return;
+            // Q9a: the words first (the right slate's rows below stack from their drawn heights)
+            Letter(stage, parts);
             HideRules(parts.SlateL, hidden);
             HideRules(parts.SlateR, hidden);
             Frame(parts.DeckPlaque);
@@ -28,6 +30,195 @@ namespace WRLDZ.UI.MenuV6
                 HideHost(parts, "voice", hidden);
             Quiet(parts.SlateR, "VoiceCap");
             Quiet(parts.SlateR, "Voice");
+        }
+
+        /// <summary>
+        /// Q9a (owner 2026-11-10: "upgrade the remaining menus to be consistent with the new style"; the slates' layout is
+        /// approved, so only the type changes): every Stone text slot on the slates and the deck plaque in the universe's
+        /// lettering, at its own size and place. Names and row titles take the display face, captions, values and lines the
+        /// sub-line face, in the cosmos sheets' colours (<see cref="CosmosLetters"/>). The runs (Lv · title, the companion,
+        /// Chapter n, the deck line) are set again at their new widths with the page's gaps.
+        /// </summary>
+        static void Letter(MenuV6Stage stage, StageParts parts)
+        {
+            var seen = new HashSet<Text>();
+            foreach (var root in new[] { parts.SlateL, parts.SlateR, parts.DeckPlaque != null ? parts.DeckPlaque.transform : null })
+            {
+                if (root == null) continue;
+                foreach (var t in root.GetComponentsInChildren<Text>(true))
+                    if (t != null && seen.Add(t))
+                        LetterOne(stage, t);
+            }
+
+            var port = stage.Kind == MenuLayoutKind.Portrait;
+            var L = stage.Layout;
+            float Col(string sel, string key, float fallback)
+            {
+                var s = L != null ? L.Text(sel, key) : null;
+                return s != null ? s.Rect.width : fallback;
+            }
+
+            Rerun(parts.SlateL, "Meta", Col("meta > div.meta", "·", port ? 300f : 228f), false);
+            if (port)
+            {
+                // the companion line ends before the puzzle medal (MenuV6Stage's own column); the chapter line is centred
+                var cv = L != null ? L.Text("v > div.v", "COMPANION ·") : null;
+                var gem = L != null ? L.LayerById("medal_ring_pz_0") : null;
+                Rerun(parts.SlateL, "Companion", cv != null ? (gem != null ? gem.Rect.x - 8f : cv.Rect.xMax) - cv.Rect.x : 0f, false);
+                Rerun(parts.SlateL, "Chapter", 0f, true);
+            }
+            else
+            {
+                Rerun(parts.SlateL, "Companion", Col("v > div.v", "team Kuriboh ·", 125f), false);
+                Rerun(parts.SlateL, "Chapter", Col("t > div.t", "Chapter", 214f), false);
+            }
+
+            if (parts.DeckPlaque != null)
+                Rerun(parts.DeckPlaque.transform, "DeckLine", Col("s > div.s", "· LP", port ? 300f : 220f), false);
+        }
+
+        /// <summary>Q9a: one slate text by its role (its name in MenuV6Stage). Unknown names keep their type.</summary>
+        static void LetterOne(MenuV6Stage stage, Text t)
+        {
+            switch (t.name)
+            {
+                case "Name":
+                {
+                    // the player's own name in full (the Stone's wider face may have cut it), kept in its column
+                    var full = stage.Data != null ? stage.Data.Name : null;
+                    if (!string.IsNullOrEmpty(full) && t.text != full && t.text.EndsWith("…")) t.text = full;
+                    CosmosLetters.Title(t, true, 2f, false);
+                    CosmosLetters.KeepIn(t, t.rectTransform.rect.width, stage.Kind == MenuLayoutKind.Portrait ? 30 : 24);
+                    return;
+                }
+                case "DeckName":
+                    CosmosLetters.Title(t, true, 1.2f);
+                    return;
+                case "News1":
+                case "News2":
+                case "Event":
+                    CosmosLetters.Title(t, false, .6f);
+                    return;
+                case "Chapter_0":
+                case "Chapter_1":
+                    CosmosLetters.Title(t, false, .6f, false);
+                    return;
+                case "Meta_0":
+                case "DeckLine_0":
+                case "DeckLine_2":
+                    CosmosLetters.Sub(t, AnimeType.WarmGold, keepLine: false);
+                    return;
+                case "Meta_1":
+                case "Companion_0":
+                case "Companion_1":
+                case "DeckLine_1":
+                case "DeckLine_3":
+                    CosmosLetters.Sub(t, AnimeType.SubCream, keepLine: false);
+                    return;
+                case "CompanionCap":
+                case "ArtifactCap":
+                case "NewsCap":
+                case "EventsCap":
+                case "VoiceCap":
+                case "Kicker":
+                case "BoxReading":
+                    CosmosLetters.Sub(t, CosmosLetters.CapGold, true);
+                    return;
+                case "NewsGo":
+                    CosmosLetters.Sub(t, CosmosPaint.Rim, true);
+                    return;
+                case "ChapterSub":
+                case "News1Sub":
+                case "News2Sub":
+                case "EventSub":
+                case "Voice":
+                case "BoxInscription":
+                    CosmosLetters.Sub(t, AnimeType.SubCream);
+                    // the voice's typing rig writes its stored colour while it types: it takes the new one
+                    if (t.name == "Voice" && stage != null && stage.Life != null && stage.Life.Find("voice") is VoiceRig vr) vr.Rebase();
+                    return;
+            }
+        }
+
+        /// <summary>Q9a: a run's pieces (name_0, name_1 ...: MenuV6Stage.Run) set again left to right at their new widths, from
+        /// the first piece's x (or about the run's old centre), the page's gaps kept. A run wider than
+        /// <paramref name="limit"/> (stage px; 0 = none) steps its sizes down together, to 80 %.</summary>
+        static void Rerun(Transform root, string name, float limit, bool centre)
+        {
+            if (root == null) return;
+            var all = root.GetComponentsInChildren<Text>(true);
+            var pieces = new List<Text>();
+            for (var i = 0; i < 8; i++)
+                foreach (var t in all)
+                    if (t != null && t.name == name + "_" + i)
+                    {
+                        pieces.Add(t);
+                        break;
+                    }
+
+            if (pieces.Count == 0) return;
+            var parent = pieces[0].rectTransform.parent as RectTransform;
+            if (parent == null) return;
+            var W = parent.rect.width;
+            if (W <= 1f) return;
+            var n = pieces.Count;
+            var left = new float[n];
+            var gap = new float[n];
+            for (var i = 0; i < n; i++)
+            {
+                var rt = pieces[i].rectTransform;
+                if (rt.parent != parent) return;   // a run never spans two bands
+                left[i] = rt.anchorMin.x * W;
+                if (i == 0) continue;
+                var prev = pieces[i - 1].rectTransform;
+                gap[i] = left[i] - (left[i - 1] + (prev.anchorMax.x - prev.anchorMin.x) * W - 2f);   // Run: rect = width + 2
+            }
+
+            var end = pieces[n - 1].rectTransform.anchorMax.x * W - 2f;
+            var mid = (left[0] + end) * .5f;
+            var w = new float[n];
+            var floor = new int[n];
+            for (var i = 0; i < n; i++) floor[i] = Mathf.Max(8, Mathf.RoundToInt(pieces[i].fontSize * .8f));
+            var total = Measure(pieces, gap, w);
+            for (var guard = 0; limit > 0f && total > limit && guard < 24; guard++)
+            {
+                var any = false;
+                for (var i = 0; i < n; i++)
+                {
+                    var t = pieces[i];
+                    if (t.fontSize <= floor[i]) continue;
+                    var ls = t.GetComponent<LetterSpacingEffect>();
+                    if (ls != null) ls.Spacing *= (t.fontSize - 1f) / t.fontSize;
+                    t.fontSize -= 1;
+                    any = true;
+                }
+
+                if (!any) break;
+                total = Measure(pieces, gap, w);
+            }
+
+            var x = centre ? mid - total * .5f : left[0];
+            for (var i = 0; i < n; i++)
+            {
+                if (i > 0) x += w[i - 1] + gap[i];
+                var rt = pieces[i].rectTransform;
+                rt.anchorMin = new Vector2(x / W, rt.anchorMin.y);
+                rt.anchorMax = new Vector2((x + w[i] + 2f) / W, rt.anchorMax.y);
+                rt.offsetMin = new Vector2(0f, rt.offsetMin.y);
+                rt.offsetMax = new Vector2(0f, rt.offsetMax.y);
+            }
+        }
+
+        static float Measure(List<Text> pieces, float[] gap, float[] w)
+        {
+            var total = 0f;
+            for (var i = 0; i < pieces.Count; i++)
+            {
+                w[i] = CosmosLetters.Width(pieces[i]);
+                total += w[i] + (i > 0 ? gap[i] : 0f);
+            }
+
+            return total;
         }
 
         static void HideHost(StageParts parts, string rig, List<GameObject> hidden)
@@ -196,6 +387,116 @@ namespace WRLDZ.UI.MenuV6
             }
 
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Q9a: the universe's lettering (<see cref="AnimeType"/>) on a Stone text slot that keeps its own size and place (the
+    /// main menu's slates, CHOOSE YOUR DUEL's lines). Lines, captions and values take the sub-line face, names and row titles
+    /// the display face, in the cosmos sheets' colours. Each keeps its alpha (a rig or the sheet drives it), its line pitch
+    /// on a wrapped block, and a line that fit its slot stays one line.
+    /// </summary>
+    internal static class CosmosLetters
+    {
+        /// <summary>The cosmos sheets' cap gold (CosmosPaint.Head / SectionCap).</summary>
+        internal static readonly Color CapGold = new(.92f, .78f, .42f, 1f);
+
+        /// <summary>The sub-line face at the Text's own size, in <paramref name="color"/> (its own when null); a cap keeps its
+        /// tracking (<paramref name="keepTracking"/>). Small type gets a thinner keyline (the sheets' lines are 18 px and up).</summary>
+        internal static void Sub(Text t, Color? color = null, bool keepTracking = false, bool keepLine = true)
+        {
+            if (t == null) return;
+            var was = t.color;
+            var one = keepLine && OneLine(t);
+            var pitch = Pitch(t);
+            var ls = t.GetComponent<LetterSpacingEffect>();
+            var track = ls != null ? ls.Spacing : 0f;
+            AnimeType.Sub(t, t.fontSize);
+            if (keepTracking && ls != null) ls.Spacing = track;
+            if (t.TryGetComponent(out InkKeyline key))
+                key.Set(AnimeType.Ink, Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, t.fontSize / 18f)));
+            var c = color ?? was;
+            t.color = new Color(c.r, c.g, c.b, was.a);
+            t.resizeTextForBestFit = false;
+            Repitch(t, pitch);
+            if (one) KeepLine(t);
+        }
+
+        /// <summary>The display face at the Text's own size, its case kept: <paramref name="bands"/> = the cream-to-gold
+        /// bands of a name, else the flat cream of a list row. A title that wrapped in its slot still wraps.</summary>
+        internal static void Title(Text t, bool bands, float tracking, bool keepLine = true)
+        {
+            if (t == null) return;
+            var was = t.color;
+            var wrap = t.horizontalOverflow;
+            var one = keepLine && OneLine(t);
+            var pitch = Pitch(t);
+            var key = t.fontSize > 34 ? AnimeType.KeyTitle : 2f;
+            AnimeType.Title(t, t.fontSize, key, tracking: tracking, upper: false, noBands: !bands);
+            var c = t.color;
+            t.color = new Color(c.r, c.g, c.b, was.a);
+            t.horizontalOverflow = wrap;
+            t.resizeTextForBestFit = false;
+            Repitch(t, pitch);
+            if (one) KeepLine(t);
+        }
+
+        /// <summary>A line's drawn width (its tracking included).</summary>
+        internal static float Width(Text t)
+        {
+            if (t == null || string.IsNullOrEmpty(t.text)) return 0f;
+            var ls = t.GetComponent<LetterSpacingEffect>();
+            return t.preferredWidth + (ls != null ? ls.Spacing * t.text.Length : 0f);
+        }
+
+        /// <summary>One line that fits its rect (no break, not wider than the rect).</summary>
+        static bool OneLine(Text t)
+        {
+            if (t == null || string.IsNullOrEmpty(t.text) || t.text.IndexOf('\n') >= 0) return false;
+            var w = t.rectTransform.rect.width;
+            return w > 1f && Width(t) <= w + 1f;
+        }
+
+        /// <summary>A line that fit its slot in the Stone's face fits it in the new one: stepped down (to 80 %), then left
+        /// on one line rather than broken.</summary>
+        internal static void KeepLine(Text t)
+        {
+            var max = t.rectTransform.rect.width;
+            if (max <= 1f || Width(t) <= max + .5f) return;
+            TextFx.FitWidth(t, max, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .8f)));
+            if (Width(t) > max + .5f) t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        }
+
+        /// <summary>A name kept inside <paramref name="maxWidth"/>: stepped down to <paramref name="minSize"/>, then cut with
+        /// an ellipsis (MenuV6Stage.KeepInColumn's rule).</summary>
+        internal static void KeepIn(Text t, float maxWidth, int minSize)
+        {
+            if (t == null || maxWidth <= 1f) return;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            TextFx.FitWidth(t, maxWidth, minSize);
+            if (Width(t) <= maxWidth) return;
+            var s = t.text;
+            for (var n = s.Length - 1; n > 1; n--)
+            {
+                t.text = s.Substring(0, n).TrimEnd() + "…";
+                if (Width(t) <= maxWidth) return;
+            }
+        }
+
+        /// <summary>The line pitch of a wrapped block (its set line spacing), or -1 when it has none.</summary>
+        static float Pitch(Text t)
+        {
+            var f = t.font;
+            if (f == null || f.fontSize <= 0 || f.lineHeight <= 0 || Mathf.Abs(t.lineSpacing - 1f) < 1e-3f) return -1f;
+            return f.lineHeight * t.fontSize / (float)f.fontSize * t.lineSpacing;
+        }
+
+        static void Repitch(Text t, float pitch)
+        {
+            var f = t.font;
+            if (pitch <= 0f || f == null || f.fontSize <= 0 || f.lineHeight <= 0) return;
+            var natural = f.lineHeight * t.fontSize / (float)f.fontSize;
+            if (natural > 0f) t.lineSpacing = Mathf.Clamp(pitch / natural, .5f, 2f);
         }
     }
 }

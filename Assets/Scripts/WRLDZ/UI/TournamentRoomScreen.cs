@@ -37,6 +37,10 @@ namespace WRLDZ.UI
             FloatingPanel.Place(_status.rectTransform, 0.02f, 0.01f, 0.98f, 0.09f);
             _status.alignment = TextAnchor.MiddleLeft;
             _status.color = DuelystUi.Cyan;
+            // Q9a (owner 2026-11-10: the remaining menus in the new style): on cosmos glass the status line is the
+            // universe's glass strip in the caption face, as the STORY / BAZAAR sheets' status lines are
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(body))
+                WRLDZ.UI.MenuV6.CosmosPaint.StatusStrip(_status);
 
             var hostBtn = HubChrome.Capsule(body, "HOST 4", () => Host(4), MenuCommandButton.Kind.Gold,
                 centerTitle: true, titleSize: 16);
@@ -203,6 +207,14 @@ namespace WRLDZ.UI
             var le = UiFoundation.GetOrAdd<LayoutElement>(btn.gameObject);
             le.minHeight = 56f;
             le.preferredHeight = 56f;
+            // Q9a: a cosmos capsule's lettering is larger; it stands at the cosmos capsule height (as CosmosPaint grows one)
+            if (WRLDZ.UI.MenuV6.CosmosPaint.On(_list))
+            {
+                var h = Mathf.Max(56f, WRLDZ.UI.MenuV6.CosmosPaint.CapsuleMin(WRLDZ.UI.MenuV6.CosmosPaint.PortOf(_list)) *
+                                       WRLDZ.UI.MenuV6.SheetDraw.CanvasK(_list));
+                le.minHeight = h;
+                le.preferredHeight = h;
+            }
         }
     }
 }

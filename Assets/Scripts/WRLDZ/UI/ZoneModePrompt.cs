@@ -82,15 +82,29 @@ namespace WRLDZ.UI
             panel.gameObject.name = "ZoneModePrompt";
             MenuMotion.PlayOn(panel.gameObject, MenuMotion.PopIn(panel.gameObject, MenuMotion.Sheet));
             var host = frame.BodyHost;
+            // Q9a (owner 2026-11-10: the remaining menus in the new style): on cosmos glass CANCEL goes (the footer BACK runs
+            // the same onClose) and the choice rows stand on the body's foot where it was, 0.12 tall at 0.14 steps as before,
+            // so no empty band is left above BACK; the purpose line takes the room above them
+            var cosmos = WRLDZ.UI.MenuV6.CosmosPaint.On(host);
+            var rowsN = kind == MapZoneKind.Raid || kind == MapZoneKind.Tear ? 3 : 2;
+            float SlotY(int i) => 0.06f + 0.14f * i;
 
             var purpose = string.IsNullOrEmpty(flavor)
                 ? MapZoneCatalog.PurposeTitle(kind)
                 : flavor;
             var body = FloatingPanel.Body(host, purpose, 13);
-            var purposeY0 = kind == MapZoneKind.Raid || kind == MapZoneKind.Tear ? 0.78f : 0.70f;
+            var purposeY0 = cosmos ? SlotY(rowsN) + 0.02f
+                : kind == MapZoneKind.Raid || kind == MapZoneKind.Tear ? 0.78f : 0.70f;
             FloatingPanel.Grid.Full(body.rectTransform, purposeY0, 0.98f);
             body.alignment = TextAnchor.UpperCenter;
             body.color = DuelystUi.TextCream;
+            if (cosmos)
+            {
+                // Q9a: the universe's sub-line lettering (cream caption face); the LensGate note and the harvest toast
+                // only swap the words, so they keep it. Centred in its band, which runs down to the choice rows.
+                WRLDZ.UI.MenuV6.CosmosPaint.BodyText(body, WRLDZ.UI.MenuV6.CosmosPaint.PortOf(host));
+                body.alignment = TextAnchor.MiddleCenter;
+            }
 
             var locked = street8000Locked;
             var raidSeats = 1;
@@ -112,11 +126,12 @@ namespace WRLDZ.UI
                 FloatingPanel.Grid.Pair(
                     solo.GetComponent<RectTransform>(),
                     trio.GetComponent<RectTransform>(),
-                    0.62f, 0.74f);
+                    cosmos ? SlotY(2) : 0.62f, cosmos ? SlotY(2) + 0.12f : 0.74f);
             }
 
             // Tear pair lifts to leave room for ZONE MODE above the HARVEST / BOSS row.
-            var enterY0 = kind == MapZoneKind.Raid ? 0.46f : kind == MapZoneKind.Tear ? 0.64f : 0.52f;
+            var enterY0 = cosmos ? SlotY(kind == MapZoneKind.Tear ? 2 : 1)
+                : kind == MapZoneKind.Raid ? 0.46f : kind == MapZoneKind.Tear ? 0.64f : 0.52f;
             var enterY1 = enterY0 + 0.12f;
             // owner 2026-11-02: no phone AR — the AR choice means the lenses; without them it stays shut and says so
             // (the three-choice prompt of GDD:111 stays: ENTER AR / DIGITAL / back)
@@ -178,7 +193,7 @@ namespace WRLDZ.UI
             }
 
             // Q5 (owner 2026-11-02: the old menus in the new style): on cosmos glass a cosmos capsule, not the violet slate
-            if (WRLDZ.UI.MenuV6.CosmosPaint.On(host))
+            if (cosmos)
             {
                 var zm = HubChrome.Capsule(host, "ZONE MODE", OnZoneMode, MenuCommandButton.Kind.Primary,
                     centerTitle: true, titleSize: 18);
@@ -231,15 +246,19 @@ namespace WRLDZ.UI
                 FloatingPanel.Grid.Pair(
                     harvest.GetComponent<RectTransform>(),
                     boss.GetComponent<RectTransform>(),
-                    0.36f, 0.48f);
+                    cosmos ? SlotY(0) : 0.36f, cosmos ? SlotY(0) + 0.12f : 0.48f);
             }
 
-            var cancel = HubChrome.Capsule(host, "CANCEL", () =>
+            // Q9a: the cosmos slate's footer BACK is the way out (it runs onClose); CANCEL stays on the kill-switch frame
+            if (!cosmos)
             {
-                FreeUiKit.PlayClick();
-                onClose?.Invoke();
-            }, MenuCommandButton.Kind.Secondary, centerTitle: true, titleSize: 16);
-            FloatingPanel.Grid.Full(cancel.GetComponent<RectTransform>(), 0.06f, 0.18f);
+                var cancel = HubChrome.Capsule(host, "CANCEL", () =>
+                {
+                    FreeUiKit.PlayClick();
+                    onClose?.Invoke();
+                }, MenuCommandButton.Kind.Secondary, centerTitle: true, titleSize: 16);
+                FloatingPanel.Grid.Full(cancel.GetComponent<RectTransform>(), 0.06f, 0.18f);
+            }
 
             return panel;
         }

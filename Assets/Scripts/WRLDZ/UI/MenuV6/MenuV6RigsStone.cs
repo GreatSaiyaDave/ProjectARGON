@@ -294,6 +294,13 @@ namespace WRLDZ.UI.MenuV6
         int _lastChars = -1;
         float _lastOpacity = -1f;
 
+        /// <summary>Q9a: the line's colour is taken again (the universe re-letters the line after the rig was built; the typing
+        /// writes the stored colour every frame it changes).</summary>
+        internal void Rebase()
+        {
+            if (_line != null) _lineColor = _line.color;
+        }
+
         public override bool Build(RigContext ctx, object host, Rect frame)
         {
             Init("voice", ctx, host, frame);

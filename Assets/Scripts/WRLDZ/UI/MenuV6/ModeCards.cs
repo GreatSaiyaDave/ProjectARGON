@@ -412,6 +412,8 @@ namespace WRLDZ.UI.MenuV6
             }
 
             _sub = Label(c, "Subtitle", SheetData.Spec(texts, "phs"), SubText, StageRect);
+            // Q9a: over the universe the sheet's lines are in the sub-line face too (its header's sub-line, spaced as the page)
+            if (Universe()) CosmosLetters.Sub(_sub, AnimeType.SubCream, true);
             // the door's light seen through the sheet
             _doorLight = SheetDraw.Part(c, "DoorLight", RJ.D(parts, "door_light"), StageRect);
             // the cards, clipped to the inner line (its bounding rect)
@@ -424,7 +426,12 @@ namespace WRLDZ.UI.MenuV6
             var glow = RJ.D(duel, "glow");
             for (var i = 0; i < 3; i++) _cards[i] = BuildCard(clip, inner, i, cards != null && i < cards.Count ? cards[i] : null, glow,
                 faces != null && i < faces.Count ? faces[i] : null);
-            for (var i = 0; i < 3; i++) _caps[i] = Label(c, "Cap" + i, SheetData.Spec(texts, "c3cap", null, i), Caps[i], StageRect);
+            for (var i = 0; i < 3; i++)
+            {
+                _caps[i] = Label(c, "Cap" + i, SheetData.Spec(texts, "c3cap", null, i), Caps[i], StageRect);
+                if (Universe()) CosmosLetters.Sub(_caps[i], AnimeType.SubCream);
+            }
+
             var bspec = SheetData.Spec(texts, "beg");
             if (bspec == null) bspec = RJ.D(RJ.D(J, "texts"), "duelBegins");
             if (bspec != null)
@@ -434,6 +441,8 @@ namespace WRLDZ.UI.MenuV6
                 slot.Rect = new Rect(_F.center.x - 420, r.y, 840, r.height);
                 slot.Align = "center";
                 _begins = TextFx.Label(c, "Begins", slot, "", StageRect);
+                // Q9a: the pick's beat line too (its tracking still eases in, Draw)
+                if (_begins != null && Universe()) CosmosLetters.Sub(_begins, AnimeType.SubCream, true, false);
                 if (_begins != null)
                 {
                     _beginsSize = _begins.fontSize;
@@ -447,8 +456,35 @@ namespace WRLDZ.UI.MenuV6
             // the stand-in note (the placeholder rule, D17)
             var noteHost = SheetDraw.Stretch(c, "Note");
             _note = SheetDraw.Group(noteHost.gameObject);
-            SheetDraw.Part(noteHost, "Plate", RJ.D(parts, "vsnote_plate"), StageRect);
-            Label(noteHost, "Text", SheetData.Spec(texts, "vsnote"), NoteText, StageRect);
+            var notePlate = SheetDraw.Part(noteHost, "Plate", RJ.D(parts, "vsnote_plate"), StageRect);
+            var note = Label(noteHost, "Text", SheetData.Spec(texts, "vsnote"), NoteText, StageRect);
+            if (Universe()) CosmosNote(notePlate, note);
+        }
+
+        /// <summary>Q9a: the stand-in note over the universe: its strip a cosmos glass plate at the same rect (a sheet's status
+        /// strip), its words in the sub-line face, as quiet as the page's (its alpha kept).</summary>
+        static void CosmosNote(Image plate, Text note)
+        {
+            if (plate != null && plate.transform.parent != null)
+            {
+                var go = new GameObject("CosmosPlate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+                go.transform.SetParent(plate.transform.parent, false);
+                go.transform.SetSiblingIndex(plate.transform.GetSiblingIndex());
+                var src = plate.rectTransform;
+                var rt = (RectTransform)go.transform;
+                rt.anchorMin = src.anchorMin;
+                rt.anchorMax = src.anchorMax;
+                rt.pivot = src.pivot;
+                rt.offsetMin = src.offsetMin;
+                rt.offsetMax = src.offsetMax;
+                var p = go.GetComponent<CosmosPlate>();
+                p.Look = CosmosPlate.Style.Glass;
+                p.Chamfer = 8f;
+                p.raycastTarget = false;
+                plate.gameObject.SetActive(false);
+            }
+
+            CosmosLetters.Sub(note, AnimeType.SubCream, true);
         }
 
         Card BuildCard(RectTransform clip, Rect inner, int i, object spec, object glow, object faceTexts)
@@ -589,6 +625,11 @@ namespace WRLDZ.UI.MenuV6
                     slot.NoWrap = true;
                     var t = TextFx.Label(host, "Item", slot, text, StageRect);
                     if (t == null) continue;
+                    // Q9a: over the universe in the sub-line face before it is measured: the kicker in the cap gold (its
+                    // tracking kept), the count and LP in warm gold, the rest cream
+                    if (Universe())
+                        CosmosLetters.Sub(t, spec == bSpec ? CosmosLetters.CapGold : spec == emSpec ? AnimeType.WarmGold : AnimeType.SubCream,
+                            spec == bSpec, false);
                     var ls = t.GetComponent<LetterSpacingEffect>();
                     var w = t.preferredWidth + (ls != null ? ls.Spacing * text.Length : 0f);
                     built.Add((t.rectTransform, w));
@@ -613,13 +654,19 @@ namespace WRLDZ.UI.MenuV6
             var host = SheetDraw.Stretch(c, "Sig");
             _sig = SheetDraw.Group(host.gameObject);
             SheetDraw.Part(host, "You", RJ.D(parts, "sig_you"), StageRect);
-            Label(host, "YouText", SheetData.Spec(texts, "c"), "YOU", StageRect);
+            var you = Label(host, "YouText", SheetData.Spec(texts, "c"), "YOU", StageRect);
             var ln = RJ.D(parts, "sig_ln");
             var lr = RJ.R(ln, "rect");
             SheetDraw.Part(host, "LineL", ln, StageRect);
             SheetDraw.PartAt(host, "LineR", ln, new Rect(2 * _F.center.x - lr.xMax, lr.y, lr.width, lr.height), StageRect);
             SheetDraw.Part(host, "Opp", RJ.D(parts, "sig_opp"), StageRect);
-            Label(host, "OppText", SheetData.Spec(texts, "c o"), "OPP", StageRect);
+            var opp = Label(host, "OppText", SheetData.Spec(texts, "c o"), "OPP", StageRect);
+            // Q9a: YOU and OPP in the sub-line face, each in its own colour (they pair with their marks) and tracking
+            if (Universe())
+            {
+                CosmosLetters.Sub(you, null, true);
+                CosmosLetters.Sub(opp, null, true);
+            }
             // STAY: rest, hover and press plates (the page's .stay, :hover, .press)
             var stay = RJ.D(parts, "stay");
             _stayRect = RJ.R(stay, "rect");
@@ -655,6 +702,28 @@ namespace WRLDZ.UI.MenuV6
                         { (new Color(.30f, .14f, .04f, 1f), 0f, .52f), (new Color(.16f, .07f, .02f, 1f), .52f, 1f) });
                 TextFx.FitWidth(t, Mathf.Max(10f, _stayRect.width - 16f), 16);
             }
+
+            if (Universe()) CosmosStay(go);
+        }
+
+        /// <summary>Q9a: STAY on the cosmos gold plate, as QUIT's STAY (QuitSheet.CosmosButton): the stone plate and its hover /
+        /// press sprites go (Draw no longer swaps them), the button's clear face stays the hit area, the plate lights under the
+        /// pointer.</summary>
+        void CosmosStay(GameObject stay)
+        {
+            if (stay == null) return;
+            if (_stayPlate != null) _stayPlate.gameObject.SetActive(false);
+            _stayPlate = null;
+            var go = new GameObject("CosmosPlate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            go.transform.SetParent(stay.transform, false);
+            go.transform.SetAsFirstSibling();
+            UiTheme.Stretch(go.GetComponent<RectTransform>());
+            var p = go.GetComponent<CosmosPlate>();
+            p.Look = CosmosPlate.Style.Gold;
+            p.Chamfer = 10f;
+            p.raycastTarget = false;
+            if (!stay.TryGetComponent(out CosmosPlateHover hover)) hover = stay.AddComponent<CosmosPlateHover>();
+            hover.Plate = p;
         }
 
         /// <summary>Q4d: TOURNEY ROOM, a glass plate centred under the sheet's frame (clear of the YOU · STAY · OPP row): the

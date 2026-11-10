@@ -1011,7 +1011,9 @@ namespace WRLDZ.UI
 
         void Toast(string msg)
         {
-            if (_status != null) _status.text = msg;
+            // Q9a: on the v6 menu through its stage, so the universe's status strip shows with the words (MenuV6Stage.SetStatus)
+            if (_v6 != null && _status == _v6.Status) _v6.SetStatus(msg);
+            else if (_status != null) _status.text = msg;
             Debug.Log("[WRLDZ] Hub: " + msg);
         }
     }

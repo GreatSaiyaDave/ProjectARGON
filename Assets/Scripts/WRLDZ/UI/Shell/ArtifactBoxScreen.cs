@@ -48,6 +48,10 @@ namespace WRLDZ.UI.Shell
             frame = DualMenuPresenter.BuildFrame(
                 modalHost, "ARTIFACTS", "Endless deck box · always with you", Close, presentation);
             var body = frame.BodyHost;
+            // Q9a (owner 2026-11-10: the remaining menus in the new style): over the universe the faces and the inspect sheet
+            // wear cosmos glass and the anime lettering (the chips follow HubChrome.PaintPlate); elsewhere nothing changes
+            var cosmos = MenuV6.CosmosPaint.On(body);
+            var port = cosmos && MenuV6.CosmosPaint.PortOf(body);
             var acc = AppSession.Instance != null ? AppSession.Instance.Account : null;
             acc?.EnsureInventory();
             if (acc?.progress != null && acc.inventory != null)
@@ -144,7 +148,7 @@ namespace WRLDZ.UI.Shell
                 FillGrid(content.transform, acc, filter, focusDefId, ar, (def, inst) =>
                 {
                     inspectGo = ShowInspect(frame.Root, inspectGo, def, inst, ar, HideInspect);
-                });
+                }, cosmos, port);
             };
             rebuild();
             return frame.Root;
@@ -181,7 +185,7 @@ namespace WRLDZ.UI.Shell
         }
 
         static void FillGrid(Transform host, LocalAccountStore.Account acc, Filter filter, string focusDefId,
-            bool ar, Action<ArtifactDef, ArtifactInstance> onInspect)
+            bool ar, Action<ArtifactDef, ArtifactInstance> onInspect, bool cosmos = false, bool port = false)
         {
             var inv = acc?.inventory;
             var instances = inv?.artifactDeckBox?.instances ?? Array.Empty<ArtifactInstance>();
@@ -203,6 +207,7 @@ namespace WRLDZ.UI.Shell
                 le.minHeight = ar ? 72 : 96;
                 le.preferredWidth = 280;
                 le.minWidth = 200;
+                if (cosmos) MenuV6.CosmosPaint.BodyText(empty, port);   // Q9a: the caption face
                 return;
             }
 
@@ -210,17 +215,22 @@ namespace WRLDZ.UI.Shell
             {
                 var inst = shown[i];
                 var def = ArtifactCatalog.Get(inst.defId);
-                var face = BuildFace(host, def, inst, ar, () => onInspect?.Invoke(def, inst));
+                var face = BuildFace(host, def, inst, ar, () => onInspect?.Invoke(def, inst), cosmos, port);
                 if (string.Equals(inst.defId, focusDefId, StringComparison.OrdinalIgnoreCase))
                 {
-                    var img = face.GetComponent<Image>();
-                    if (img != null) img.color = new Color(1f, 0.92f, 0.7f, 1f);
+                    // Q9a: on cosmos the focused card's glass lights (a tint would show the cleared frame again)
+                    if (cosmos) MenuV6.CosmosPaint.Cell(face.GetComponent<Button>(), true, 10f);
+                    else
+                    {
+                        var img = face.GetComponent<Image>();
+                        if (img != null) img.color = new Color(1f, 0.92f, 0.7f, 1f);
+                    }
                 }
             }
         }
 
         static GameObject BuildFace(Transform parent, ArtifactDef def, ArtifactInstance inst, bool ar,
-            Action onClick)
+            Action onClick, bool cosmos = false, bool port = false)
         {
             var go = new GameObject(def?.id ?? "artifact", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
@@ -234,6 +244,8 @@ namespace WRLDZ.UI.Shell
             btn.transition = Selectable.Transition.None;
             if (onClick != null)
                 btn.onClick.AddListener(() => onClick());
+            // Q9a: on cosmos a glass card (the white frame cleared, kept as the hit area), lit under the pointer
+            if (cosmos) MenuV6.CosmosPaint.Cell(btn, false, 10f);
 
             var art = new GameObject("Art", typeof(RectTransform), typeof(Image));
             art.transform.SetParent(go.transform, false);
@@ -276,6 +288,17 @@ namespace WRLDZ.UI.Shell
                 qty.color = DuelystUi.GoldHot;
                 qty.raycastTarget = false;
                 FloatingPanel.Place(qty.rectTransform, 0.12f, 0.03f, 0.88f, 0.10f);
+                if (cosmos) MenuV6.CosmosPaint.Caption(qty, port, warm: true, scale: .75f);
+            }
+
+            if (cosmos)
+            {
+                // Q9a: the name and type line in the caption face, each fitted into its own slot (the type line, like a
+                // card's, steps down further: the orb sits at its end)
+                MenuV6.CosmosPaint.Caption(name, port, scale: .8f, fit: false);
+                MenuV6.AnimeFit.Attach(name, name.fontSize, 8);
+                MenuV6.CosmosPaint.Caption(type, port, scale: .65f, fit: false);
+                MenuV6.AnimeFit.Attach(type, type.fontSize, 6);
             }
 
             return go;
@@ -326,6 +349,22 @@ namespace WRLDZ.UI.Shell
             body.horizontalOverflow = HorizontalWrapMode.Wrap;
             body.verticalOverflow = VerticalWrapMode.Overflow;
             FloatingPanel.Place(body.rectTransform, 0.06f, 0.08f, 0.94f, 0.70f);
+
+            if (MenuV6.CosmosPaint.On(plate))
+            {
+                // Q9a: on cosmos the universe's dim, a rimmed glass sheet, the name in the anime lettering (the size of the
+                // universe's own popup, QUIT), the type line warm gold and the text in the caption face
+                MenuV6.CosmosPaint.Dim(dim);
+                MenuV6.CosmosPaint.Cell(plate.GetComponent<Image>(), false, 18f);
+                var port = MenuV6.CosmosPaint.PortOf(plate);
+                var k = MenuV6.SheetDraw.CanvasK(plate);
+                var size = Mathf.RoundToInt((port ? 46f : 38f) * k);
+                MenuV6.AnimeType.Title(title, size, 2.2f * k, tracking: 1.6f * k, upper: false);
+                title.verticalOverflow = VerticalWrapMode.Overflow;
+                MenuV6.AnimeFit.Attach(title, size, Mathf.RoundToInt(size * .6f));
+                MenuV6.CosmosPaint.Caption(type, port, warm: true);
+                MenuV6.CosmosPaint.BodyText(body, port);
+            }
 
             return go;
         }

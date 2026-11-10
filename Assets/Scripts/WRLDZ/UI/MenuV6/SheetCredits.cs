@@ -287,7 +287,14 @@ namespace WRLDZ.UI.MenuV6
             body.horizontalOverflow = HorizontalWrapMode.Wrap;
             body.verticalOverflow = VerticalWrapMode.Overflow;
             FloatingPanel.Stretch(body.rectTransform, 12f);
-            if (SanctuaryChrome.Under(frame.BodyHost))
+            if (CosmosPaint.On(frame.BodyHost))
+            {
+                // Q9a (owner 2026-11-10: the remaining menus in the new style): on cosmos glass the universe's sub-line
+                // lettering (the caption face, cream), not the Stone's quit slot
+                CosmosPaint.BodyText(body, CosmosPaint.PortOf(frame.BodyHost));
+                body.alignment = TextAnchor.MiddleCenter;
+            }
+            else if (SanctuaryChrome.Under(frame.BodyHost))
             {
                 // the sheets' own body type (texts.quit .txt: El Messiri 500, #C9D6E2)
                 var slot = SanctuaryPaint.Type(frame.BodyHost, "quit", "txt");

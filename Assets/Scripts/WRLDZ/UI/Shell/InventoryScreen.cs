@@ -43,6 +43,10 @@ namespace WRLDZ.UI.Shell
             public readonly List<Tab> TabIds = new();
             public Button PackBtn, UnpackBtn, EditBtn, DeleteBtn;
             public GameObject ActionRow;
+
+            // Q9a: the sheet sits over the universe (its cosmos look), its canvas portrait, the fill bar's track
+            public bool Cosmos, Port;
+            public Image FillTrack;
         }
 
         public static RectTransform Build(Transform modalHost, Action onClose, UiPresentation? force = null)
@@ -65,6 +69,10 @@ namespace WRLDZ.UI.Shell
                 Root = frame.Root
             };
             var body = frame.BodyHost;
+            // Q9a (owner 2026-11-10: the remaining menus in the new style): over the universe the cells, wallet, fill bar,
+            // holsters and inspect pane wear cosmos glass and the anime lettering; elsewhere nothing changes
+            st.Cosmos = MenuV6.CosmosPaint.On(body);
+            st.Port = st.Cosmos && MenuV6.CosmosPaint.PortOf(body);
 
             BuildTabs(body, st, ar);
             BuildCurrencyAndFill(body, st, ar);
@@ -187,6 +195,13 @@ namespace WRLDZ.UI.Shell
             FloatingPanel.Place(st.FillLabel.rectTransform, 0.06f, 0.52f, 0.94f, 0.94f);
             st.FillLabel.alignment = TextAnchor.MiddleCenter;
             st.FillLabel.color = DuelystUi.GoldHot;
+            st.FillTrack = tImg;
+            if (st.Cosmos)
+            {
+                // Q9a: the meter a glass cell beside the wallet's, its count in the caption face (Rebuild paints the gold bar)
+                MenuV6.CosmosPaint.Cell(fillHost.GetComponent<Image>(), false);
+                MenuV6.CosmosPaint.Caption(st.FillLabel, st.Port, warm: true, scale: .8f);
+            }
         }
 
         static void WalletChip(Transform parent, Sprite icon, string prefix, State st, Func<string> focusDefId)
@@ -196,7 +211,9 @@ namespace WRLDZ.UI.Shell
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
             img.raycastTarget = true;
-            HubChrome.PaintChip(img, DuelystUi.Gold);
+            // Q9a: a glass chip (lit under the pointer) on cosmos, not the flat quiet fill
+            if (st.Cosmos) MenuV6.CosmosPaint.Cell(go.GetComponent<Button>(), false);
+            else HubChrome.PaintChip(img, DuelystUi.Gold);
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
             btn.transition = Selectable.Transition.None;
@@ -225,6 +242,9 @@ namespace WRLDZ.UI.Shell
             FloatingPanel.Place(t.rectTransform, 0.30f, 0.08f, 0.96f, 0.92f);
             t.alignment = TextAnchor.MiddleCenter;
             t.color = DuelystUi.GoldHot;
+            // Q9a: the amount on one line in the caption face, fitted to the chip (the body face was cut to nothing in
+            // landscape and wrapped under its sign in portrait)
+            if (st.Cosmos) MenuV6.CosmosPaint.Caption(t, st.Port, warm: true);
         }
 
         static void BuildInspect(Transform detail, State st, bool ar)
@@ -254,6 +274,19 @@ namespace WRLDZ.UI.Shell
             FloatingPanel.Place(st.InspectBlurb.rectTransform, 0.14f, 0.08f, 0.62f, 0.52f);
             st.InspectBlurb.color = DuelystUi.TextMuted;
             st.InspectBlurb.alignment = TextAnchor.UpperLeft;
+            if (st.Cosmos)
+            {
+                // Q9a: the pane a glass plate (its rim stands in for the gold rule), as the 3D bag's own detail plate: the
+                // name in the anime lettering, fitted to its slot; the words in the caption face
+                MenuV6.CosmosPaint.Cell(pane.GetComponent<Image>(), false, 14f);
+                rule.SetActive(false);
+                var k = MenuV6.SheetDraw.CanvasK(pane);
+                var size = Mathf.RoundToInt(MenuV6.CosmosPaint.RowSize(st.Port) * k);
+                MenuV6.AnimeType.Title(st.InspectName, size, 1.8f * k, tracking: 1.2f * k, upper: false);
+                st.InspectName.verticalOverflow = VerticalWrapMode.Overflow;
+                MenuV6.AnimeFit.Attach(st.InspectName, size, Mathf.RoundToInt(size * .6f));
+                MenuV6.CosmosPaint.BodyText(st.InspectBlurb, st.Port);
+            }
 
             st.ActionRow = new GameObject("Actions", typeof(RectTransform));
             st.ActionRow.transform.SetParent(pane, false);
@@ -370,12 +403,17 @@ namespace WRLDZ.UI.Shell
                 frt.anchorMax = new Vector2(Mathf.Max(0.02f, t), 1f);
                 frt.offsetMin = new Vector2(2f, 2f);
                 frt.offsetMax = new Vector2(-2f, -2f);
+                // Q9a: a gold plate on a glass track, bright when the case is full
+                if (st.Cosmos) MenuV6.CosmosPaint.GoldBar(st.FillTrack, st.FillBar, vm.BackpackUnlocked && used >= total);
             }
 
             if (st.FillLabel != null)
+            {
                 st.FillLabel.text = vm.BackpackUnlocked
                     ? $"{used}/{total}  ·  {vm.PackW}×{vm.PackH}"
                     : "LOCKED";
+                Refit(st.FillLabel);
+            }
 
             var showGrid = st.Tab == Tab.Case || st.Tab == Tab.Pockets;
             if (st.ListPane != null) st.ListPane.gameObject.SetActive(!showGrid);
@@ -413,6 +451,14 @@ namespace WRLDZ.UI.Shell
             var val = wallet.GetChild(index).Find("Val");
             var t = val != null ? val.GetComponent<Text>() : null;
             if (t != null) t.text = text;
+            Refit(t);
+        }
+
+        /// <summary>Q9a: a cosmos caption fits its width again after its words change (AnimeFit only re-fits on a new width);
+        /// a Text without AnimeFit (every other look) is left alone.</summary>
+        static void Refit(Text t)
+        {
+            if (t != null && t.TryGetComponent(out MenuV6.AnimeFit f)) MenuV6.AnimeFit.Attach(t, f.BaseSize, f.MinSize);
         }
 
         static void BuildCaseTab(State st)
@@ -570,10 +616,15 @@ namespace WRLDZ.UI.Shell
                 img.color = filled
                     ? new Color(0.28f, 0.22f, 0.08f, 0.72f)
                     : new Color(0.08f, 0.10f, 0.14f, 0.72f);
-                var ol = go.AddComponent<Outline>();
-                ol.effectColor = filled ? MenuCommandButton.EdgeGold : MenuCommandButton.EdgeSecondary;
-                ol.effectDistance = new Vector2(1.2f, -1.2f);
-                ol.useGraphicAlpha = false;
+                // Q9a: on cosmos a glass holster, lit while a deck box is in it
+                if (st.Cosmos) MenuV6.CosmosPaint.Cell(go.GetComponent<Button>(), filled, 12f);
+                else
+                {
+                    var ol = go.AddComponent<Outline>();
+                    ol.effectColor = filled ? MenuCommandButton.EdgeGold : MenuCommandButton.EdgeSecondary;
+                    ol.effectDistance = new Vector2(1.2f, -1.2f);
+                    ol.useGraphicAlpha = false;
+                }
 
                 var ico = new GameObject("I", typeof(RectTransform), typeof(Image));
                 ico.transform.SetParent(go.transform, false);
@@ -598,6 +649,13 @@ namespace WRLDZ.UI.Shell
                 body.color = filled ? DuelystUi.TextCream : DuelystUi.TextMuted;
                 body.horizontalOverflow = HorizontalWrapMode.Wrap;
                 body.verticalOverflow = VerticalWrapMode.Truncate;
+                if (st.Cosmos)
+                {
+                    // Q9a: the pocket number and its deck box in the caption face, one line each, fitted to the holster
+                    MenuV6.CosmosPaint.Caption(title, st.Port, warm: true, scale: .85f);
+                    MenuV6.CosmosPaint.Caption(body, st.Port);
+                    if (!filled) body.color = new Color(.62f, .6f, .56f, 1f);   // the cosmos rows' dead grey
+                }
 
                 go.GetComponent<Button>().onClick.AddListener(() =>
                 {
@@ -615,6 +673,7 @@ namespace WRLDZ.UI.Shell
             note.alignment = TextAnchor.MiddleCenter;
             note.color = DuelystUi.TextMuted;
             note.horizontalOverflow = HorizontalWrapMode.Wrap;
+            if (st.Cosmos) MenuV6.CosmosPaint.BodyText(note, st.Port);   // Q9a: the caption face, wrapping
 
             ShowInspect(st, ImagineAssets.IconDeck(), "Clothing holsters",
                 "One deck box per pocket. Tap a holster to cycle.",
@@ -742,6 +801,7 @@ namespace WRLDZ.UI.Shell
             if (st.InspectIcon != null)
                 st.InspectIcon.sprite = icon ?? ImagineAssets.IconBag() ?? UiFoundation.WhiteSprite();
             if (st.InspectName != null) st.InspectName.text = name ?? "";
+            Refit(st.InspectName);
             if (st.InspectBlurb != null) st.InspectBlurb.text = blurb ?? "";
             var ar = st.Presentation == UiPresentation.ArDiskHolo;
             var any = (showPack || showUnpack) && !ar || showEdit || showDelete;
@@ -922,7 +982,7 @@ namespace WRLDZ.UI.Shell
                     : new Color(0.05f, 0.05f, 0.07f, 0.55f),
                     live ? null : "locked",
                     live ? null : () => Select(st, PickKind.Locked, 0),
-                    null, null);
+                    null, null, st, plateAlpha: live ? .6f : .3f);
             }
 
             if (items == null) return;
@@ -956,13 +1016,18 @@ namespace WRLDZ.UI.Shell
                     ? SoulCaption(it)
                     : (it.gridW >= 2 ? it.label : null);
                 PlaceCell(host, it.gridX, it.gridY, it.gridW, it.gridH, maxW, maxH, tint,
-                    it.label, tap, SpriteForPackItem(it), label);
+                    it.label, tap, SpriteForPackItem(it), label, st, selected);
             }
         }
 
+        /// <summary>One case cell. Q9a: under the universe (<paramref name="st"/>.Cosmos) a glass cell, lit while
+        /// <paramref name="lit"/> (the picked thing), its plate at <paramref name="plateAlpha"/> (empty and locked cells sit
+        /// back), its caption in the caption face; otherwise the flat tinted square as before.</summary>
         static void PlaceCell(Transform host, int x, int y, int w, int h, int maxW, int maxH,
-            Color tint, string name, Action onClick, Sprite icon, string caption)
+            Color tint, string name, Action onClick, Sprite icon, string caption,
+            State st = null, bool lit = false, float plateAlpha = 1f)
         {
+            var cosmos = st != null && st.Cosmos;
             w = Mathf.Max(1, w);
             h = Mathf.Max(1, h);
             var go = new GameObject(string.IsNullOrEmpty(name) ? $"c{x}_{y}" : name,
@@ -982,12 +1047,19 @@ namespace WRLDZ.UI.Shell
             img.sprite = UiFoundation.WhiteSprite();
             img.color = tint;
             img.raycastTarget = onClick != null;
+            Button btn = null;
             if (onClick != null)
             {
-                var btn = go.AddComponent<Button>();
+                btn = go.AddComponent<Button>();
                 btn.targetGraphic = img;
                 btn.transition = Selectable.Transition.None;
                 btn.onClick.AddListener(() => onClick());
+            }
+
+            if (cosmos)
+            {
+                var plate = btn != null ? MenuV6.CosmosPaint.Cell(btn, lit, 6f) : MenuV6.CosmosPaint.Cell(img, lit, 6f);
+                if (plate != null) plate.color = new Color(1f, 1f, 1f, Mathf.Clamp01(plateAlpha));
             }
 
             if (icon != null)
@@ -1010,6 +1082,7 @@ namespace WRLDZ.UI.Shell
             t.color = DuelystUi.TextCream;
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Truncate;
+            if (cosmos) MenuV6.CosmosPaint.Caption(t, st.Port, scale: .8f);
         }
 
         static Sprite SpriteForPackItem(BackpackItem it) => it.Kind switch

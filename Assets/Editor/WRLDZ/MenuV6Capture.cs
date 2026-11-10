@@ -58,7 +58,8 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
-            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") || phase.StartsWith("q7") || phase.StartsWith("q8") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts
+            phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") || phase.StartsWith("q7") || phase.StartsWith("q8") ||
+            phase.StartsWith("q9") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts; Q9a: + every universe sheet, both plans
             phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") || phase.StartsWith("q6") || phase.StartsWith("q7") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
         const string RunnerName = "MenuV6CaptureRunner";
 
@@ -510,6 +511,11 @@ namespace WRLDZ.EditorTools
             // Q7: no floating piece reaches his eye over three minutes of menu time; the Ring is gone (both plans)
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q7"))
                 yield return Q7Checks();
+            // Q9a (owner 2026-11-10: "Work on upgrading the remaining menus to be consistent with the new style"): every
+            // universe sheet the hub opens, their popups, the Tear prompt, CHOOSE YOUR DUEL, FOLD and the menu's status line,
+            // both plans (q9_<lay>_<screen>.png + rects). WORLD MAP and the map shots below still run (q9 >= q7, q5d, q8)
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q9"))
+                yield return Q9Shots();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q2"))
@@ -729,6 +735,355 @@ namespace WRLDZ.EditorTools
             tw = Time.realtimeSinceStartup;
             while (SkyDescent.Running && Time.realtimeSinceStartup - tw < 10f) yield return null;
             _notes.Add("q7: the sky descent " + (SkyDescent.Running ? "is STILL running after 10 s" : "ended"));
+        }
+
+        // ------------------------------------------------------------------ Q9a: every universe sheet
+
+        /// <summary>Q9a (owner 2026-11-10: "Work on upgrading the remaining menus to be consistent with the new style"): on the
+        /// universe (PuzzleMenu.ForceOff false), at 1920×1080 and 1080×2340, each sheet the hub opens through the menu's own
+        /// OpenHubOverlay (as the q5b step), shot once it has settled, with its popups (the ARTIFACTS inspect, CREDITS, the PvAI
+        /// scan create); then the Tear prompt, CHOOSE YOUR DUEL, FOLD and the menu with its status line
+        /// (q9_&lt;lay&gt;_&lt;screen&gt;.png + .rects.json, and a residue line per sheet in the notes). A step that throws is
+        /// noted and closed; the next one starts from a fresh build.</summary>
+        IEnumerator Q9Shots()
+        {
+            using (UniverseOn.Begin())
+            {
+                var e = Q9Step("q9", Q9ShotsBody());
+                while (e.MoveNext()) yield return e.Current;
+            }
+
+            Q9Close();
+        }
+
+        /// <summary>Q9a: the hub's sheets in the survey's order, each with its shot's screen name.</summary>
+        static readonly (MenuId id, string screen)[] Q9Sheets =
+        {
+            (MenuId.Inventory, "bag"), (MenuId.Artifacts, "artifacts"), (MenuId.Challenges, "challenges"),
+            (MenuId.StorySeason, "story"), (MenuId.Bazaar, "bazaar"), (MenuId.Settings, "settings"),
+            (MenuId.ArDuelCreate, "opponent"), (MenuId.ArDuelPvpCreate, "pvp_create"), (MenuId.Tournament, "tourney"),
+            (MenuId.TomeRaid, "tome"), (MenuId.Trade, "trade")
+        };
+
+        const BindingFlags Q9Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+        IEnumerator Q9ShotsBody()
+        {
+            var open = typeof(DuelDiskMenuUI).GetMethod("OpenHubOverlay", Q9Any, null, new[] { typeof(MenuId) }, null);
+            if (open == null) _notes.Add("q9: no DuelDiskMenuUI.OpenHubOverlay(MenuId): no hub sheet shots");
+            foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+            {
+                yield return SetSize(w, h);
+                if (open != null)
+                    foreach (var (id, screen) in Q9Sheets)
+                    {
+                        yield return Q9Step("q9 " + lay + " " + screen, Q9Sheet(open, id, lay, screen));
+                        Q9Close();
+                    }
+
+                yield return Q9Step("q9 " + lay + " tearprompt", Q9Tear(lay));
+                Q9Close();
+                yield return Q9Step("q9 " + lay + " duelchoice", Q9DuelChoice(lay));
+                Q9Close();
+                yield return Q9Step("q9 " + lay + " fold", Q9Fold(lay));
+                Q9Close();
+                yield return Q9Step("q9 " + lay + " menu", Q9Menu(lay));
+                Q9Close();
+            }
+        }
+
+        /// <summary>Q9a: one hub sheet from a fresh build (through the puzzle: the flash, then the sheet's own entrance), and its
+        /// popup where it has one.</summary>
+        IEnumerator Q9Sheet(MethodInfo open, MenuId id, string lay, string screen)
+        {
+            var menu = Rebuild();
+            yield return Wait(2.4f);
+            yield return Q9Compiled();
+            open.Invoke(menu, new object[] { id });
+            yield return Wait(2.8f);
+            var host = menu.HubShell != null ? menu.HubShell.ModalHost : null;
+            var name = "q9_" + lay + "_" + screen;
+            _notes.Add(name + ": " + (host != null && host.childCount > 0 ? Q9Probe(host) : "NO sheet under the hub shell"));
+            yield return ShotEof(name);
+            if (host == null) yield break;
+            Rects(name, host);
+
+            if (id == MenuId.Artifacts)
+            {
+                var face = Q9FirstArtifact(host);
+                if (face == null)
+                {
+                    _notes.Add(name + ": no artifact face to inspect (an empty box?)");
+                    yield break;
+                }
+
+                face.onClick.Invoke();
+                yield return Wait(1.0f);
+                var inspect = Find(host, "Inspect");
+                _notes.Add(name + "_inspect (" + face.name + "): " +
+                           (inspect != null && inspect.gameObject.activeInHierarchy ? Q9Probe(inspect) : "NO Inspect popup"));
+                yield return ShotEof(name + "_inspect");
+                Rects(name + "_inspect", host);
+            }
+            else if (id == MenuId.Settings)
+            {
+                var row = Q9Row(host, SheetCredits.RowLabel);
+                if (row == null)
+                {
+                    _notes.Add(name + ": no ABOUT · " + SheetCredits.RowLabel + " row");
+                    yield break;
+                }
+
+                row.onClick.Invoke();
+                yield return Wait(1.8f);
+                var credits = "q9_" + lay + "_credits";
+                var sheet = Find(host, "PhoneMenu_" + SheetCredits.Title);
+                _notes.Add(credits + ": " + (sheet != null && sheet.gameObject.activeInHierarchy ? Q9Probe(sheet) : "NO PhoneMenu_" + SheetCredits.Title));
+                yield return ShotEof(credits);
+                Rects(credits, host);
+            }
+            else if (id == MenuId.ArDuelCreate)
+            {
+                Button first = null;
+                foreach (var b in host.GetComponentsInChildren<Button>(false))
+                    if (b != null && b.name == "Row" && b.interactable)
+                    {
+                        first = b;
+                        break;
+                    }
+
+                if (first == null)
+                {
+                    _notes.Add(name + ": no duelist row to pick");
+                    yield break;
+                }
+
+                first.onClick.Invoke();   // the pick -> the surface-scan create (OpponentCatalog.Pending: cleared by Q9Close)
+                yield return Wait(2.4f);
+                var pvai = "q9_" + lay + "_pvai_create";
+                var create = Find(host, "PlayerVsAiCreate");
+                _notes.Add(pvai + ": " + (create != null ? Q9Probe(create)
+                    : "NO scan create" + (FindText(host, "LOCKED") ? " (the pick showed its LOCKED line: CanStartConstructedPvAi is false)" : "")));
+                yield return ShotEof(pvai);
+                Rects(pvai, host);
+            }
+        }
+
+        /// <summary>Q9a: the Tear prompt over the universe menu (as the q5a step opens it).</summary>
+        IEnumerator Q9Tear(string lay)
+        {
+            Rebuild();
+            yield return Wait(2.4f);
+            var prompt = WRLDZ.UI.ZoneModePrompt.Open(null, "q9_tear", "Test Tear", null, null, WRLDZ.Core.MapZoneKind.Tear);
+            yield return Wait(1.4f);
+            var name = "q9_" + lay + "_tearprompt";
+            _notes.Add(name + ": " + (prompt != null
+                ? "lens gate " + FindText(prompt.transform, "AR LENSES") + "; " + Q9Probe(prompt.transform) : "NO prompt"));
+            yield return ShotEof(name);
+            if (prompt != null) Rects(name, prompt.transform);
+        }
+
+        /// <summary>Q9a: CHOOSE YOUR DUEL through the DUEL piece (as the q1 step), settled.</summary>
+        IEnumerator Q9DuelChoice(string lay)
+        {
+            var menu = Rebuild();
+            yield return Wait(2.4f);
+            var name = "q9_" + lay + "_duelchoice";
+            var duel = Find(menu.MenuCanvas, "Dest_STORY");   // Q6a: DUEL (the centre door is WORLD MAP)
+            if (duel != null) Click(duel.gameObject);
+            else
+            {
+                // no DUEL piece found: the menu's own handler, as the piece calls it
+                var choice = typeof(DuelDiskMenuUI).GetMethod("OpenDuelChoice", Q9Any, null, Type.EmptyTypes, null);
+                _notes.Add(name + ": no Dest_STORY (DUEL)" + (choice != null ? "; opened through OpenDuelChoice" : "; no OpenDuelChoice either"));
+                if (choice == null) yield break;
+                choice.Invoke(menu, null);
+            }
+
+            yield return Wait(3.2f);
+            var pop = Find(menu.MenuCanvas, "Popover_DuelChoice");
+            _notes.Add(name + ": " + (pop != null ? Q9Probe(pop) : "NO Popover_DuelChoice"));
+            yield return ShotEof(name);
+            Rects(name, menu);
+        }
+
+        /// <summary>Q9a: QUIT's STAY / FOLD sheet (as the q5a step opens it); FOLD (the sign-out) is never pressed.</summary>
+        IEnumerator Q9Fold(string lay)
+        {
+            var menu = Rebuild();
+            yield return Wait(2.4f);
+            var name = "q9_" + lay + "_fold";
+            var quit = typeof(DuelDiskMenuUI).GetMethod("OpenQuitConfirm", Q9Any, null, Type.EmptyTypes, null);
+            if (quit == null)
+            {
+                _notes.Add(name + ": no DuelDiskMenuUI.OpenQuitConfirm()");
+                yield break;
+            }
+
+            quit.Invoke(menu, null);
+            yield return Wait(2.2f);
+            var pop = Find(menu.MenuCanvas, "Popover_QuitConfirm");
+            var door = menu.MenuCanvas.GetComponentInChildren<WRLDZ.UI.MenuV6.FalseDoorFrame>(true);
+            _notes.Add(name + ": " + (door != null ? "cosmos dress " + door.Cosmos : "no door") + "; " +
+                       (pop != null ? Q9Probe(pop) : "NO Popover_QuitConfirm"));
+            yield return ShotEof(name);
+            Rects(name, menu);
+        }
+
+        /// <summary>Q9a: the universe menu, then its status line with two lines the menu itself shows (ShowInventory's and
+        /// OpenAvatarMenus' own words: a short one and a long one).</summary>
+        IEnumerator Q9Menu(string lay)
+        {
+            var menu = Rebuild();
+            yield return Wait(2.6f);
+            yield return Q9Compiled();
+            var name = "q9_" + lay + "_menu";
+            _notes.Add(name + ": " + Q9Status(menu));
+            yield return ShotEof(name);
+            Rects(name, menu);
+            var toast = typeof(DuelDiskMenuUI).GetMethod("Toast", Q9Any, null, new[] { typeof(string) }, null);
+            if (toast == null)
+            {
+                _notes.Add(name + ": no DuelDiskMenuUI.Toast(string): no status shots");
+                yield break;
+            }
+
+            foreach (var (msg, tag) in new[] { ("No account.", "status"), ("Avatar saved. Re-open hub to refresh header portrait.", "status_long") })
+            {
+                toast.Invoke(menu, new object[] { msg });
+                yield return Wait(.6f);   // inside a hub toast's 2.2 s
+                _notes.Add(name + "_" + tag + ": " + Q9Status(menu));
+                yield return ShotEof(name + "_" + tag);
+                Rects(name + "_" + tag, menu);
+            }
+        }
+
+        /// <summary>Q9a: run one step; an exception is noted (never thrown on), and the step ends there.</summary>
+        IEnumerator Q9Step(string label, IEnumerator e)
+        {
+            while (true)
+            {
+                object cur = null;
+                var more = false;
+                try
+                {
+                    more = e.MoveNext();
+                    if (more) cur = e.Current;
+                }
+                catch (Exception ex)
+                {
+                    var why = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                    _notes.Add(label + ": FAILED (" + why.GetType().Name + ": " + why.Message + "); closed, next step");
+                    Debug.LogWarning("[WRLDZ MenuV6Capture] " + label + ": " + why);
+                }
+
+                if (!more) yield break;
+                yield return cur;
+            }
+        }
+
+        /// <summary>Q9a: whatever a step left open: the hub's sheets, the menu's popovers, the Tear prompt, a pending pick.</summary>
+        void Q9Close()
+        {
+            try
+            {
+                WRLDZ.Core.OpponentCatalog.ClearPending();
+                for (var guard = 0; guard < 4; guard++)
+                {
+                    var left = GameObject.Find("ZoneModePromptCanvas");
+                    if (left == null) break;
+                    DestroyImmediate(left);
+                }
+
+                Close(FindAnyObjectByType<DuelDiskMenuUI>());
+            }
+            catch (Exception ex)
+            {
+                _notes.Add("q9 close: " + ex.Message);
+            }
+        }
+
+        static IEnumerator Q9Compiled()
+        {
+            var t0 = Time.realtimeSinceStartup;
+            while (ShaderUtil.anythingCompiling && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+        }
+
+        /// <summary>Q9a: the first artifact face in the ARTIFACTS grid (ArtScroll / Viewport / Content).</summary>
+        static Button Q9FirstArtifact(Transform host)
+        {
+            var scroll = Find(host, "ArtScroll");
+            var content = scroll != null ? Find(scroll, "Content") : null;
+            if (content == null) return null;
+            for (var i = 0; i < content.childCount; i++)
+                if (content.GetChild(i).TryGetComponent(out Button b) && b.isActiveAndEnabled && b.interactable)
+                    return b;
+            return null;
+        }
+
+        /// <summary>Q9a: the live row (its nearest Button) whose words are <paramref name="label"/>.</summary>
+        static Button Q9Row(Transform host, string label)
+        {
+            foreach (var t in host.GetComponentsInChildren<Text>(false))
+            {
+                if (t == null || t.text == null || !string.Equals(t.text.Trim(), label, StringComparison.OrdinalIgnoreCase)) continue;
+                var b = t.GetComponentInParent<Button>();
+                if (b != null && b.interactable) return b;
+            }
+
+            return null;
+        }
+
+        /// <summary>Q9a: what a sheet is drawn with: its frames (the cosmos slate or not), cosmos plates, painter tags and fonts,
+        /// so the residue left to convert reads straight from session.json.</summary>
+        static string Q9Probe(Transform root)
+        {
+            if (root == null) return "nothing";
+            var frames = new List<string>();
+            foreach (var rt in root.GetComponentsInChildren<RectTransform>(false))
+                if (rt != null && rt.name.StartsWith("PhoneMenu_", StringComparison.Ordinal))
+                    frames.Add(rt.name + (rt.Find("CosmosSlate") != null ? " [cosmos slate]"
+                        : rt.GetComponentInChildren<WRLDZ.UI.MenuV6.FalseDoorFrame>(true) != null ? " [false door]" : " [other]"));
+            var plates = root.GetComponentsInChildren<WRLDZ.UI.MenuV6.CosmosPlate>(false).Length;
+            var painted = new Dictionary<string, int>();
+            foreach (var sp in root.GetComponentsInChildren<WRLDZ.UI.MenuV6.SanctuaryPainted>(false))
+                if (sp != null) Q9Count(painted, string.IsNullOrEmpty(sp.Painter) ? "?" : sp.Painter);
+            var fonts = new Dictionary<string, int>();
+            foreach (var t in root.GetComponentsInChildren<Text>(false))
+                if (t != null && t.enabled && !string.IsNullOrEmpty(t.text))
+                    Q9Count(fonts, t.font != null ? t.font.name : "none");
+            return "frames " + (frames.Count == 0 ? "none" : string.Join(", ", frames)) + "; cosmos plates " + plates +
+                   "; painted " + Q9Hist(painted) + "; fonts " + Q9Hist(fonts);
+        }
+
+        /// <summary>Q9a: the menu's status line (words, font, size, colour) and a hub toast if one is up.</summary>
+        static string Q9Status(DuelDiskMenuUI menu)
+        {
+            var st = menu != null ? Find(menu.MenuCanvas, "Status") : null;
+            var t = st != null ? st.GetComponent<Text>() : null;
+            var s = t == null ? "no Status line"
+                : "Status \"" + t.text + "\" " + (t.font != null ? t.font.name : "no font") + " " + t.fontSize + " #" +
+                  ColorUtility.ToHtmlStringRGBA(t.color) + (t.gameObject.activeInHierarchy ? "" : " (hidden)");
+            var shell = menu != null ? menu.HubShell : null;
+            if (shell != null && shell.ToastHost != null && shell.ToastHost.gameObject.activeInHierarchy)
+            {
+                var tt = shell.ToastHost.GetComponentInChildren<Text>(false);
+                s += "; hub toast \"" + (tt != null ? tt.text : "") + "\"";
+            }
+
+            return s;
+        }
+
+        static void Q9Count(Dictionary<string, int> d, string k) => d[k] = d.TryGetValue(k, out var n) ? n + 1 : 1;
+
+        static string Q9Hist(Dictionary<string, int> d)
+        {
+            if (d.Count == 0) return "none";
+            var l = new List<KeyValuePair<string, int>>(d);
+            l.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : string.CompareOrdinal(a.Key, b.Key));
+            var sb = new StringBuilder();
+            foreach (var kv in l) sb.Append(sb.Length > 0 ? " " : "").Append(kv.Key).Append('×').Append(kv.Value);
+            return sb.ToString();
         }
 
         /// <summary>

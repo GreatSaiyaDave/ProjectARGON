@@ -663,6 +663,7 @@ namespace WRLDZ.UI.MenuV6
                 (ImagineAssets.IconDuelCoin(), prog != null ? prog.duelCoin : 0),
                 (ImagineAssets.IconSetEnergy(), prog != null ? prog.setEnergy : 0),
             };
+            var amounts = new Text[items.Length];
             for (var i = 0; i < items.Length; i++)
             {
                 float x0 = .03f + i * .325f, x1 = x0 + .31f;
@@ -686,7 +687,20 @@ namespace WRLDZ.UI.MenuV6
                 tr.anchorMin = new Vector2(x0 + .10f, 0f);
                 tr.anchorMax = new Vector2(x1, 1f);
                 tr.offsetMin = tr.offsetMax = Vector2.zero;
+                // Q9a: an amount stays on one line (a wrapped "9,999,99 / 9" read as two numbers)
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                amounts[i] = t;
             }
+
+            // ...and the three step down together until the widest fits its column, so the strip keeps one size
+            var size = 22;
+            foreach (var a in amounts)
+            {
+                TextFx.FitWidth(a, a.rectTransform.rect.width, 14);
+                size = Mathf.Min(size, a.fontSize);
+            }
+
+            foreach (var a in amounts) a.fontSize = size;
 
             go.SetActive(false);
             return rt;
@@ -758,7 +772,9 @@ namespace WRLDZ.UI.MenuV6
                 var l = UiText(_view.transform, "Label_" + t.Kind, t.Title, 0f, 0f, 0f, 0f);
                 l.rectTransform.anchorMin = l.rectTransform.anchorMax = new Vector2(.5f, .5f);
                 l.rectTransform.sizeDelta = LabelFit.Size;
-                AnimeType.Sub(l, 20);
+                // Q9a: a thing's name in the anime lettering, as the pockets' names (not the serif caption face); a flat face,
+                // so the per-frame colour (gold when picked) still shows
+                AnimeType.Title(l, 22, 1.6f, tracking: 1f, upper: false, noBands: true);
                 l.alignment = TextAnchor.MiddleCenter;
                 // Q2c: a line taller than its box is dropped by Truncate (the q2b capture: active, placed, alpha 1, not drawn)
                 l.verticalOverflow = VerticalWrapMode.Overflow;

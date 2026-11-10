@@ -141,14 +141,22 @@ namespace WRLDZ.UI.MenuV6
         public static void Capsule(Button btn, MenuCommandButton.Kind kind, bool row = false, bool gold = false)
         {
             if (btn == null) return;
+            var cta = kind == MenuCommandButton.Kind.Gold && !row;
+            var danger = kind == MenuCommandButton.Kind.Danger;
+            var style = cta ? CosmosPlate.Style.Gold : danger ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass;
+            Dress(btn, CosmosPlate.Under(btn, style, (row ? 10f : 14f) * K(btn.transform)), kind, row, gold);
+        }
+
+        /// <summary>Q9a: Capsule's dress (plate state, words, hover, tag) on the plate the button wears; FacePaint re-calls it
+        /// on the same plate as a toggle flips.</summary>
+        static void Dress(Button btn, CosmosPlate plate, MenuCommandButton.Kind kind, bool row, bool gold)
+        {
             var t = btn.transform;
             var port = Port(t);
             var k = K(t);
             var cta = kind == MenuCommandButton.Kind.Gold && !row;
             var danger = kind == MenuCommandButton.Kind.Danger;
             var live = btn.interactable;
-            var style = cta ? CosmosPlate.Style.Gold : danger ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass;
-            var plate = CosmosPlate.Under(btn, style, (row ? 10f : 14f) * k);
             if (plate != null)
             {
                 plate.Lit = row && gold;
@@ -192,8 +200,157 @@ namespace WRLDZ.UI.MenuV6
                 if (cta) bt.color = new Color(.16f, .07f, .02f, 1f);
             }
 
-            if (!btn.TryGetComponent(out CosmosPlateHover _)) btn.gameObject.AddComponent<CosmosPlateHover>().Plate = plate;
+            if (!btn.TryGetComponent(out CosmosPlateHover hover)) hover = btn.gameObject.AddComponent<CosmosPlateHover>();
+            hover.Plate = plate;   // Q9a: a re-dress keeps the hover on the plate it restyled
+            if (plate != null) hover.Rest(plate.Lit);
             SanctuaryPainted.Tag(btn, row ? "ListRow" : "Capsule");
+        }
+
+        /// <summary>Q9a: True when <paramref name="t"/>'s canvas is portrait (the <c>port</c> the size helpers take).</summary>
+        public static bool PortOf(Transform t) => Port(t);
+
+        /// <summary>The cosmos plate a capsule or cell already wears (its direct child "Plate"), or null.</summary>
+        static CosmosPlate PlateOf(Transform t)
+        {
+            if (t == null) return null;
+            for (var i = 0; i < t.childCount; i++)
+            {
+                var c = t.GetChild(i);
+                if (c.name == "Plate" && c.TryGetComponent(out CosmosPlate p)) return p;
+            }
+
+            return null;
+        }
+
+        /// <summary>A face a cosmos plate stands in for: clear (it stays the hit area), no slate shader, no outline or shadow
+        /// (an Outline that ignores the graphic's alpha would still draw its box).</summary>
+        static void ClearFace(Image face)
+        {
+            if (face == null) return;
+            if (face.TryGetComponent(out SolidVisionSlate slate))
+            {
+                slate.enabled = false;
+                face.material = null;
+            }
+
+            foreach (var fx in face.GetComponents<Shadow>())
+                if (fx != null) fx.enabled = false;
+            var c = face.color;
+            face.color = new Color(c.r, c.g, c.b, 0f);
+        }
+
+        /// <summary>Q9a: HubChrome.PaintPlate on a capsule's own face (an ArcaneButton: the BAG tabs and ARTIFACTS chips re-paint
+        /// it on every toggle): its plate goes Gold (or Glass) in place and its words follow, as Capsule dresses them; a gold
+        /// list row stays glass and lights instead. A button with no cosmos plate yet gets Capsule; a plain Image PlatePaint.</summary>
+        public static void FacePaint(Image face, bool gold)
+        {
+            if (face == null) return;
+            if (!face.TryGetComponent(out Button btn))
+            {
+                PlatePaint(face, gold);
+                return;
+            }
+
+            var row = btn.TryGetComponent(out CosmosRowFit _);
+            var kind = gold && !row ? MenuCommandButton.Kind.Gold : MenuCommandButton.Kind.Primary;
+            var plate = PlateOf(btn.transform);
+            if (plate == null)
+            {
+                Capsule(btn, kind, row, gold);
+                return;
+            }
+
+            plate.Look = gold && !row ? CosmosPlate.Style.Gold : CosmosPlate.Style.Glass;
+            plate.SetVerticesDirty();
+            ClearFace(face);   // a caller may have shown it again (the BAG tabs set it white first)
+            Dress(btn, plate, kind, row, gold);
+        }
+
+        /// <summary>Q9a: body copy on a cosmos sheet (a purpose line, an inspect blurb, a credits paragraph) in place of
+        /// FloatingPanel.Body / WrldzType / DuelystUi text: the caption face at CaptionSize, cream (warm gold when
+        /// <paramref name="warm"/>), wrapping, never truncated. Keeps the words, rect and alignment; safe to re-call.</summary>
+        public static Text BodyText(Text t, bool port, bool warm = false)
+        {
+            if (t == null) return null;
+            Letter(t, Mathf.RoundToInt(CaptionSize(port) * K(t.transform)), warm);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+
+        /// <summary>Q9a: a one-line caption (a cell's name or count, a readout label, a wallet value) in place of
+        /// FloatingPanel.Caption: the caption face at CaptionSize × <paramref name="scale"/>, cream or warm gold; with
+        /// <paramref name="fit"/> it steps down to its rect's width (to 60 %). Re-call after its words change.</summary>
+        public static Text Caption(Text t, bool port, bool warm = false, float scale = 1f, bool fit = true)
+        {
+            if (t == null) return null;
+            var size = Mathf.Max(8, Mathf.RoundToInt(CaptionSize(port) * K(t.transform) * Mathf.Max(.1f, scale)));
+            Letter(t, size, warm);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            if (fit) AnimeFit.Attach(t, size, Mathf.Max(8, Mathf.RoundToInt(size * .6f)));
+            return t;
+        }
+
+        /// <summary>The sub-line lettering on any Text (an earlier display face's bands and slant go).</summary>
+        static void Letter(Text t, int size, bool warm)
+        {
+            foreach (var e in t.GetComponents<BaseMeshEffect>())
+                if (e is BandFaceEffect || e is AnimeSlant)
+                    Object.DestroyImmediate(e);
+            AnimeType.Sub(t, size);
+            if (warm) t.color = AnimeType.WarmGold;
+            t.resizeTextForBestFit = false;
+        }
+
+        /// <summary>Q9a: a glass cell / chip plate (grid cells, filter chips, small toggles, holsters, a small sheet): a
+        /// CosmosPlate under <paramref name="host"/> (an Image or a Button; its own face goes clear and stays the hit area),
+        /// <paramref name="chamfer"/> in stage px, Lit while selected, lit under the pointer when the host is a button.
+        /// Re-calls restyle the same plate. Returns the plate.</summary>
+        public static CosmosPlate Cell(Component host, bool lit, float chamfer = 8f,
+            CosmosPlate.Style look = CosmosPlate.Style.Glass)
+        {
+            if (host == null) return null;
+            var go = host.gameObject;
+            var p = PlateOf(go.transform);
+            if (p == null)
+            {
+                var pg = new GameObject("Plate", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate),
+                    typeof(LayoutElement));
+                pg.transform.SetParent(go.transform, false);
+                pg.transform.SetAsFirstSibling();
+                pg.GetComponent<LayoutElement>().ignoreLayout = true;
+                UiTheme.Stretch(pg.GetComponent<RectTransform>());
+                p = pg.GetComponent<CosmosPlate>();
+                p.raycastTarget = false;
+            }
+
+            p.Look = look;
+            p.Chamfer = chamfer * K(go.transform);
+            var hasSel = go.TryGetComponent(out Selectable sel);
+            p.color = new Color(1f, 1f, 1f, !hasSel || sel.interactable ? 1f : .55f);
+            p.SetVerticesDirty();
+            if (go.TryGetComponent(out Image face)) ClearFace(face);
+            if (hasSel)
+            {
+                if (!go.TryGetComponent(out CosmosPlateHover hover)) hover = go.AddComponent<CosmosPlateHover>();
+                hover.Plate = p;
+                hover.Rest(lit);
+            }
+            else p.Lit = lit;
+
+            SanctuaryPainted.Tag(p, "CosmosCell");
+            return p;
+        }
+
+        /// <summary>Q9a: a fill bar in the universe look: <paramref name="track"/> a glass strip, <paramref name="fill"/> (the
+        /// caller still drives its anchors) a gold plate, GoldLow to GoldTop, brighter when <paramref name="lit"/> (full,
+        /// ready). Both Images go clear; a caller that recolours its fill on refresh calls this again instead. Returns the
+        /// fill's plate.</summary>
+        public static CosmosPlate GoldBar(Image track, Image fill, bool lit = false, float chamfer = 6f)
+        {
+            if (track != null) Cell(track, false, chamfer);
+            return fill != null ? Cell(fill, lit, chamfer, CosmosPlate.Style.Gold) : null;
         }
 
         internal static readonly List<(Color, float, float)> InkBands = new()
@@ -525,7 +682,7 @@ namespace WRLDZ.UI.MenuV6
     public sealed class CosmosPlateHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler, IDeselectHandler
     {
         public CosmosPlate Plate;
-        bool _keep;
+        bool _keep, _hot;
 
         void Start()
         {
@@ -534,23 +691,36 @@ namespace WRLDZ.UI.MenuV6
 
         bool Live => !TryGetComponent(out Selectable s) || s.interactable;
 
+        /// <summary>Q9a: the plate's light at rest (a selected cell stays lit after the pointer leaves; a re-dressed toggle
+        /// keeps its hover light while the pointer is still on it).</summary>
+        public void Rest(bool lit)
+        {
+            _keep = lit;
+            if (Plate != null) Plate.Lit = lit || (_hot && Live);
+        }
+
         public void OnPointerEnter(PointerEventData e)
         {
+            _hot = true;
             if (Plate != null && Live) Plate.Lit = true;
         }
 
         public void OnPointerExit(PointerEventData e)
         {
+            _hot = false;
             if (Plate != null) Plate.Lit = _keep;
         }
 
         public void OnSelect(BaseEventData e)
         {
-            if (Plate != null && Live && !(e is PointerEventData)) Plate.Lit = true;
+            if (e is PointerEventData) return;
+            _hot = true;
+            if (Plate != null && Live) Plate.Lit = true;
         }
 
         public void OnDeselect(BaseEventData e)
         {
+            _hot = false;
             if (Plate != null) Plate.Lit = _keep;
         }
     }
@@ -648,6 +818,7 @@ namespace WRLDZ.UI.MenuV6
             f.BaseSize = baseSize;
             f.MinSize = minSize;
             f._t = t;
+            f._lastW = -1f;   // Q9a: a re-attach (a re-dressed toggle, a re-lettered caption) fits again at the same width
             f.Fit();
             return f;
         }

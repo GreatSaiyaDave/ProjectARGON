@@ -394,6 +394,9 @@ namespace WRLDZ.UI.MenuV6
                 Puzzle = null;
             }
 
+            // Q9a: in the universe the status line is a sheet's status strip (CosmosPaint.StatusStrip's look)
+            if (Puzzle != null) CosmosStatus();
+
             MenuV6Budget.CullTransparent(Root);   // P6: the rigs' alpha-0 layers are not submitted (pixels unchanged)
         }
 
@@ -2005,11 +2008,88 @@ namespace WRLDZ.UI.MenuV6
         void LateUpdate()
         {
             if (Root != null && Root.rect.size != _lastRootSize) Fit();
+            SyncStatusStrip();
         }
 
         public void SetStatus(string msg)
         {
             if (Status != null) Status.text = msg ?? "";
+            SyncStatusStrip();
+        }
+
+        // ------------------------------------------------------------------ Q9a: the status strip (universe)
+
+        CosmosPlate _statusStrip;
+        CanvasGroup _statusStripGroup;
+        string _statusFitted;
+        int _statusSize;
+        bool _statusLettered;
+
+        /// <summary>The words' padding each side inside the strip (CosmosPaint.StatusStrip's, stage px).</summary>
+        const float StatusPad = 18f;
+
+        /// <summary>
+        /// Q9a (owner 2026-11-10: the remaining menus in the new style): in the universe the main menu's status line (its
+        /// toasts: "No account.", "Avatar saved ...") is a sheet's status strip: the sub-line face at the sheets' caption size
+        /// on a cosmos glass strip. The strip shows only while the line has words (the menu at rest is unchanged) and follows
+        /// the line's rect. Portrait keeps the line without a strip: between the deck panel and the NEWS band there is no room
+        /// for a plate (the Q9a review). The Stone keeps its line.
+        /// </summary>
+        void CosmosStatus()
+        {
+            if (Status == null || Status.transform.parent == null || _statusLettered) return;
+            _statusLettered = true;
+            _statusSize = CosmosPaint.CaptionSize(!Land);
+            AnimeType.Sub(Status, _statusSize);
+            Status.alignment = TextAnchor.MiddleCenter;
+            Status.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Status.resizeTextForBestFit = false;
+            _statusFitted = null;
+            if (Land)
+            {
+                var go = new GameObject("StatusStrip", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+                go.transform.SetParent(Status.transform.parent, false);
+                go.transform.SetSiblingIndex(Status.transform.GetSiblingIndex());
+                _statusStrip = go.GetComponent<CosmosPlate>();
+                _statusStrip.Look = CosmosPlate.Style.Glass;
+                _statusStrip.Chamfer = 8f;
+                _statusStrip.raycastTarget = false;
+                go.SetActive(false);
+            }
+
+            SyncStatusStrip();
+        }
+
+        /// <summary>The strip shows while the line has words, on the line's rect, as faded as the line under a sheet; the words
+        /// are fitted inside its padding each time they change.</summary>
+        void SyncStatusStrip()
+        {
+            if (!_statusLettered || Status == null) return;
+            var on = !string.IsNullOrEmpty(Status.text) && Status.gameObject.activeInHierarchy;
+            var s = Status.rectTransform;
+            if (_statusStrip != null)
+            {
+                if (_statusStrip.gameObject.activeSelf != on) _statusStrip.gameObject.SetActive(on);
+                if (on)
+                {
+                    var r = _statusStrip.rectTransform;
+                    if (r.anchorMin != s.anchorMin) r.anchorMin = s.anchorMin;
+                    if (r.anchorMax != s.anchorMax) r.anchorMax = s.anchorMax;
+                    if (r.pivot != s.pivot) r.pivot = s.pivot;
+                    if (r.offsetMin != s.offsetMin) r.offsetMin = s.offsetMin;
+                    if (r.offsetMax != s.offsetMax) r.offsetMax = s.offsetMax;
+                    if (_statusGroup != null)
+                    {
+                        if (_statusStripGroup == null) _statusStripGroup = SheetDraw.Group(_statusStrip.gameObject);
+                        SheetDraw.SetA(_statusStripGroup, _statusGroup.alpha);
+                    }
+                }
+            }
+
+            if (!on || Status.text == _statusFitted) return;
+            _statusFitted = Status.text;
+            Status.fontSize = _statusSize;
+            TextFx.FitWidth(Status, Mathf.Max(10f, s.rect.width - 2f * StatusPad), Mathf.Max(8, Mathf.RoundToInt(_statusSize * .7f)));
         }
 
         /// <summary>Captures and tests: put a control in a hover / press state at the (frozen) menu time.</summary>
