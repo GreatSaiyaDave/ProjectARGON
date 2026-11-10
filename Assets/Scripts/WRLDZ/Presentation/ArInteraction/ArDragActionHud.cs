@@ -4,6 +4,7 @@ using UnityEngine.UI;
 using WRLDZ.Core;
 using WRLDZ.Presentation;
 using WRLDZ.UI;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.Presentation.ArInteraction
@@ -133,7 +134,31 @@ namespace WRLDZ.Presentation.ArInteraction
             var exitLabel = _optExit.GetComponentInChildren<Text>();
             if (exitLabel != null) exitLabel.text = "EXIT";
 
+            if (DuelCosmos.On) CosmosDress(plate, dimImg, sheet, close.GetComponent<Button>());
             _choice.SetActive(false);
+        }
+
+        /// <summary>Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the banner and the chooser in the universe
+        /// look, built as above and then restyled (names, rects and hit areas stay; "DragBanner" keeps its clear Image): the
+        /// hint as the sheets' glass status strip, the chooser as a glass slate with the gold rim over a light dim (the field
+        /// stays readable), its title in the header lettering, the plays as glass capsules (EXIT danger) and the close as the
+        /// cosmos header's gold X.</summary>
+        void CosmosDress(GameObject banner, Image dim, Image sheet, Button close)
+        {
+            DuelCosmos.Toast(banner.GetComponent<Image>(), _banner, scale: 1.1f);
+            DuelCosmos.Panel(sheet, 22f, dim, dimAlpha: .32f);
+            DuelCosmos.Title(_title, .6f);
+            DuelCosmos.Close(close);
+            var port = DuelCosmos.Port(_choice.transform);
+            var k = DuelCosmos.K(_choice.transform);
+            foreach (var b in new[] { _optA, _optB, _optExit })
+            {
+                if (b == null) continue;
+                // the universe capsule's height (CosmosPaint.Capsule grows a capsule's preference the same way)
+                if (b.TryGetComponent(out LayoutElement le))
+                    le.preferredHeight = Mathf.Max(le.preferredHeight, CosmosPaint.CapsuleMin(port) * k);
+                DuelCosmos.Chip(b, b == _optExit ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass);
+            }
         }
 
         /// <summary>Drag guidance. Stays until the next hint or <see cref="HideHint"/>.</summary>

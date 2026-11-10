@@ -12,6 +12,7 @@ using WRLDZ.Duel.Rules;
 using WRLDZ.Duel.TextEffects;
 using WRLDZ.Presentation;
 using WRLDZ.Presentation.ArInteraction;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.UI
@@ -42,6 +43,14 @@ namespace WRLDZ.UI
         int _duelSerial;
         int _rewardsClaimedSerial = -1;
         string _lastRewardLine = "";
+        // Q9d: the reward result behind _lastRewardLine (the cosmos result sheet's rows) and the duel it paid
+        DuelRewardResult _lastReward;
+        int _lastRewardSerial = -1;
+        // Q9d: the cosmos result sheet (built the first time the overlay shows under the universe)
+        Button _overlayMapBtn, _overlayRestartBtn;
+        RectTransform _resultBody, _resultRewards;
+        Text _resultNotes, _resultFoot, _resultExport;
+        GameObject _resultStamp;
         // Countdown text caches (format only when the shown tenth changes)
         int _respTextKey = int.MinValue;
         int _holdTextTenths = int.MinValue;
@@ -480,13 +489,13 @@ namespace WRLDZ.UI
                 }
 
                 _status.color = progress < 0.65f
-                    ? new Color(1f, 0.85f, 0.4f, 1f)
-                    : new Color(1f, 0.45f, 0.4f, 1f);
+                    ? StatusTone(new Color(1f, 0.85f, 0.4f, 1f), AnimeType.WarmGold)
+                    : StatusTone(new Color(1f, 0.45f, 0.4f, 1f), CosmosPaint.Carnelian);
             }
             else if (_status != null)
             {
                 _respTextKey = int.MinValue;
-                _status.color = new Color(0.82f, 0.86f, 0.90f, 0.95f);
+                _status.color = StatusTone(new Color(0.82f, 0.86f, 0.90f, 0.95f), AnimeType.SubCream);
             }
 
             if (_timerFill != null && _timerFill.rectTransform != null)
@@ -501,6 +510,10 @@ namespace WRLDZ.UI
                 _arSpace?.PulseAttack();
             RebuildResponseTray();
         }
+
+        /// <summary>Q9d: the status line's tint: today's colour, or its cosmos tone (cream, warm gold, carnelian) under the
+        /// universe, where the toast is a glass strip in the caption face.</summary>
+        static Color StatusTone(Color legacy, Color cosmos) => DuelCosmos.On ? cosmos : legacy;
 
         /// <summary>
         /// Pop-up lines Mr. Referobot already says out loud (card activations, the opponent's Summons / Sets /
@@ -1101,6 +1114,10 @@ namespace WRLDZ.UI
             _btnMain1 = CreateButton(_floatHud.ContextRow, "MAIN 1", DoMain1, GbaTheme.CmdSafe);
             _floatHud.SetActionsVisible(false);
             _floatHud.SetContextVisible(false);
+            // Q9d: the status toast (pre-duel beats, rejections, response countdowns) as the universe sheets' status
+            // strip: a glass strip, the line in the caption face (its island, CanvasGroup fade and rect stay)
+            if (DuelCosmos.On && _status != null && _status.transform.parent != null)
+                DuelCosmos.Toast(_status.transform.parent, _status);
 
             _timerLabel = CreateText(root, "TimerHidden", 10, TextAnchor.MiddleCenter, FontStyle.Bold);
             _timerLabel.gameObject.SetActive(false);
@@ -1205,9 +1222,9 @@ namespace WRLDZ.UI
             Place(restartRow, 0.10f, 0.08f, 0.90f, 0.26f);
             AddHLayout(restartRow);
             // A finished duel has paid; Map just leaves. Restart only in practice / lab duels.
-            CreateButton(restartRow, "Map", LeaveDuelToMap, GbaTheme.GoldDim);
+            _overlayMapBtn = CreateButton(restartRow, "Map", LeaveDuelToMap, GbaTheme.GoldDim);
             if (RestartAllowed)
-                CreateButton(restartRow, "Restart Duel", DoRestart, GbaTheme.CmdSafe);
+                _overlayRestartBtn = CreateButton(restartRow, "Restart Duel", DoRestart, GbaTheme.CmdSafe);
 
             HideContextualActions();
             BuildVsSting(root);
@@ -1238,6 +1255,29 @@ namespace WRLDZ.UI
             sub.color = DuelystUi.TextCream;
             sub.text = "IT'S TIME TO DUEL";
             Place(sub.rectTransform, 0.08f, 0.06f, 0.92f, 0.36f);
+            if (DuelCosmos.On)
+            {
+                CosmosVsSting(dim, box, you, vs, opp, sub);
+                CrestLive(box, false);   // the sting is hidden until ShowVsSting
+            }
+        }
+
+        /// <summary>Q9d: a cosmos slate's puzzle crest is live only while its sheet shows (DuelCosmos.CrestLive).</summary>
+        static void CrestLive(Transform host, bool live) => DuelCosmos.CrestLive(host, live);
+
+        /// <summary>
+        /// Q9d: the VS sting as a cosmos slate over the universe's dim (its own lighter alpha: the stage stays visible): the
+        /// glass with its window of the universe and the puzzle crest, the names in the header lettering (yours cream to
+        /// gold, the opponent's carnelian), VS large between them and the line under them in the caption face.
+        /// </summary>
+        static void CosmosVsSting(Image dim, RectTransform box, Text you, Text vs, Text opp, Text sub)
+        {
+            if (box == null) return;
+            DuelCosmos.Panel(box, 26f, dim, sky: true, crest: true, dimAlpha: 0.42f);
+            DuelCosmos.Title(you, 0.62f);
+            DuelCosmos.Title(opp, 0.62f, CosmosPlate.Style.Danger);
+            DuelCosmos.Title(vs, 1.15f);
+            DuelCosmos.Sub(sub, 1f, warm: true);
         }
 
         void ShowVsSting()
@@ -1250,6 +1290,7 @@ namespace WRLDZ.UI
             _vsSting.transform.SetAsLastSibling();
             var box = _vsSting.transform.Find("Box");
             if (box != null) box.gameObject.SetActive(true);
+            CrestLive(box, true);   // Q9d
             if (Application.isPlaying && isActiveAndEnabled)
                 StartCoroutine(VsStingCo());
             else if (!Application.isPlaying)
@@ -1264,6 +1305,7 @@ namespace WRLDZ.UI
             yield return new WaitForSecondsRealtime(0.90f);
             if (_vsSting != null)
                 yield return MenuMotion.SheetOut(_vsSting, 0.18f);
+            CrestLive(box, false);   // Q9d
         }
 
         /// <summary>Single top chrome: YOU LP · phase · OPP LP.</summary>
@@ -1376,6 +1418,8 @@ namespace WRLDZ.UI
             var dock = CreateGlassBar(root, "BottomDock", 0.88f, 0.016f, 0.988f, 0.108f);
             dock.GetComponent<Image>().color = new Color(0.03f, 0.035f, 0.045f, 0.22f);
             dock.GetComponent<Image>().raycastTarget = true;
+            // Q9d: the dock's well in the universe glass (its chips are cosmos chips through CreateButton)
+            if (DuelCosmos.On) CosmosPaint.Fill(dock.GetComponent<Image>(), new Color(0.03f, 0.035f, 0.045f, 0.22f));
 
             _btnMenu = CreateButton(dock, "Map", RequestLeaveDuel, GbaTheme.GoldDim);
             // Restart exists only in practice / lab duels (owner rule 2026-09-23 #3).
@@ -1694,7 +1738,33 @@ namespace WRLDZ.UI
                 le.minHeight = 44;
                 le.flexibleWidth = 0;
             }
+
+            if (DuelCosmos.On) CosmosChip(btn, kind);
             return btn;
+        }
+
+        /// <summary>
+        /// Q9d: a duel chip in the universe look (the cosmos sheets' capsules, QuitSheet's STAY / FOLD): its HudChip face goes
+        /// clear and stays the hit area, a cosmos plate (Gold, Danger or Glass from the chip's kind) draws it and its words take
+        /// the anime lettering. The rect, LayoutElement, name and words stay. A glyph-only label (↻) keeps its own face.
+        /// </summary>
+        static void CosmosChip(Button btn, MenuCommandButton.Kind kind)
+        {
+            if (btn == null) return;
+            if (btn.TryGetComponent(out Image face)) face.material = null;   // the Eldritch flow shader stays off the clear face
+            var title = btn.transform.Find("Title");
+            var label = title != null && title.TryGetComponent(out Text tt) ? tt : null;
+            var glyph = label != null && (label.text ?? "").Trim() == "↻" ? label.font : null;
+            DuelCosmos.Chip(btn, DuelCosmos.StyleOf(kind));
+            if (glyph != null) label.font = glyph;
+        }
+
+        /// <summary>Q9d: the cosmos plate CosmosChip put under a chip (null on today's path).</summary>
+        static CosmosPlate ChipPlateOf(Button b)
+        {
+            if (b == null) return null;
+            var t = b.transform.Find(DuelCosmos.ChipPlate);
+            return t != null && t.TryGetComponent(out CosmosPlate p) ? p : null;
         }
 
         static void ShrinkPhaseChip(Button b)
@@ -1715,6 +1785,14 @@ namespace WRLDZ.UI
             foreach (var b in buttons)
             {
                 if (b == null) continue;
+                // Q9d: a cosmos chip keeps its anime lettering, refitted to the chip (WrldzType would undo it)
+                var cosmos = DuelCosmos.On ? ChipPlateOf(b) : null;
+                if (cosmos != null)
+                {
+                    DuelCosmos.Chip(b, cosmos.Look, lit: cosmos.Lit);
+                    continue;
+                }
+
                 var t = b.GetComponentInChildren<Text>();
                 if (t == null) continue;
                 WrldzType.StyleButtonLabel(t, 13, display: true);
@@ -1776,6 +1854,7 @@ namespace WRLDZ.UI
             // Anime: fold disks when the duel ends
             _arSpace?.RetractDisks();
             if (_vsSting != null) _vsSting.SetActive(false);
+            if (_vsSting != null) CrestLive(_vsSting.transform.Find("Box"), false);   // Q9d
             if (_overlay == null) return;
             var win = _engine.Winner != null && _engine.Winner.IsPlayer;
             var draw = _engine.Winner == null;
@@ -1793,6 +1872,7 @@ namespace WRLDZ.UI
             var rewardLine = ClaimDuelRewardsOnce(win);
 
             var exportHint = "";
+            var exportPath = "";
             if (_engine?.ReviewLog != null)
             {
                 // Ensure export if game-over handler on log already ran
@@ -1800,31 +1880,298 @@ namespace WRLDZ.UI
                 if (string.IsNullOrEmpty(path))
                     path = _engine.ReviewLog.ExportToDisk();
                 if (!string.IsNullOrEmpty(path))
+                {
                     exportHint = "\n\nAI review log saved:\n" + path;
+                    exportPath = path;
+                }
             }
 
             var acc = AppSession.Ensure()?.Account;
             var deactivated = acc != null && acc.deactivated;
+            string lead;
             if (deactivated)
             {
                 _overlayTitle.text = "SOUL TAKEN";
                 _overlayTitle.color = new Color(1f, 0.35f, 0.45f);
-                _overlaySub.text =
-                    "Every soul fracture is spent. This Spirit Dueler is deactivated.\n" +
-                    "Umbrax holds the last fragment.\n\n" +
-                    rewardLine +
-                    "\nOne soul restores every 24 hours — then you may log in again.\nLeave to return to the title." +
-                    exportHint;
+                lead = SoulTakenLead;
+                _overlaySub.text = SoulTakenLead + "\n\n" + rewardLine + "\n" + SoulTakenTail + exportHint;
             }
             else
             {
                 var outcome = win
                     ? "Victory! Opponent LP 0 or deck out."
                     : "Defeat… Your LP 0 or deck out.";
+                lead = outcome;
                 _overlaySub.text = outcome + "\n" + rewardLine +
                                    (RestartAllowed ? "\nPress Restart Duel for a rematch." : "\nTap Map to return.") +
                                    exportHint;
             }
+
+            // Q9d: under the universe the same words go on the cosmos result sheet
+            if (DuelCosmos.On) CosmosResultSheet(win, draw, deactivated, lead, rewardLine, exportPath);
+        }
+
+        const string SoulTakenLead =
+            "Every soul fracture is spent. This Spirit Dueler is deactivated.\nUmbrax holds the last fragment.";
+        const string SoulTakenTail =
+            "One soul restores every 24 hours — then you may log in again.\nLeave to return to the title.";
+
+        /// <summary>
+        /// Q9d: the duel result as a cosmos sheet (owner 2026-11-10: the remaining menus in the new style, "include preduel and
+        /// duel UI"): the glass slate with its window of the universe and the assembled puzzle crest on the rim, the outcome in
+        /// the header lettering (the header's gold bands for a win or a draw, carnelian for a loss and SOUL TAKEN), a LEVEL UP!
+        /// stamp when the level rose, one glass row per reward the result already holds (XP, level, digizeni, Duel Coin, Set
+        /// Energy; the summary's other parts — orb, story loot, soul — as a line under them), and the existing Map / Restart
+        /// buttons as a gold TO THE MAP CTA (LEAVE when the soul is taken: it leaves to the title) and a glass RESTART DUEL.
+        /// The AI review log path shows only in the Editor and development builds. Nothing awarded changes.
+        /// </summary>
+        void CosmosResultSheet(bool win, bool draw, bool soulTaken, string lead, string rewardLine, string exportPath)
+        {
+            var box = _overlay != null ? _overlay.transform.Find("Box") as RectTransform : null;
+            if (box == null || _overlayTitle == null || _overlaySub == null) return;
+            var k = DuelCosmos.K(box);
+            var port = DuelCosmos.Port(box);
+            if (_resultBody == null) CosmosResultFrame(box, k, port);
+            if (_resultBody == null) return;
+            CrestLive(box, true);   // a restart gave the medallion back
+
+            DuelCosmos.Title(_overlayTitle, 1.3f,
+                soulTaken || (!win && !draw) ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass);
+            _overlaySub.text = lead ?? "";
+
+            var has = _lastRewardSerial == _duelSerial;
+            var r = _lastReward;
+            var levelUp = has && r.Applied && r.LevelsGained > 0;
+            if (_resultStamp != null)
+            {
+                _resultStamp.SetActive(levelUp);
+                var stamp = _resultStamp.transform.Find("Stamp") as RectTransform;
+                if (levelUp && stamp != null && Application.isPlaying)
+                    MenuMotion.Play(this, MenuMotion.PunchScale(stamp, 1.22f, 0.34f));
+            }
+
+            ClearChildren(_resultRewards);
+            var notes = rewardLine ?? "";
+            if (has && r.Applied)
+            {
+                CosmosRewardRow("XP", $"+{r.XpAwarded}", null, k, port);
+                if (levelUp)
+                    CosmosRewardRow("LEVEL", $"{r.LevelBefore} » {r.LevelAfter} ({DuelistXpCurve.BandName(r.LevelAfter)})",
+                        null, k, port, caption: true);
+                else
+                    CosmosRewardRow("LEVEL",
+                        $"Lv{r.LevelAfter} {r.XpIntoLevel}/{r.XpToNext}  ({Mathf.Max(0, r.XpToNext - r.XpIntoLevel)} to next)",
+                        null, k, port, caption: true);
+                if (r.DigizeniGained > 0)
+                    CosmosRewardRow("DIGIZENI", $"+{r.DigizeniGained}", ImagineAssets.IconDigizeni(), k, port);
+                CosmosRewardRow("DUEL COIN", $"+{r.DuelCoinGained}", ImagineAssets.IconDuelCoin(), k, port);
+                if (r.SetEnergyGained > 0)
+                    CosmosRewardRow("SET ENERGY", $"+{r.SetEnergyGained}", ImagineAssets.IconSetEnergy(), k, port);
+                notes = RewardNotes(r, rewardLine);
+            }
+
+            _resultRewards.gameObject.SetActive(_resultRewards.childCount > 0);
+            SetResultLine(_resultNotes, notes);
+            SetResultLine(_resultFoot, soulTaken ? SoulTakenTail : "");
+            SetResultLine(_resultExport,
+                WrldzLab.LabDoorsEnabled && !string.IsNullOrEmpty(exportPath) ? "AI review log saved:\n" + exportPath : "");
+
+            if (_overlayMapBtn != null)
+            {
+                var t = _overlayMapBtn.transform.Find("Title");
+                if (t != null && t.TryGetComponent(out Text mt)) mt.text = soulTaken ? "LEAVE" : "TO THE MAP";
+                DuelCosmos.Chip(_overlayMapBtn, CosmosPlate.Style.Gold, upper: true);
+            }
+
+            if (_overlayRestartBtn != null) DuelCosmos.Chip(_overlayRestartBtn, CosmosPlate.Style.Glass, upper: true);
+            LayoutRebuilder.MarkLayoutForRebuild(_resultBody);
+        }
+
+        static void SetResultLine(Text t, string line)
+        {
+            if (t == null) return;
+            t.text = line ?? "";
+            t.gameObject.SetActive(!string.IsNullOrEmpty(line));
+        }
+
+        /// <summary>Q9d: the result sheet's frame, once: the slate and its sky, the header, the body column and the CTA band.</summary>
+        void CosmosResultFrame(RectTransform box, float k, bool port)
+        {
+            var overlayImg = _overlay.GetComponent<Image>();
+            if (port) Place(box, 0.06f, 0.15f, 0.94f, 0.83f);
+            else Place(box, 0.27f, 0.06f, 0.73f, 0.94f);
+            DuelCosmos.Panel(box.GetComponent<Image>(), 26f, overlayImg, sky: true, crest: true);
+
+            // the header under the crest, a gold rule under it (DualMenuPresenter.BuildCosmosFrame's)
+            var top = 44f * k;
+            var headH = (port ? 150f : 120f) * k;
+            var tr = _overlayTitle.rectTransform;
+            tr.anchorMin = new Vector2(0.05f, 1f);
+            tr.anchorMax = new Vector2(0.95f, 1f);
+            tr.pivot = new Vector2(0.5f, 1f);
+            tr.offsetMin = new Vector2(0f, -(top + headH));
+            tr.offsetMax = new Vector2(0f, -top);
+            _overlayTitle.alignment = TextAnchor.MiddleCenter;
+            var rule = new GameObject("HeadRule", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            rule.transform.SetParent(box, false);
+            rule.sprite = UiFoundation.WhiteSprite();
+            rule.color = new Color(CosmosPaint.Rim.r, CosmosPaint.Rim.g, CosmosPaint.Rim.b, 0.7f);
+            rule.raycastTarget = false;
+            var rr = rule.rectTransform;
+            rr.anchorMin = new Vector2(0.08f, 1f);
+            rr.anchorMax = new Vector2(0.92f, 1f);
+            rr.pivot = new Vector2(0.5f, 0.5f);
+            rr.sizeDelta = new Vector2(0f, Mathf.Max(1f, 2f * k));
+            rr.anchoredPosition = new Vector2(0f, -(top + headH + 6f * k));
+
+            // the CTA band: TO THE MAP (gold) and, where a restart is allowed, RESTART DUEL (glass)
+            var foot = (port ? 132f : 106f) * k;
+            if (box.Find("RestartRow") is RectTransform cta)
+            {
+                var single = _overlayRestartBtn == null;
+                cta.anchorMin = new Vector2(single ? 0.2f : 0.07f, 0f);
+                cta.anchorMax = new Vector2(single ? 0.8f : 0.93f, 0f);
+                cta.pivot = new Vector2(0.5f, 0f);
+                cta.offsetMin = new Vector2(0f, 26f * k);
+                cta.offsetMax = new Vector2(0f, foot - 8f * k);
+                if (cta.TryGetComponent(out HorizontalLayoutGroup h)) h.spacing = 18f * k;
+            }
+
+            // the body column between them: stamp, outcome, reward rows, the summary's other parts, the soul line, the log path
+            var body = new GameObject("Result", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(RectMask2D))
+                .GetComponent<RectTransform>();
+            body.SetParent(box, false);
+            body.anchorMin = new Vector2(0.07f, 0f);
+            body.anchorMax = new Vector2(0.93f, 1f);
+            body.offsetMin = new Vector2(0f, foot + 8f * k);
+            body.offsetMax = new Vector2(0f, -(top + headH + 22f * k));
+            var v = body.GetComponent<VerticalLayoutGroup>();
+            v.spacing = 14f * k;
+            v.childAlignment = TextAnchor.UpperCenter;
+            v.childControlWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandWidth = true;
+            v.childForceExpandHeight = false;
+
+            var holder = new GameObject("LevelUp", typeof(RectTransform), typeof(LayoutElement));
+            holder.transform.SetParent(body, false);
+            var hle = holder.GetComponent<LayoutElement>();
+            // tall enough for the stamp tipped 4° at its 1.22 punch (the body's mask would cut its corner)
+            hle.minHeight = hle.preferredHeight = 136f * k;
+            var sg = new GameObject("Stamp", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            sg.transform.SetParent(holder.transform, false);
+            var srt = (RectTransform)sg.transform;
+            srt.anchorMin = srt.anchorMax = new Vector2(0.5f, 0.5f);
+            srt.sizeDelta = new Vector2(420f * k, 80f * k);
+            srt.localRotation = Quaternion.Euler(0f, 0f, 4f);
+            var plate = sg.GetComponent<CosmosPlate>();
+            plate.Look = CosmosPlate.Style.Gold;
+            plate.Chamfer = 14f * k;
+            plate.RimPx = Mathf.Max(1.5f, 2f * k);
+            plate.raycastTarget = false;
+            plate.Lit = true;
+            // the progression's own words for it ("LEVEL UP!", ProgressionService's summary)
+            DuelCosmos.Title(DuelCosmos.NewText(srt, "Title", "LEVEL UP!"), 0.62f, CosmosPlate.Style.Gold);
+            _resultStamp = holder;
+            holder.SetActive(false);
+
+            _overlaySub.transform.SetParent(body, false);
+            DuelCosmos.Sub(_overlaySub, 0.95f);
+            _overlaySub.alignment = TextAnchor.MiddleCenter;
+            _overlaySub.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _overlaySub.verticalOverflow = VerticalWrapMode.Overflow;
+
+            _resultRewards = new GameObject("Rewards", typeof(RectTransform), typeof(VerticalLayoutGroup))
+                .GetComponent<RectTransform>();
+            _resultRewards.SetParent(body, false);
+            var rv = _resultRewards.GetComponent<VerticalLayoutGroup>();
+            rv.spacing = 10f * k;
+            rv.childAlignment = TextAnchor.UpperCenter;
+            rv.childControlWidth = true;
+            rv.childControlHeight = true;
+            rv.childForceExpandWidth = true;
+            rv.childForceExpandHeight = false;
+
+            _resultNotes = ResultLine(body, "Notes", 0.8f, false);
+            _resultFoot = ResultLine(body, "Soul", 0.8f, true);
+            _resultExport = ResultLine(body, "ReviewLog", 0.62f, false);
+            if (_resultExport != null) _resultExport.color = new Color(1f, 0.957f, 0.86f, 0.6f);
+            _resultBody = body;
+        }
+
+        static Text ResultLine(Transform body, string name, float scale, bool warm)
+        {
+            var t = DuelCosmos.NewText(body, name, "");
+            if (t == null) return null;
+            DuelCosmos.Sub(t, scale, warm);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.gameObject.SetActive(false);
+            return t;
+        }
+
+        /// <summary>Q9d: one glass reward row: the reward's name (warm gold caption, its wallet icon when it has one) and its
+        /// amount (the header lettering; the level line in the caption face).</summary>
+        void CosmosRewardRow(string label, string value, Sprite icon, float k, bool port, bool caption = false)
+        {
+            if (_resultRewards == null) return;
+            var go = new GameObject("Reward " + label, typeof(RectTransform), typeof(LayoutElement));
+            go.transform.SetParent(_resultRewards, false);
+            var le = go.GetComponent<LayoutElement>();
+            le.minHeight = le.preferredHeight = CosmosPaint.RowMin(port) * 0.82f * k;
+            le.flexibleWidth = 1f;
+            var rt = (RectTransform)go.transform;
+            CosmosPaint.Cell(rt, false, 10f);
+            var x0 = 0.04f;
+            if (icon != null)
+            {
+                var ig = new GameObject("Icon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                ig.transform.SetParent(rt, false);
+                ig.sprite = icon;
+                ig.preserveAspect = true;
+                ig.raycastTarget = false;
+                Place(ig.rectTransform, 0.025f, 0.16f, 0.11f, 0.84f);
+                x0 = 0.13f;
+            }
+
+            var lt = DuelCosmos.NewText(rt, "Label", label, TextAnchor.MiddleLeft);
+            Place(lt.rectTransform, x0, 0f, caption ? 0.34f : 0.55f, 1f);
+            DuelCosmos.Sub(lt, 0.8f, warm: true);
+            var vt = DuelCosmos.NewText(rt, "Value", value, TextAnchor.MiddleRight);
+            Place(vt.rectTransform, caption ? 0.30f : 0.45f, 0f, 0.96f, 1f);
+            if (caption)
+            {
+                DuelCosmos.Sub(vt, 0.8f);
+                vt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            }
+            else DuelCosmos.Title(vt, 0.5f);
+        }
+
+        /// <summary>Q9d: the parts of the reward summary the rows do not show (an orb drop, story loot, the soul stake, a
+        /// forfeit note), in the summary's own words; each part a row shows is left out.</summary>
+        static string RewardNotes(DuelRewardResult r, string line)
+        {
+            if (string.IsNullOrEmpty(line)) return "";
+            var left = Mathf.Max(0, r.XpToNext - r.XpIntoLevel);
+            var shown = new[]
+            {
+                $"+{r.XpAwarded} XP",
+                $"Lv{r.LevelAfter} {r.XpIntoLevel}/{r.XpToNext}  ({left} to next)",
+                $"+Đ{r.DigizeniGained}",
+                $"+{r.DuelCoinGained} DC",
+                $"+{r.SetEnergyGained} SE"
+            };
+            var sb = new StringBuilder();
+            foreach (var part in line.Split('·'))
+            {
+                var f = part.Trim();
+                if (f.Length == 0 || f.StartsWith("LEVEL UP!", StringComparison.Ordinal) || Array.IndexOf(shown, f) >= 0)
+                    continue;
+                if (sb.Length > 0) sb.Append(" · ");
+                sb.Append(f);
+            }
+
+            return sb.ToString();
         }
 
         /// <summary>
@@ -1854,6 +2201,9 @@ namespace WRLDZ.UI
                 var match = session.PendingArMatch;
                 var turns = _engine != null ? _engine.TurnNumber : 0;
                 var reward = ProgressionService.AwardDuelRewards(acc, match, playerWon, turns);
+                // Q9d: the result sheet's rows read the result itself, not only its summary line
+                _lastReward = reward;
+                _lastRewardSerial = _duelSerial;
                 FreeUiKit.PlayConfirm();
                 if (reward.LevelsGained > 0)
                     Debug.Log(
@@ -2066,6 +2416,11 @@ namespace WRLDZ.UI
 
             _responsePrompt = _responseCount;
             _responseBtnRow = panel.transform;
+            // Q9d: under the universe the count takes the header lettering. The tray stays clear (no slate): it sits over
+            // the status strip, whose countdown words must stay readable.
+            if (DuelCosmos.On)
+                DuelCosmos.Title(_responseCount, 0.7f);
+
             _responseTray.SetActive(false);
         }
 
@@ -2271,7 +2626,42 @@ namespace WRLDZ.UI
             scroll.scrollSensitivity = 40f;
 
             _targetRow = content.transform;
+            if (DuelCosmos.On) CosmosTargetPicker(targetBg, dim.GetComponent<Image>(), edge, scrollBg);
             _targetPanel.SetActive(false);
+        }
+
+        /// <summary>
+        /// Q9d: the effect / attack target picker as a cosmos slate (the universe sheets' glass and gold rim, no sky: the
+        /// cards are the picture) over the universe's dim at today's light alpha (the field stays readable while a field
+        /// target is tapped), the prompt in the header lettering, the hint in the caption face and the card well as a low
+        /// glass. CANCEL is a Danger chip (CreateButton). Rects, names and the dim's raycast handling stay.
+        /// </summary>
+        static void CosmosTargetPicker(RectTransform panel, Image dim, RectTransform edge, Image well)
+        {
+            if (panel == null) return;
+            DuelCosmos.Panel(panel, 22f, dim, dimAlpha: 0.30f);
+            if (edge != null) edge.gameObject.SetActive(false);   // the plate's rim is the gold edge
+            if (well != null) CosmosPaint.Fill(well, well.color);
+            var prompt = panel.Find("TargetPrompt");
+            if (prompt != null && prompt.TryGetComponent(out Text pt))
+            {
+                // the prompt can be a long sentence (a ritual's tribute line), so it wraps in the caption face (warm
+                // gold, a step over body size) and shrinks to its rect, as the old prompt did; the header face never wraps
+                CosmosPaint.BodyText(pt, DuelCosmos.Port(pt.transform), warm: true);
+                var size = Mathf.RoundToInt(pt.fontSize * 1.2f);
+                pt.fontSize = size;
+                pt.verticalOverflow = VerticalWrapMode.Truncate;
+                pt.resizeTextForBestFit = true;
+                pt.resizeTextMaxSize = size;
+                pt.resizeTextMinSize = Mathf.Max(8, Mathf.RoundToInt(size * .55f));
+            }
+            var hint = panel.Find("TargetHint");
+            if (hint != null && hint.TryGetComponent(out Text ht))
+            {
+                DuelCosmos.Sub(ht, 0.85f);
+                ht.horizontalOverflow = HorizontalWrapMode.Wrap;
+                ht.verticalOverflow = VerticalWrapMode.Overflow;
+            }
         }
 
         static bool IsGraveyardTargetKind(EffectTargetKind kind)
@@ -2415,7 +2805,7 @@ namespace WRLDZ.UI
                         _status.text = string.IsNullOrEmpty(pending.Prompt)
                             ? "Tap the target on the field"
                             : pending.Prompt;
-                        _status.color = DuelystUi.GoldHot;
+                        _status.color = StatusTone(DuelystUi.GoldHot, AnimeType.WarmGold);
                     }
                     return;
                 }
@@ -2612,6 +3002,8 @@ namespace WRLDZ.UI
                     }
                     else
                         nameTxt.text = tag + ShortName(card.Name) + stat;
+                    // Q9d: the card's tag / name / stat lines in the caption face (same size, fit and words)
+                    if (DuelCosmos.On) AnimeType.Sub(nameTxt, nameTxt.fontSize);
                 }
             }
 
@@ -2815,6 +3207,13 @@ namespace WRLDZ.UI
         static void StylePhaseBtn(Button b, bool on, Color glass)
         {
             if (b == null) return;
+            // Q9d: a cosmos chip shows its state on its plate (alpha, the words' cream / dead grey), not a face tint
+            if (DuelCosmos.On && ChipPlateOf(b) != null)
+            {
+                DuelCosmos.ChipState(b, on);
+                return;
+            }
+
             var label = b.GetComponentInChildren<Text>();
             if (label != null)
             {
@@ -2848,7 +3247,8 @@ namespace WRLDZ.UI
                     _phaseBanner.text = _engine.AwaitingOpeningDrawGesture
                         ? "PRE-DUEL · DRAW FROM DECK"
                         : "PRE-DUEL · DISK READY";
-                    _phaseBanner.color = WrldzTheme.Cyan;
+                    _phaseBanner.color = PhaseTone(WrldzTheme.Cyan, AnimeType.Cream);
+                    PhaseBands(false);
                 }
                 else
                 {
@@ -2858,7 +3258,10 @@ namespace WRLDZ.UI
                     else
                         who = _engine.TurnPlayer == _engine.Player ? "YOU" : "OPP";
                     _phaseBanner.text = $"{who} · {name}";
-                    _phaseBanner.color = phase == DuelPhase.Battle ? WrldzTheme.Magenta : WrldzTheme.GoldHot;
+                    _phaseBanner.color = phase == DuelPhase.Battle
+                        ? PhaseTone(WrldzTheme.Magenta, CosmosPaint.Carnelian)
+                        : PhaseTone(WrldzTheme.GoldHot, AnimeType.WarmGold);
+                    PhaseBands(phase == DuelPhase.Battle);
                 }
             }
 
@@ -2869,9 +3272,43 @@ namespace WRLDZ.UI
             SetPhasePill(_phasePillEnd, phase == DuelPhase.End, new Color(0.85f, 0.55f, 0.25f, 0.95f));
         }
 
+        /// <summary>Q9d: the phase label's tint under the universe (its cosmos tone; white when it wears the anime bands, which
+        /// carry the colour), else today's.</summary>
+        Color PhaseTone(Color legacy, Color cosmos)
+        {
+            if (!DuelCosmos.On) return legacy;
+            return _phaseBanner != null && _phaseBanner.TryGetComponent(out BandFaceEffect _) ? Color.white : cosmos;
+        }
+
+        static readonly List<(Color, float, float)> PhaseHeadBands = new()
+            { (AnimeType.Cream, 0f, .52f), (AnimeType.WarmGold, .52f, 1f) };
+
+        bool? _phaseBandsBattle;
+
+        /// <summary>Q9d: under the universe the phase label wears the header's anime bands (which overwrite its tint), so
+        /// BATTLE PHASE swaps them to carnelian (the Danger lettering); every other phase keeps cream to warm gold.</summary>
+        void PhaseBands(bool battle)
+        {
+            if (!DuelCosmos.On || _phaseBanner == null || _phaseBandsBattle == battle) return;
+            if (!_phaseBanner.TryGetComponent(out BandFaceEffect band)) return;
+            _phaseBandsBattle = battle;
+            band.SetBands(battle ? CosmosPaint.CarnelianBands : PhaseHeadBands);
+        }
+
         static void SetPhasePill(Image img, bool active, Color hotTint)
         {
             if (img == null) return;
+            // Q9d: under the universe a pip is a small glass cell (CosmosPaint.Cell, the face clear) lit on the current phase,
+            // in place of the HUD pip sprites
+            if (DuelCosmos.On)
+            {
+                var pipPlate = CosmosPaint.Cell(img, active, 6f);
+                if (pipPlate != null) pipPlate.color = new Color(1f, 1f, 1f, active ? 1f : 0.6f);
+                var pipLabel = img.GetComponentInChildren<Text>();
+                if (pipLabel != null) pipLabel.color = active ? AnimeType.Cream : new Color(.62f, .6f, .56f, 1f);
+                return;
+            }
+
             var pip = active ? ImagineAssets.HudPipActive() : ImagineAssets.HudPipIdle();
             if (pip != null)
             {
@@ -2893,6 +3330,7 @@ namespace WRLDZ.UI
         static void SetBtn(Button b, bool on)
         {
             if (b != null) b.interactable = on;
+            DuelCosmos.ChipState(b, on);   // Q9d: a cosmos chip's plate follows (no-op on today's chips)
         }
 
         void ClearCardSelection()
@@ -3237,6 +3675,10 @@ namespace WRLDZ.UI
                 Stretch(t.rectTransform);
                 t.raycastTarget = false;
             }
+
+            // Q9d: the fab as the map dock's cosmos orb: a square glass octagon under its icon (the orb sprite face clear,
+            // still the hit area)
+            if (DuelCosmos.On) DuelCosmos.Fab(_btnShuffleHand);
         }
 
         void DoShuffleHand()
@@ -4438,6 +4880,9 @@ namespace WRLDZ.UI
             t.color = color;
             t.raycastTarget = false;
             t.text = side;
+            // Q9d: the side tag in the header lettering: the opponent's carnelian, yours cream to gold
+            if (DuelCosmos.On)
+                DuelCosmos.Title(t, 0.42f, side == "OPP" ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass);
         }
 
         void PaintGlanceSlot(Transform row, CardInstance card, bool legal, System.Action onPick)
@@ -4483,6 +4928,12 @@ namespace WRLDZ.UI
             btn.transition = Selectable.Transition.None;
             if (legal && onPick != null)
                 btn.onClick.AddListener(() => onPick());
+            // Q9d: an empty or unpickable zone as a quiet glass cell (no flat navy tile); a legal card keeps its art
+            if (DuelCosmos.On && (card == null || !legal))
+            {
+                var cell = CosmosPaint.Cell(img, false, 8f);
+                if (cell != null) cell.color = new Color(1f, 1f, 1f, card == null ? 0.45f : 0.75f);
+            }
         }
 
         void DeclareAttackOn(CardInstance attacker, CardInstance target)
@@ -6159,9 +6610,14 @@ namespace WRLDZ.UI
                 var chain = depth >= 1 ? $"  ·  CHAIN LINK {depth}" : "";
                 _beatBannerKind.text = $"{who} ACTIVATE{(playerSide ? "" : "S")}  ·  {kind}{chain}";
                 _beatBannerName.text = string.IsNullOrEmpty(name) ? kind : name;
-                _beatBannerBg.color = isTrap
-                    ? new Color(0.46f, 0.10f, 0.34f, 0.86f)
-                    : new Color(0.05f, 0.36f, 0.30f, 0.86f);
+                // Q9d: under the universe a Trap rides the carnelian plate and a Spell the glass one (the face stays clear)
+                if (DuelCosmos.On)
+                    DuelCosmos.Banner(_beatBannerBg.rectTransform, _beatBannerName, _beatBannerKind,
+                        isTrap ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass, 0.8f);
+                else
+                    _beatBannerBg.color = isTrap
+                        ? new Color(0.46f, 0.10f, 0.34f, 0.86f)
+                        : new Color(0.05f, 0.36f, 0.30f, 0.86f);
                 // Only a new card re-pops the banner; a chain-link label added to the same card does not.
                 if (!sameCard) _beatBannerGroup.alpha = 0f;
             }
@@ -6191,6 +6647,9 @@ namespace WRLDZ.UI
             _beatBannerName.resizeTextForBestFit = true;
             _beatBannerName.resizeTextMinSize = 14;
             _beatBannerName.resizeTextMaxSize = 30;
+            // Q9d: the banner as a cosmos strip (re-dressed per card in UpdateActivationBanner: Spell glass, Trap carnelian)
+            if (DuelCosmos.On)
+                DuelCosmos.Banner(bg, _beatBannerName, _beatBannerKind, CosmosPlate.Style.Glass, 0.8f);
         }
 
         void DoEndTurn()
@@ -6292,6 +6751,7 @@ namespace WRLDZ.UI
             _logLines.Clear();
             if (_log != null) _log.text = "";
             if (_overlay != null) _overlay.SetActive(false);
+            if (_overlay != null) CrestLive(_overlay.transform.Find("Box"), false);   // Q9d
             if (_onRestart != null) _onRestart.Invoke();
             else _engine.RestartDuel();
         }
@@ -6316,6 +6776,8 @@ namespace WRLDZ.UI
                 {
                     var r = ProgressionService.ForfeitDuel(acc, match, turns);
                     _lastRewardLine = r.SummaryLine ?? "";
+                    _lastReward = r;   // Q9d: the result sheet's rows
+                    _lastRewardSerial = _duelSerial;
                     Debug.Log("[WRLDZ] Left an unfinished duel → forfeit: " + _lastRewardLine);
                 }
                 catch (Exception ex)
@@ -6366,12 +6828,14 @@ namespace WRLDZ.UI
             };
             _leaveConfirm.SetActive(true);
             _leaveConfirm.transform.SetAsLastSibling();
+            CrestLive(_leaveConfirm.transform.Find("Box"), true);   // Q9d
         }
 
         void HideLeaveConfirm()
         {
             _leaveConfirmAction = null;
             if (_leaveConfirm != null) _leaveConfirm.SetActive(false);
+            if (_leaveConfirm != null) CrestLive(_leaveConfirm.transform.Find("Box"), false);   // Q9d
         }
 
         void EnsureLeaveConfirm()
@@ -6400,7 +6864,7 @@ namespace WRLDZ.UI
             var row = CreatePanel(box, "Buttons", new Color(0, 0, 0, 0));
             Place(row, 0.06f, 0.05f, 0.94f, 0.26f);
             AddHLayout(row);
-            CreateButton(row, "KEEP DUELING", () =>
+            var keep = CreateButton(row, "KEEP DUELING", () =>
             {
                 FreeUiKit.PlayClick();
                 HideLeaveConfirm();
@@ -6411,9 +6875,50 @@ namespace WRLDZ.UI
                 HideLeaveConfirm();
                 act?.Invoke();
             }, GbaTheme.CmdDanger);
+            if (DuelCosmos.On)
+            {
+                CosmosLeaveConfirm(dimImg, boxImg, row, keep);
+                CrestLive(box, false);   // shown by ShowLeaveConfirm
+            }
 
             _leaveConfirm = dim.gameObject;
             _leaveConfirm.SetActive(false);
+        }
+
+        /// <summary>
+        /// Q9d: the leave / forfeit confirm as the cosmos QUIT sheet (QuitSheet: "Fold your Spirit Dueler?", STAY / FOLD): the
+        /// glass slate with its window of the universe and the crest over the universe's dim, the question in the header
+        /// lettering, the body in the caption face, KEEP DUELING on the gold plate and FORFEIT on the carnelian one, in a band
+        /// as tall as QUIT's plates. The words, the modal dim and both actions stay.
+        /// </summary>
+        void CosmosLeaveConfirm(Image dim, Image box, RectTransform row, Button keep)
+        {
+            if (box == null) return;
+            DuelCosmos.Panel(box, 26f, dim, sky: true, crest: true);
+            DuelCosmos.Title(_leaveConfirmTitle, 0.62f);
+            if (_leaveConfirmBody != null)
+            {
+                DuelCosmos.Sub(_leaveConfirmBody, 0.87f);
+                _leaveConfirmBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+                _leaveConfirmBody.verticalOverflow = VerticalWrapMode.Overflow;
+                _leaveConfirmBody.alignment = TextAnchor.MiddleCenter;
+            }
+
+            if (row != null)
+            {
+                // the band in stage px (a universe capsule's height, CosmosPaint.CapsuleMin), not a share of the box: the
+                // box is a third of the screen tall, so a share made 39 px bars in landscape
+                var k = DuelCosmos.K(row);
+                var hgt = CosmosPaint.CapsuleMin(DuelCosmos.Port(row)) * k;
+                var pad = 24f * k;
+                row.anchorMin = new Vector2(0.08f, 0f);
+                row.anchorMax = new Vector2(0.92f, 0f);
+                row.offsetMin = new Vector2(0f, pad);
+                row.offsetMax = new Vector2(0f, pad + hgt);
+                if (row.TryGetComponent(out HorizontalLayoutGroup h)) h.spacing = 24f * k;
+            }
+
+            if (keep != null) DuelCosmos.Chip(keep, CosmosPlate.Style.Gold);
         }
 
         /// <summary>Exit duel: Overworld (home), or Boot when lab Test Duel mode.</summary>

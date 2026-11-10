@@ -89,8 +89,10 @@ namespace WRLDZ.UI.Shell
 
         /// <param name="openChallenges">Q4e: the shell's route to the CHALLENGES sheet (a row at the end of the journal);
         /// without one (the AR companion) Mr. Referobot's challenges stay on this sheet, under the story.</param>
+        /// <param name="inDuel">Opened during a duel (the AR companion): stages are listed, never launched. Q9d: the
+        /// companion opens phone sheets under the universe, so the presentation no longer says so.</param>
         public static RectTransform BuildStory(Transform modalHost, Action onClose, UiPresentation? force = null,
-            Action openChallenges = null)
+            Action openChallenges = null, bool inDuel = false)
         {
             var frame = DualMenuPresenter.BuildFrame(
                 modalHost, "STORY", null, onClose, force);   // owner 2026-11-01: "remove 'Season 1 duelist kingdom'"
@@ -112,8 +114,8 @@ namespace WRLDZ.UI.Shell
 
                 // Q4e (owner, 2026-11-01: "Story is accessed via Story zones on the overworld"): the story leads — its zones
                 // and stages first. The AR companion (a live AR duel) lists them without launching one.
-                var inDuel = force == UiPresentation.ArDiskHolo;
-                StoryJournal.Stages(list, p, catalog, StoryOnMap() && !inDuel, !inDuel, onClose);
+                var duel = inDuel || force == UiPresentation.ArDiskHolo;
+                StoryJournal.Stages(list, p, catalog, StoryOnMap() && !duel, !duel, onClose);
 
                 Head(list, "KURIBOH BOND");
                 Row(list, $"Bond  {p?.kuribohBond ?? 0}/10  ·  {p?.Team}.  A won story duel adds one. No extra prize.",

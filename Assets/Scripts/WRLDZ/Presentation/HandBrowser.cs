@@ -5,6 +5,7 @@ using UnityEngine.UI;
 using WRLDZ.Data;
 using WRLDZ.Duel;
 using WRLDZ.UI;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.Presentation
@@ -40,6 +41,9 @@ namespace WRLDZ.Presentation
         bool _revealed;
         Action<CardInstance> _onPick;
 
+        /// <summary>Q9d: built in the universe look (DuelCosmos.On when Build ran); false keeps every path as before.</summary>
+        bool _cosmos;
+
         public bool IsOpen => _root != null && _root.activeSelf;
         public bool ShowingPlayerSide => _playerSide;
         public bool FacesVisible => _revealed;
@@ -59,6 +63,8 @@ namespace WRLDZ.Presentation
         {
             _root = root.gameObject;
             FreeUiKit.EnsureLoaded();
+            // Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the universe look, decided once per build
+            _cosmos = DuelCosmos.On;
 
             var dim = new GameObject("Dim", typeof(RectTransform), typeof(Image), typeof(Button));
             dim.transform.SetParent(root, false);
@@ -80,7 +86,7 @@ namespace WRLDZ.Presentation
             pimg.sprite = UiFoundation.WhiteSprite();
             pimg.color = new Color(0.04f, 0.06f, 0.10f, 0.62f);
             pimg.raycastTarget = true;
-            var glass = ImagineAssets.HudCalloutGlass() ?? ImagineAssets.HudIslandGlass();
+            var glass = _cosmos ? null : ImagineAssets.HudCalloutGlass() ?? ImagineAssets.HudIslandGlass();   // Q9d: no callout frame
             if (glass != null)
             {
                 var frame = new GameObject("Frame", typeof(RectTransform), typeof(Image));
@@ -167,6 +173,116 @@ namespace WRLDZ.Presentation
             fit.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
             scroll.content = crt;
             _strip = content.transform;
+            if (_cosmos) CosmosDress(dimImg, pimg, close, scrollGo.GetComponent<RectTransform>());
+        }
+
+        /// <summary>
+        /// Q9d: the universe look over what Build made (names, rects, words and taps stay): the universe's dim ink at this
+        /// browser's own light alpha (the field stays visible), a glass slate with its gold rim, the title in the anime display
+        /// lettering, the lines in the caption face, CLOSE / PREV / NEXT as glass chips, the strip on a glass well and every
+        /// card framed by a rim (gold this player's, carnelian the opponent's; lit while shown).
+        /// </summary>
+        void CosmosDress(Image dim, Image panel, Button close, RectTransform strip)
+        {
+            DuelCosmos.Panel(panel, 22f, dim, dimAlpha: 0.22f);
+            DuelCosmos.Title(_title, 0.8f);
+            CosmosLine(_index, false);
+            DuelCosmos.Title(_name, 0.5f);
+            CosmosLine(_typeLine, true);
+            CosmosLine(_empty, false);
+            CosmosLine(_hidden, false);
+            CosmosChip(close);
+            CosmosChip(_prev);
+            CosmosChip(_next);
+            CardRim(_feature, CosmosPlate.Style.Glass);
+            CosmosWell(strip);
+        }
+
+        /// <summary>Q9d: a caption line in the universe's caption face (the sheets' caption size on this canvas), cream or warm
+        /// gold, refitted to its rect whenever its words change.</summary>
+        static void CosmosLine(Text t, bool warm)
+        {
+            if (t == null) return;
+            var port = DuelCosmos.Port(t.transform);
+            DuelCosmos.Sub(t, CosmosPaint.CaptionSize(port) / (float)CosmosPaint.HeadSub(port), warm);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            DuelTextFit.Attach(t, t.fontSize, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * 0.6f)), tracking: 0f);
+        }
+
+        /// <summary>Q9d: a MenuCommandButton as a glass DuelCosmos chip, its word centred.</summary>
+        static void CosmosChip(Button b)
+        {
+            if (b == null) return;
+            var title = b.transform.Find("Title");
+            if (title != null && title.TryGetComponent(out Text t)) t.alignment = TextAnchor.MiddleCenter;
+            DuelCosmos.Chip(b, CosmosPlate.Style.Glass);
+        }
+
+        /// <summary>Q9d: a glass well under the strip: a cosmos plate as the scroll's sibling (the Mask keeps its own Image,
+        /// hidden, as the stencil and the drag target).</summary>
+        static void CosmosWell(RectTransform scroll)
+        {
+            if (scroll == null || scroll.parent == null) return;
+            var go = new GameObject("StripWell", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(scroll.parent, false);
+            rt.SetSiblingIndex(scroll.GetSiblingIndex());
+            rt.anchorMin = scroll.anchorMin;
+            rt.anchorMax = scroll.anchorMax;
+            rt.offsetMin = scroll.offsetMin;
+            rt.offsetMax = scroll.offsetMax;
+            var k = DuelCosmos.K(scroll);
+            var p = go.GetComponent<CosmosPlate>();
+            p.Look = CosmosPlate.Style.Glass;
+            p.Chamfer = 10f * k;
+            p.RimPx = Mathf.Max(1.5f, 2f * k);
+            p.raycastTarget = false;
+            if (scroll.TryGetComponent(out Mask m)) m.showMaskGraphic = false;
+        }
+
+        /// <summary>Q9d: a card as a glass cell: a rim-only cosmos plate hugging the card picture (the card keeps its own
+        /// pixels), lit under the pointer and while <paramref name="lit"/>. Re-calls restyle the same rim.</summary>
+        static void CardRim(Image card, CosmosPlate.Style look, bool lit = false)
+        {
+            if (card == null) return;
+            CosmosPlate p = null;
+            var old = card.transform.Find("CardRim");
+            if (old != null) old.TryGetComponent(out p);
+            if (p == null)
+            {
+                var go = new GameObject("CardRim", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate),
+                    typeof(AspectRatioFitter));
+                go.transform.SetParent(card.transform, false);
+                p = go.GetComponent<CosmosPlate>();
+                p.RimOnly = true;
+                p.raycastTarget = false;
+                go.GetComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            }
+
+            var k = DuelCosmos.K(card.transform);
+            p.Look = look;
+            p.Chamfer = 6f * k;
+            p.RimPx = Mathf.Max(1.5f, 2f * k);
+            p.SetVerticesDirty();
+            FitRim(card);
+            if (card.TryGetComponent(out Button b))
+            {
+                if (!b.TryGetComponent(out CosmosPlateHover h)) h = b.gameObject.AddComponent<CosmosPlateHover>();
+                h.Plate = p;
+                h.Rest(lit);
+            }
+            else p.Lit = lit;
+        }
+
+        /// <summary>Q9d: the rim follows the card sprite's shape (a face or a back).</summary>
+        static void FitRim(Image card)
+        {
+            if (card == null) return;
+            var rim = card.transform.Find("CardRim");
+            if (rim == null || !rim.TryGetComponent(out AspectRatioFitter f)) return;
+            var s = card.sprite;
+            f.aspectRatio = s != null && s.rect.height > 1f ? s.rect.width / s.rect.height : 0.686f;
         }
 
         /// <summary>
@@ -270,6 +386,13 @@ namespace WRLDZ.Presentation
                 _index.text = n == 0 || !_revealed ? "" : $"{_indexAt + 1} / {n}";
             if (_prev != null) _prev.interactable = _revealed && _indexAt > 0;
             if (_next != null) _next.interactable = _revealed && _indexAt < n - 1;
+            if (_cosmos)
+            {
+                // Q9d: a dead chip dims its plate and words (no face tint)
+                if (_prev != null) DuelCosmos.ChipState(_prev, _prev.interactable);
+                if (_next != null) DuelCosmos.ChipState(_next, _next.interactable);
+            }
+
             if (n == 0 || _indexAt < 0 || _indexAt >= n) return;
             var card = _cards[_indexAt];
             if (_revealed)
@@ -288,6 +411,8 @@ namespace WRLDZ.Presentation
             {
                 _feature.sprite = Back();
             }
+
+            if (_cosmos) FitRim(_feature);   // Q9d
         }
 
         void PaintStrip()
@@ -311,12 +436,17 @@ namespace WRLDZ.Presentation
                 img.raycastTarget = true;
                 if (_revealed) ApplyFace(img, card);
                 else img.sprite = Back();
-                var rim = go.AddComponent<Outline>();
-                rim.effectColor = _playerSide
-                    ? new Color(0.55f, 0.82f, 1f, 0.95f)
-                    : new Color(0.95f, 0.22f, 0.28f, 0.95f);
-                rim.effectDistance = new Vector2(2.2f, -2.2f);
-                rim.useGraphicAlpha = false;
+                // Q9d: under the universe a glass cell's rim (gold this player's, carnelian the opponent's) for the outline
+                if (_cosmos) CardRim(img, _playerSide ? CosmosPlate.Style.Glass : CosmosPlate.Style.Danger);
+                else
+                {
+                    var rim = go.AddComponent<Outline>();
+                    rim.effectColor = _playerSide
+                        ? new Color(0.55f, 0.82f, 1f, 0.95f)
+                        : new Color(0.95f, 0.22f, 0.28f, 0.95f);
+                    rim.effectDistance = new Vector2(2.2f, -2.2f);
+                    rim.useGraphicAlpha = false;
+                }
                 go.GetComponent<Button>().onClick.AddListener(() =>
                 {
                     if (!_revealed) return;
@@ -339,6 +469,8 @@ namespace WRLDZ.Presentation
                 img.color = i == _indexAt && _revealed
                     ? Color.white
                     : new Color(0.75f, 0.78f, 0.82f, 0.85f);
+                // Q9d: the shown card's rim lights
+                if (_cosmos && img.TryGetComponent(out CosmosPlateHover hover)) hover.Rest(i == _indexAt && _revealed);
             }
         }
 

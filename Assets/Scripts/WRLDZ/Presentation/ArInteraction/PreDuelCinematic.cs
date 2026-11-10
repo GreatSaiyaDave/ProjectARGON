@@ -6,6 +6,7 @@ using WRLDZ.Core;
 using WRLDZ.Duel;
 using WRLDZ.Presentation;
 using WRLDZ.UI;
+using WRLDZ.UI.MenuV6;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -53,6 +54,12 @@ namespace WRLDZ.Presentation.ArInteraction
         GameObject _drawCanvasGo;
         Button _drawFallbackBtn;
         ArDuelMatchConfig _match;
+        // Q9d: the beat stamp (universe only): its own canvas, a glass strip, a title and a sub-line
+        GameObject _beatCanvasGo;
+        RectTransform _beatStrip;
+        Text _beatTitle, _beatSub;
+        CanvasGroup _beatGroup;
+        Coroutine _beatCo;
 
         const float AutoDrawFailsafeSeconds = 12f;
         const float DeckHoldSeconds = 0.2f;
@@ -137,7 +144,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 var duelist = _ix.OppDuelist;
                 if (duelist != null && duelist.isActiveAndEnabled)
                 {
-                    Hint("DUEL!");
+                    Hint("DUEL!");   // the cut-in letters DUEL! itself, so no beat strip here
                     var len = duelist.PlayDeployCinematic();
                     _ix.OppDuelist2?.PlayDeployCinematic();
                     // ~2.5 s on the opponent + ~4 s on your Spirit Dueler's activation = the ~6 s deploy cinematic (art bar)
@@ -157,7 +164,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 {
                     // No AI duelist body was raised (rig not humanoid, or a nav duelist): the "DUEL!" beat still plays —
                     // a cut-in over the opponent's own blade deploy instead of the body's pose.
-                    Hint("DUEL!");
+                    Hint("DUEL!");   // the cut-in letters DUEL! itself, so no beat strip here
                     var diskName = _engine?.Opponent != null && !string.IsNullOrEmpty(_engine.Opponent.Name)
                         ? _engine.Opponent.Name : null;
                     DeployCutIn.Show(null, _stageCam != null ? _stageCam : Camera.main, 3.4f,
@@ -276,6 +283,7 @@ namespace WRLDZ.Presentation.ArInteraction
             // ── 4) Engine draw, then cards leave the disk well into the hand ──
             State = Phase.Drawing;
             Hint("DRAW!");
+            Beat("DRAW!");
             Debug.Log("[WRLDZ PreDuel] Draw from disk deck well");
 
             if (_engine != null)
@@ -340,10 +348,12 @@ namespace WRLDZ.Presentation.ArInteraction
                     if (tries > 0)
                     {
                         Hint("TIE  ·  ROLL AGAIN");
+                        Beat("TIE  ·  ROLL AGAIN", hold: .8f);
                         yield return new WaitForSecondsRealtime(1.0f);
                     }
 
                     Hint("FIRST TURN  ·  DICE ROLL");
+                    Beat("FIRST TURN", "DICE ROLL", hold: .9f);   // gone before the dice land
                     _engine.Rng.SetPresentationContext(true, "First turn");
                     a = _engine.Rng.RollDie();
                     _engine.Rng.SetPresentationContext(false, "First turn");
@@ -351,6 +361,7 @@ namespace WRLDZ.Presentation.ArInteraction
                     _ix?.SyncNow();   // the arena dequeues the rolls into die holograms
                     yield return new WaitForSecondsRealtime(DieSettleSeconds);
                     Hint($"{you} {a}  ·  {opp} {b}");
+                    Beat($"{you} {a}  ·  {opp} {b}", hold: .7f);
                     yield return new WaitForSecondsRealtime(0.8f);
                     tries++;
                 } while (a == b && tries < 50);
@@ -366,6 +377,9 @@ namespace WRLDZ.Presentation.ArInteraction
             {
                 var headsIsP1 = match == null || match.CoinHeadsIsPlayerOne;
                 Hint($"FIRST TURN  ·  COIN TOSS  ·  {you}: {(headsIsP1 ? "HEADS" : "TAILS")}  ·  {opp}: {(headsIsP1 ? "TAILS" : "HEADS")}");
+                // Q9d: the same words, the call on the stamp's sub-line; it clears before the coin is tossed
+                Beat("FIRST TURN", $"COIN TOSS  ·  {you}: {(headsIsP1 ? "HEADS" : "TAILS")}  ·  {opp}: {(headsIsP1 ? "TAILS" : "HEADS")}",
+                    hold: 1.0f);
                 yield return new WaitForSecondsRealtime(1.2f);
                 _engine.Rng.SetPresentationContext(true, "First turn");
                 var heads = _engine.Rng.TossCoin();
@@ -374,6 +388,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 opponentFirst = heads != headsIsP1;
                 if (match != null) match.CoinLandedHeads = heads;
                 Hint($"{(heads ? "HEADS" : "TAILS")}");
+                Beat(heads ? "HEADS" : "TAILS", hold: .7f);
                 yield return new WaitForSecondsRealtime(0.8f);
             }
 
@@ -385,6 +400,7 @@ namespace WRLDZ.Presentation.ArInteraction
             }
 
             Hint(opponentFirst ? $"{opp} GOES FIRST" : _engine.HumanVsHuman ? $"{you} GOES FIRST" : "YOU GO FIRST");
+            Beat(opponentFirst ? $"{opp} GOES FIRST" : _engine.HumanVsHuman ? $"{you} GOES FIRST" : "YOU GO FIRST", hold: 1.3f);
             Debug.Log($"[WRLDZ PreDuel] First turn · {method} → {(opponentFirst ? "opponent" : "player")}");
             // Hold the turn-order callout long enough to read before the disk deploy overwrites it.
             yield return new WaitForSecondsRealtime(1.5f);
@@ -609,6 +625,11 @@ namespace WRLDZ.Presentation.ArInteraction
                 FreeUiKit.PlayConfirm();
                 RequestDraw();
             });
+            // Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the universe's gold CTA plate, the words in
+            // the anime lettering (ink bands on a cream keyline) at the header's size; the face stays the clear hit area
+            if (DuelCosmos.On)
+                DuelCosmos.Chip(_drawFallbackBtn, CosmosPlate.Style.Gold,
+                    Mathf.RoundToInt(CosmosPaint.HeadSize(DuelCosmos.Port(go.transform)) * .8f), label: t);
             _drawCanvasGo.SetActive(false);
         }
 
@@ -781,10 +802,134 @@ namespace WRLDZ.Presentation.ArInteraction
 
         void Hint(string msg) => _onHint?.Invoke(msg);
 
+        // ------------------------------------------------------------------ Q9d: the beat stamp
+
+        const float StampTime = .22f, StampFrom = 1.22f, BeatFade = .3f;
+
+        /// <summary>
+        /// Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the first-turn and DRAW! beats on screen
+        /// (the hint reaches only the HUD's status line): a glass strip with the gold rim, the words in the universe header's
+        /// lettering, stamped in as the universe's piece titles are (1.22 to 1 in 220 ms; none in Battery Saver), held for
+        /// <paramref name="hold"/> seconds, then faded. The words are the hint's own. Universe only; no-op under the kill switch.
+        /// </summary>
+        void Beat(string title, string sub = null, float hold = 1.6f)
+        {
+            if (!DuelCosmos.On || string.IsNullOrEmpty(title) || !isActiveAndEnabled) return;
+            try
+            {
+                EnsureBeatStrip();
+                if (_beatStrip == null || _beatTitle == null) return;
+                var hasSub = !string.IsNullOrEmpty(sub);
+                var port = DuelCosmos.Port(_beatStrip);
+                var k = DuelCosmos.K(_beatStrip);
+                var h = (CosmosPaint.HeadSize(port) * 1.6f + (hasSub ? CosmosPaint.HeadSub(port) * 1.7f : 0f)) * k;
+                _beatStrip.sizeDelta = new Vector2(0f, h);
+                Place(_beatTitle.rectTransform, .04f, hasSub ? .40f : .08f, .96f, hasSub ? .96f : .92f);
+                _beatTitle.text = title;
+                if (_beatSub != null)
+                {
+                    _beatSub.text = hasSub ? sub : "";
+                    _beatSub.gameObject.SetActive(hasSub);
+                }
+
+                if (_beatCanvasGo != null) _beatCanvasGo.SetActive(true);
+                if (_beatCo != null) StopCoroutine(_beatCo);
+                _beatCo = StartCoroutine(BeatCo(Mathf.Max(.2f, hold)));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ PreDuel] beat stamp skipped: " + ex.Message);
+            }
+        }
+
+        void EnsureBeatStrip()
+        {
+            if (_beatStrip != null) return;
+            _beatCanvasGo = new GameObject("PreDuelBeatCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(CanvasGroup));
+            var canvas = _beatCanvasGo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 490;   // over the cut-in (480), under DRAW HAND (500)
+            var scaler = _beatCanvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1080, 2340);
+            _beatGroup = _beatCanvasGo.GetComponent<CanvasGroup>();
+            _beatGroup.blocksRaycasts = false;
+            _beatGroup.interactable = false;
+            _beatGroup.alpha = 0f;
+
+            var go = new GameObject("BeatStrip", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(_beatCanvasGo.transform, false);
+            _beatStrip = go.GetComponent<RectTransform>();
+            // under the middle of the view: clear of the status line, the cut-in band and DRAW HAND (0.22-0.30)
+            var port = DuelCosmos.Port(_beatStrip);
+            _beatStrip.anchorMin = new Vector2(port ? .08f : .22f, .38f);
+            _beatStrip.anchorMax = new Vector2(port ? .92f : .78f, .38f);
+            _beatStrip.pivot = new Vector2(.5f, .5f);
+            _beatStrip.anchoredPosition = Vector2.zero;
+            _beatStrip.sizeDelta = new Vector2(0f, 120f);
+            var face = go.GetComponent<Image>();
+            face.sprite = UiFoundation.WhiteSprite();
+            face.raycastTarget = false;
+            _beatTitle = DuelCosmos.NewText(_beatStrip, "Stamp", "");
+            _beatSub = DuelCosmos.NewText(_beatStrip, "Sub", "");
+            Place(_beatSub.rectTransform, .04f, .06f, .96f, .42f);
+            DuelCosmos.Banner(_beatStrip, _beatTitle, _beatSub, CosmosPlate.Style.Glass);
+            _beatSub.alignment = TextAnchor.MiddleCenter;
+            _beatSub.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _beatCanvasGo.SetActive(false);
+        }
+
+        IEnumerator BeatCo(float hold)
+        {
+            var stamp = !WrldzTheme.BatterySaver;
+            var a0 = _beatGroup != null ? _beatGroup.alpha : 0f;   // a beat replacing a shown one never blinks out
+            var t = 0f;
+            while (t < StampTime)
+            {
+                t += Time.unscaledDeltaTime;
+                var u = Mathf.Clamp01(t / StampTime);
+                if (_beatGroup != null) _beatGroup.alpha = Mathf.Max(a0, Mathf.Clamp01(u * 3f));
+                var s = stamp ? Mathf.LerpUnclamped(StampFrom, 1f, EaseOutBack(u)) : 1f;
+                if (_beatStrip != null) _beatStrip.localScale = new Vector3(s, s, 1f);
+                yield return null;
+            }
+
+            if (_beatStrip != null) _beatStrip.localScale = Vector3.one;
+            if (_beatGroup != null) _beatGroup.alpha = 1f;
+            yield return new WaitForSecondsRealtime(hold);
+            t = 0f;
+            while (t < BeatFade)
+            {
+                t += Time.unscaledDeltaTime;
+                if (_beatGroup != null) _beatGroup.alpha = 1f - Mathf.Clamp01(t / BeatFade);
+                yield return null;
+            }
+
+            if (_beatGroup != null) _beatGroup.alpha = 0f;
+            if (_beatCanvasGo != null) _beatCanvasGo.SetActive(false);
+            _beatCo = null;
+        }
+
+        static float EaseOutBack(float x)
+        {
+            const float c1 = 1.70158f, c3 = c1 + 1f;
+            var y = x - 1f;
+            return 1f + c3 * y * y * y + c1 * y * y;
+        }
+
+        static void Place(RectTransform rt, float x0, float y0, float x1, float y1)
+        {
+            rt.anchorMin = new Vector2(x0, y0);
+            rt.anchorMax = new Vector2(x1, y1);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
         void OnDestroy()
         {
             if (_handProxy != null) Destroy(_handProxy.gameObject);
             if (_drawCanvasGo != null) Destroy(_drawCanvasGo);
+            if (_beatCanvasGo != null) Destroy(_beatCanvasGo);   // Q9d
         }
     }
 }

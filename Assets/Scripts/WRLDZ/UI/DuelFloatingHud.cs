@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.Presentation;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.UI
@@ -45,6 +46,7 @@ namespace WRLDZ.UI
         float _oppPulse;
         string _lastStatus;
         float _statusFreshUntil;
+        bool _cosmos;
 
         public static DuelFloatingHud Create(Transform parent)
         {
@@ -142,7 +144,85 @@ namespace WRLDZ.UI
             ClearIslandPlate(ContextWindow);
             ContextRow = Row(ContextWindow, "Row", 0.02f, 0.08f, 0.98f, 0.92f);
             ContextWindow.gameObject.SetActive(false);
+
+            if (DuelCosmos.On) CosmosDress(gyImg, status);
         }
+
+        /// <summary>
+        /// Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the islands in the universe look, built as above
+        /// and then restyled (the Island(...) calls, names and rects stay): YOU / PHASE / OPP as glass slates with the gold
+        /// rim, the LP numerals in the anime display face (flat, so their state colour and the hit pulse still show), the phase
+        /// in the header lettering, the small counts and pip words in the caption face, and the status toast as the sheets'
+        /// glass status strip. The pips themselves stay DuelUI's (it repaints them each phase).
+        /// </summary>
+        void CosmosDress(Image gyHit, GameObject status)
+        {
+            _cosmos = true;
+            foreach (var go in new[] { _youScoreGo, _phaseGo, _oppScoreGo })
+                if (go != null && go.TryGetComponent(out Image img))
+                    DuelCosmos.Panel(img, 12f);
+
+            Numerals(YouLp);
+            Numerals(OppLp);
+            _youLpBase = CosmosLp(int.MaxValue, true);
+            _oppLpBase = CosmosLp(int.MaxValue, false);
+            ApplyLpPulse(YouLp, 0f, _youLpBase);
+            ApplyLpPulse(OppLp, 0f, _oppLpBase);
+            DuelCosmos.Title(PhaseLabel, .6f);
+            Small(YouName, .8f, false);
+            Small(OppName, .8f, false);
+            Small(TurnChip, .8f, false);
+            Small(DeckCount, .8f, false);
+            Small(GyCount, .8f, false);
+            Small(ExtraCount, .8f, true);
+            foreach (var pip in new[] { PillMp1, PillBattle, PillMp2, PillEnd })
+            {
+                var l = pip != null ? pip.GetComponentInChildren<Text>(true) : null;
+                if (l == null) continue;
+                AnimeType.Sub(l, Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CaptionSize(DuelCosmos.Port(l.transform)) *
+                                                               DuelCosmos.K(l.transform) * .7f)));
+                l.color = AnimeType.SubCream;
+            }
+
+            if (gyHit != null)
+            {
+                // a 0.01 white hit drew a light box in linear colour (the map pins, Q8s): clear, still the tap target
+                gyHit.color = new Color(1f, 1f, 1f, 0f);
+                gyHit.canvasRenderer.cullTransparentMesh = false;
+            }
+
+            if (status != null && StatusLine != null) DuelCosmos.Toast(status.GetComponent<Image>(), StatusLine);
+        }
+
+        /// <summary>Q9d: LP numerals in the display face without colour bands (Update tints them by state and pulse).</summary>
+        static void Numerals(Text t)
+        {
+            if (t == null) return;
+            var align = t.alignment;
+            var k = DuelCosmos.K(t.transform);
+            var size = Mathf.Max(10, Mathf.RoundToInt(CosmosPaint.HeadSize(DuelCosmos.Port(t.transform)) * k * .75f));
+            DuelTextFit.Pause(t);
+            AnimeType.Title(t, size, Mathf.Max(1f, 2.2f * k * .75f), tracking: 0f, upper: false, noBands: true);
+            t.alignment = align;
+            t.resizeTextForBestFit = false;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            DuelTextFit.Attach(t, size, Mathf.Max(8, Mathf.RoundToInt(size * .5f)));
+        }
+
+        /// <summary>Q9d: a small count / name in the caption face, refitted to its rect when its words change.</summary>
+        static void Small(Text t, float scale, bool warm)
+        {
+            if (DuelCosmos.Sub(t, scale, warm) == null) return;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            DuelTextFit.Attach(t, t.fontSize, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .6f)));
+        }
+
+        /// <summary>Q9d: the LP colours on glass: yours warm gold, the opponent's cream, both carnelian under 2000 and a deep
+        /// carnelian at 0 (the universe's danger hue).</summary>
+        static Color CosmosLp(int lp, bool you) =>
+            lp <= 0 ? new Color(.86f, .36f, .28f, 1f)
+            : lp < 2000 ? CosmosPaint.Carnelian
+            : you ? CosmosPaint.GoldTop : AnimeType.Cream;
 
         void Update()
         {
@@ -167,6 +247,7 @@ namespace WRLDZ.UI
             }
             _lastYouLp = you;
             _youLpBase = you <= 0 ? DuelystUi.Danger : you < 2000 ? DuelystUi.Magenta : DuelystUi.Cyan;
+            if (_cosmos) _youLpBase = CosmosLp(you, true);   // Q9d
 
             if (OppLp != null) OppLp.text = opp.ToString();
             if (_lastOppLp != int.MinValue && opp != _lastOppLp)
@@ -177,6 +258,7 @@ namespace WRLDZ.UI
             }
             _lastOppLp = opp;
             _oppLpBase = opp <= 0 ? DuelystUi.Danger : opp < 2000 ? new Color(1f, 0.55f, 0.35f, 1f) : DuelystUi.Magenta;
+            if (_cosmos) _oppLpBase = CosmosLp(opp, false);   // Q9d
         }
 
         public void SetNames(string you, string opp)

@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using WRLDZ.Data;
 using WRLDZ.Duel;
 using WRLDZ.UI;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.Presentation
@@ -31,6 +32,9 @@ namespace WRLDZ.Presentation
         CardInstance _shownCard;
         int _showGen;
 
+        /// <summary>Q9d: built in the universe look (DuelCosmos.On when Build ran); false keeps every path as before.</summary>
+        bool _cosmos;
+
         /// <summary>Card currently shown (null if closed).</summary>
         public CardInstance ShownCard => IsOpen ? _shownCard : null;
 
@@ -48,6 +52,8 @@ namespace WRLDZ.Presentation
         void Build(Transform root)
         {
             _root = root.gameObject;
+            // Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the universe look, decided once per build
+            _cosmos = DuelCosmos.On;
 
             // Dimmer
             var dim = new GameObject("Dim", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -58,6 +64,8 @@ namespace WRLDZ.Presentation
             dimImg.color = new Color(0f, 0f, 0f, 0.18f);
             dimImg.raycastTarget = true;
             dim.GetComponent<Button>().onClick.AddListener(Hide);
+            // Q9d: the universe's dim ink at this popup's own light alpha (the field stays visible behind the card)
+            if (_cosmos) DuelCosmos.Dim(dimImg, 0.18f);
 
             // Card panel — dark sheet with framed legal card (CYDB templates)
             var panel = new GameObject("Panel", typeof(RectTransform), typeof(Image));
@@ -71,9 +79,12 @@ namespace WRLDZ.Presentation
             pimg.sprite = UiFoundation.WhiteSprite();
             pimg.color = new Color(0.04f, 0.06f, 0.10f, 0.55f);
             pimg.raycastTarget = true;
-            HubChrome.QuietFill(pimg, new Color(0.04f, 0.06f, 0.10f, 0.55f), DuelystUi.Gold);
-            MenuHoloPulse.Attach(panel, scan: true, breathe: false);
-            var glass = ImagineAssets.HudCalloutGlass() ?? ImagineAssets.HudIslandGlass();
+            // Q9d: under the universe a glass slate with its gold rim instead (no Eldritch slate, L-ticks, holo scan or callout
+            // frame); the panel's own Image goes clear and stays the tap blocker
+            if (_cosmos) DuelCosmos.Panel(pimg, 22f);
+            else HubChrome.QuietFill(pimg, new Color(0.04f, 0.06f, 0.10f, 0.55f), DuelystUi.Gold);
+            if (!_cosmos) MenuHoloPulse.Attach(panel, scan: true, breathe: false);
+            var glass = _cosmos ? null : ImagineAssets.HudCalloutGlass() ?? ImagineAssets.HudIslandGlass();
             if (glass != null)
             {
                 var frame = new GameObject("Frame", typeof(RectTransform), typeof(Image));
@@ -181,6 +192,27 @@ namespace WRLDZ.Presentation
             cbtn.onClick.AddListener(Hide);
             var ct = MakeText(close.transform, "X", 18, true, 0, 0, 1, 1, Color.white, TextAnchor.MiddleCenter);
             ct.text = "✕";
+
+            if (_cosmos)
+            {
+                // Q9d: the universe's lettering and plates over what was built (names, rects and taps stay): the name in the
+                // anime display lettering at the universe popup's size (QUIT, the ARTIFACTS inspect), the type line warm gold
+                // and the stats in the caption face, the card text in the caption face (stepping down to fit its box, which
+                // no longer shows its navy fill), the card framed by a gold rim and the corner close as the cosmos gold X
+                DuelCosmos.Title(_title, 0.63f);
+                CosmosLine(_typeLine, true);
+                CosmosLine(_stats, false);
+                scrollGo.GetComponent<Mask>().showMaskGraphic = false;   // its Image stays the stencil
+                DuelCosmos.Sub(_desc, CosmosPaint.CaptionSize(DuelCosmos.Port(_desc.transform)) /
+                                      (float)CosmosPaint.HeadSub(DuelCosmos.Port(_desc.transform)));
+                _desc.horizontalOverflow = HorizontalWrapMode.Wrap;
+                _desc.verticalOverflow = VerticalWrapMode.Truncate;
+                _desc.resizeTextMaxSize = _desc.fontSize;
+                _desc.resizeTextMinSize = Mathf.Max(10, Mathf.RoundToInt(_desc.fontSize * 0.5f));
+                _desc.resizeTextForBestFit = true;
+                CardRim(_cardFrame);
+                DuelCosmos.Close(cbtn);
+            }
         }
 
         public void Show(CardInstance card, CardDatabase db, bool showFace, List<(string label, Color color, Action act)> actions,
@@ -223,6 +255,8 @@ namespace WRLDZ.Presentation
                     _cardFrame.color = Color.white;
                 }
             }
+
+            if (_cosmos) FitRim(_cardFrame);   // Q9d: the gold rim follows the face / back just set
 
             // Secondary art layer only needed for blank-template + crop path (no full face).
             if (_art != null)
@@ -284,6 +318,7 @@ namespace WRLDZ.Presentation
 
             if (actions != null)
             {
+                var primary = true;   // Q9d: the first play wears the gold plate under the universe
                 foreach (var a in actions)
                 {
                     var label = a.label;
@@ -327,6 +362,8 @@ namespace WRLDZ.Presentation
                     t.resizeTextMinSize = 14;
                     t.resizeTextMaxSize = 24;
                     t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    if (_cosmos) CosmosChip(btn, t, CosmosLook(col, primary));   // Q9d
+                    primary = false;
                 }
             }
 
@@ -352,6 +389,12 @@ namespace WRLDZ.Presentation
             ct.resizeTextForBestFit = true;
             ct.resizeTextMinSize = 14;
             ct.resizeTextMaxSize = 22;
+            if (_cosmos)
+            {
+                // Q9d: CLOSE / CANCEL on a glass chip, a little wider for the display face's words
+                closeLe.preferredWidth = Mathf.Max(96f, 120f * DuelCosmos.K(closeGo.transform));
+                CosmosChip(closeGo.GetComponent<Button>(), ct, CosmosPlate.Style.Glass);
+            }
         }
 
         public void Hide()
@@ -477,6 +520,73 @@ namespace WRLDZ.Presentation
             r.anchorMax = Vector2.one;
             r.offsetMin = new Vector2(padX, padY);
             r.offsetMax = new Vector2(-padX, -padY);
+        }
+
+        /// <summary>Q9d: a one-line caption in the universe's caption face (the sheets' caption size on this canvas), cream or
+        /// warm gold, refitted to its rect whenever its words change.</summary>
+        static void CosmosLine(Text t, bool warm)
+        {
+            if (t == null) return;
+            var port = DuelCosmos.Port(t.transform);
+            DuelCosmos.Sub(t, CosmosPaint.CaptionSize(port) / (float)CosmosPaint.HeadSub(port), warm);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            DuelTextFit.Attach(t, t.fontSize, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * 0.6f)), tracking: 0f);
+        }
+
+        /// <summary>Q9d: a gold rim (a rim-only cosmos plate) hugging the card picture inside a preserve-aspect Image; the card
+        /// keeps its own pixels. <see cref="FitRim"/> follows the sprite's shape.</summary>
+        static void CardRim(Image card)
+        {
+            if (card == null) return;
+            var go = new GameObject("CardRim", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate),
+                typeof(AspectRatioFitter));
+            go.transform.SetParent(card.transform, false);
+            var k = DuelCosmos.K(card.transform);
+            var p = go.GetComponent<CosmosPlate>();
+            p.Look = CosmosPlate.Style.Glass;
+            p.RimOnly = true;
+            p.Chamfer = 6f * k;
+            p.RimPx = Mathf.Max(1.5f, 2f * k);
+            p.raycastTarget = false;
+            go.GetComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            FitRim(card);
+        }
+
+        static void FitRim(Image card)
+        {
+            if (card == null) return;
+            var rim = card.transform.Find("CardRim");
+            if (rim == null || !rim.TryGetComponent(out AspectRatioFitter f)) return;
+            var s = card.sprite;
+            f.aspectRatio = s != null && s.rect.height > 1f ? s.rect.width / s.rect.height : 0.686f;
+        }
+
+        /// <summary>Q9d: an action chip as a DuelCosmos chip (the plate, the anime lettering in the plate's tone, the hover
+        /// light). The words keep their case and a small margin, and step down further than a menu chip's (the long plays,
+        /// "Special Summon (1/2)").</summary>
+        static void CosmosChip(Button b, Text label, CosmosPlate.Style look)
+        {
+            if (b == null || label == null) return;
+            var pad = 10f * DuelCosmos.K(b.transform);
+            var rt = label.rectTransform;
+            rt.offsetMin = new Vector2(pad, 0f);
+            rt.offsetMax = new Vector2(-pad, 0f);
+            DuelCosmos.Chip(b, look, label: label);
+            if (label.TryGetComponent(out DuelTextFit fit))
+            {
+                fit.MinSize = Mathf.Max(10, Mathf.RoundToInt(fit.BaseSize * 0.4f));
+                fit.Refit();
+            }
+        }
+
+        /// <summary>Q9d: the plate an action wears: the red chip (Attack) stays danger, the first play (the primary, unless it
+        /// is a muted note such as "Need 2 on field") and a gold chip go gold, the rest glass.</summary>
+        static CosmosPlate.Style CosmosLook(Color col, bool primary)
+        {
+            if (col.r > 0.45f && col.g < 0.35f) return CosmosPlate.Style.Danger;
+            if ((primary && col != GbaTheme.CmdMuted) || (col.r > 0.5f && col.g > 0.4f)) return CosmosPlate.Style.Gold;
+            return CosmosPlate.Style.Glass;
         }
     }
 }

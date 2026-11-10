@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.Duel;
 using WRLDZ.Presentation;
+using WRLDZ.UI.MenuV6;
 
 namespace WRLDZ.UI
 {
@@ -21,6 +22,7 @@ namespace WRLDZ.UI
         Button _exportBtn;
         bool _expanded = true;
         int _lastCount = -1;
+        bool _cosmos;
 
         /// <summary>
         /// Build under duel root. Anchors: bottom-right floating panel.
@@ -130,6 +132,8 @@ namespace WRLDZ.UI
             _scroll.content = contentRt;
             _scroll.viewport = scrollGo.GetComponent<RectTransform>();
 
+            if (DuelCosmos.On) CosmosDress(bg, headImg, scrollImg);
+
             // Start collapsed so the AR stage stays clean; expand when needed
             SetExpanded(false);
         }
@@ -147,6 +151,7 @@ namespace WRLDZ.UI
 
             if (_scroll != null)
                 _scroll.gameObject.SetActive(_expanded);
+            if (_cosmos) CosmosLayout(_expanded);   // Q9d
             if (_exportBtn != null)
                 _exportBtn.gameObject.SetActive(_expanded);
             if (_toggleBtn != null)
@@ -160,12 +165,65 @@ namespace WRLDZ.UI
 
             // Quieter panel chrome when collapsed
             var bg = _panelRt != null ? _panelRt.GetComponent<Image>() : null;
-            if (bg != null)
+            if (bg != null && !_cosmos)   // Q9d: the cosmos glass plate is the panel's chrome; its face stays clear
                 bg.color = _expanded
                     ? new Color(0.02f, 0.04f, 0.09f, 0.42f)
                     : new Color(0.03f, 0.06f, 0.12f, 0.22f);
 
             RefreshText(forceScroll: true);
+        }
+
+        /// <summary>
+        /// Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the log chip / panel in the universe look (rects,
+        /// names, words and behaviour stay): a glass slate with the gold rim in place of the flat navy box and cyan outline,
+        /// the header strip clear on it, the header line and the log in the caption face, HIDE / LOG a glass chip and SAVE a
+        /// gold one, the scroll well a darker glass.
+        /// </summary>
+        void CosmosDress(Image bg, Image head, Image well)
+        {
+            _cosmos = true;
+            DuelCosmos.Panel(bg, 10f);
+            if (head != null) head.color = new Color(0f, 0f, 0f, 0f);   // stays the header's tap blocker
+            if (well != null)
+            {
+                var g = CosmosPaint.GlassFillLow;
+                well.color = new Color(g.r, g.g, g.b, .5f);
+            }
+
+            if (DuelCosmos.Sub(_header, .6f, warm: true) != null)
+            {
+                _header.verticalOverflow = VerticalWrapMode.Overflow;
+                DuelTextFit.Attach(_header, _header.fontSize, Mathf.Max(8, Mathf.RoundToInt(_header.fontSize * .5f)));
+            }
+
+            if (_body != null)
+            {
+                var k = DuelCosmos.K(_body.transform);
+                AnimeType.Sub(_body, Mathf.Max(9, Mathf.RoundToInt(CosmosPaint.CaptionSize(DuelCosmos.Port(_body.transform)) * k * .6f)));
+                _body.color = AnimeType.Cream;
+                _body.alignment = TextAnchor.UpperLeft;
+                _body.horizontalOverflow = HorizontalWrapMode.Wrap;
+                _body.verticalOverflow = VerticalWrapMode.Overflow;
+            }
+
+            // the header's small chips at a fixed small size (the universe capsule size overran the 0.2-wide header slots)
+            DuelCosmos.Chip(_toggleBtn, CosmosPlate.Style.Glass, 16);
+            DuelCosmos.Chip(_exportBtn, CosmosPlate.Style.Gold, 16);
+        }
+
+        /// <summary>Q9d: collapsed, the glass slate is the chip: the header and its LOG toggle fill it (the toggle's own plate
+        /// hides, the header line too); expanded, today's header strip and slots.</summary>
+        void CosmosLayout(bool expanded)
+        {
+            var head = _header != null ? _header.transform.parent as RectTransform : null;
+            if (head != null) Place(head, 0f, expanded ? 0.88f : 0f, 1f, 1f);
+            if (_header != null) _header.gameObject.SetActive(expanded);
+            if (_toggleBtn == null) return;
+            var trt = (RectTransform)_toggleBtn.transform;
+            if (expanded) Place(trt, 0.56f, 0.08f, 0.76f, 0.92f);
+            else Place(trt, 0.04f, 0.06f, 0.96f, 0.94f);
+            var plate = _toggleBtn.transform.Find(DuelCosmos.ChipPlate);
+            if (plate != null) plate.gameObject.SetActive(expanded);
         }
 
         void OnLogChanged() => RefreshText(forceScroll: true);

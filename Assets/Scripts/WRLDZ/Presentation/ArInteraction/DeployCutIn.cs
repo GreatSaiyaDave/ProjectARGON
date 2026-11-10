@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.UI;
+using WRLDZ.UI.MenuV6;
 
 namespace WRLDZ.Presentation.ArInteraction
 {
@@ -103,14 +104,23 @@ namespace WRLDZ.Presentation.ArInteraction
             var plateImg = plate.gameObject.AddComponent<Image>();
             plateImg.color = new Color(0f, 0f, 0f, 0.72f);
             plateImg.raycastTarget = false;
-            Label(plate, (_duelist != null ? (_duelist.DisplayName ?? "") : (_fallbackName ?? "")).ToUpperInvariant(), 40, TextAnchor.MiddleLeft, Color.white, new Vector2(18f, 0f));
+            var nameText = Label(plate, (_duelist != null ? (_duelist.DisplayName ?? "") : (_fallbackName ?? "")).ToUpperInvariant(), 40, TextAnchor.MiddleLeft, Color.white, new Vector2(18f, 0f));
 
             var duel = NewRect("Duel", _band);
             duel.anchorMin = duel.anchorMax = new Vector2(1f, 1f);
             duel.pivot = new Vector2(1f, 1f);
             duel.anchoredPosition = new Vector2(-30f, -16f);
             duel.sizeDelta = new Vector2(420f, 120f);
-            Label(duel, "DUEL!", 92, TextAnchor.MiddleRight, Color.Lerp(accent, Color.white, 0.55f), Vector2.zero);
+            var duelText = Label(duel, "DUEL!", 92, TextAnchor.MiddleRight, Color.Lerp(accent, Color.white, 0.55f), Vector2.zero);
+            if (DuelCosmos.On)
+            {
+                // Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the universe's plates and lettering, the
+                // band's size and slide unchanged: a glass plate round the live shot (the accent edge stays), the name on a
+                // carnelian plate in the carnelian bands, DUEL! in the cream-to-gold bands, both at their old sizes
+                DuelCosmos.Banner(_band);
+                DuelCosmos.Banner(plate, nameText, look: CosmosPlate.Style.Danger, titleScale: HeadShare(nameText, 40f));
+                DuelCosmos.Title(duelText, HeadShare(duelText, 92f));
+            }
 
             Place(0f);
             AimCamera();
@@ -152,7 +162,12 @@ namespace WRLDZ.Presentation.ArInteraction
             return (RectTransform)go.transform;
         }
 
-        static void Label(RectTransform parent, string text, int size, TextAnchor anchor, Color color, Vector2 pad)
+        /// <summary>Q9d: the share of the universe header size (on this canvas) that letters <paramref name="px"/> canvas units:
+        /// the band is laid out in canvas units, so its words keep their size on any screen.</summary>
+        static float HeadShare(Text t, float px) =>
+            px / Mathf.Max(1f, CosmosPaint.HeadSize(DuelCosmos.Port(t.transform)) * DuelCosmos.K(t.transform));
+
+        static Text Label(RectTransform parent, string text, int size, TextAnchor anchor, Color color, Vector2 pad)
         {
             var r = NewRect("Text", parent);
             r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
@@ -168,6 +183,7 @@ namespace WRLDZ.Presentation.ArInteraction
             var o = r.gameObject.AddComponent<Outline>();
             o.effectColor = new Color(0f, 0f, 0f, 0.85f);
             o.effectDistance = new Vector2(3f, -3f);
+            return t;
         }
 
         /// <summary>Start sliding out now (the sequence moves on); no-op once already leaving.</summary>

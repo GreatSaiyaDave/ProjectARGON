@@ -33,6 +33,13 @@ namespace WRLDZ.UI
             var root = new GameObject("ArCompanionPhone", typeof(RectTransform)).GetComponent<RectTransform>();
             root.SetParent(parent, false);
             FloatingPanel.Stretch(root);
+            // Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): under the universe the companion is a cosmos
+            // host with its own sky (the ZoneModePrompt pattern), so its sheet is the map's cosmos slate and its tiles cosmos
+            // capsules; without lenses (no phone AR, owner 2026-11-02) its sheets open as phone sheets, as ArHoloHubMenu's
+            var cosmos = DuelCosmos.On;
+            if (cosmos) DuelCosmos.Mark(root);
+            var pres = cosmos && !ArPresentationTarget.IsWearable ? UiPresentation.NonArPortrait : UiPresentation.ArDiskHolo;
+            var framePres = pres == UiPresentation.NonArPortrait ? UiPresentation.NonArPortrait : (UiPresentation?)null;
 
             // Combat LP / phase / status live on DuelFloatingHud — this sheet is systems only.
             Text youLp = null;
@@ -44,6 +51,8 @@ namespace WRLDZ.UI
             var modal = new GameObject("ModalHost", typeof(RectTransform)).GetComponent<RectTransform>();
             modal.SetParent(root, false);
             FloatingPanel.Stretch(modal);
+            if (pres == UiPresentation.NonArPortrait)
+                SanctuaryChrome.Mark(modal.gameObject, true, SanctuaryHost.Cosmos, ownSky: true);   // Q9d
 
             void ClearModal()
             {
@@ -56,17 +65,26 @@ namespace WRLDZ.UI
             {
                 if (frame.Root != null) frame.Root.gameObject.SetActive(open);
                 if (dim != null) dim.gameObject.SetActive(open);
+                // Q9d: the cosmos slate's puzzle crest is live only while the sheet shows (its camera would draw all duel)
+                if (frame.Root != null) DuelCosmos.CrestLive(frame.Root, open);
                 if (!open) ClearModal();
             }
 
             // ── Profile / systems sheet — starts HIDDEN (toggle with Systems) ──
             frame = DualMenuPresenter.BuildFrame(
-                root, "PROFILE", "AR companion · systems", () => ShowSheet(false));
+                root, "PROFILE", "AR companion · systems", () => ShowSheet(false), framePres);
             var sheet = frame.BodyHost;
-            if (sheet != null)
+            // Q9d: on the cosmos slate the body stays a cosmos host (a painted marker, as the smoke test asks); the Overlay
+            // re-mark would turn its tiles back into Stone chips. Any other frame (lenses, a fallback) keeps today's mark.
+            var cosmosSheet = cosmos && sheet != null && DuelCosmos.Over(sheet);
+            if (cosmosSheet)
+                DuelCosmos.Mark(sheet);
+            else if (sheet != null)
                 SanctuaryChrome.Mark(sheet.gameObject, true, SanctuaryHost.Overlay);
             dim = root.Find("Dim");
             ShowSheet(false);
+            var port = cosmosSheet && DuelCosmos.Port(sheet);
+            var k = cosmosSheet ? DuelCosmos.K(sheet) : 1f;
 
             var faceHost = new GameObject("Avatar", typeof(RectTransform), typeof(Image), typeof(Button));
             faceHost.transform.SetParent(sheet, false);
@@ -76,16 +94,19 @@ namespace WRLDZ.UI
             faceImg.color = Color.white;
             faceImg.preserveAspect = true;
             var portrait = AvatarPortraitView.CreateFullBodyFill(faceHost.transform, hideBackground: true, badgeCrop: true);
+            if (cosmosSheet) CosmosRing(faceHost.GetComponent<Button>(), faceImg);
 
             var nameT = frame.Title;
             if (nameT != null)
             {
                 nameT.resizeTextForBestFit = false;
                 nameT.horizontalOverflow = HorizontalWrapMode.Overflow;
+                // Q9d: the header's lettering, refitted to the header when the duelist's name replaces PROFILE
+                if (cosmosSheet) DuelCosmos.Title(nameT);
             }
 
             var subT = frame.Subtitle;
-            if (subT != null)
+            if (subT != null && !cosmosSheet)   // Q9d: the cosmos header already letters its sub-line (CosmosPaint.HeaderType)
             {
                 WrldzType.StyleButtonLabel(subT, 14);
                 subT.color = new Color(0.90f, 0.94f, 1f, 0.96f);
@@ -101,9 +122,16 @@ namespace WRLDZ.UI
             currT.alignment = TextAnchor.MiddleLeft;
             currT.resizeTextForBestFit = false;
             currT.horizontalOverflow = HorizontalWrapMode.Overflow;
+            if (cosmosSheet)
+            {
+                // Q9d: the wallet in the universe's caption face, warm gold (the map wallet's numerals)
+                CosmosPaint.Caption(currT, port, warm: true);
+                currT.alignment = TextAnchor.MiddleLeft;
+            }
 
             var soul = SoulBadgeView.Create(sheet);
             FloatingPanel.Place(soul.GetComponent<RectTransform>(), 0.84f, 0.78f, 0.98f, 0.98f);
+            if (cosmosSheet) soul.CosmosCount(Mathf.Max(10, Mathf.RoundToInt(CosmosPaint.CaptionSize(port) * k)));   // Q9d
 
             var note = FloatingPanel.Body(sheet,
                 "Deck, bag, and story. The duel stays on the field.",
@@ -114,6 +142,11 @@ namespace WRLDZ.UI
             note.alignment = TextAnchor.MiddleLeft;
             note.horizontalOverflow = HorizontalWrapMode.Wrap;
             note.resizeTextForBestFit = false;
+            if (cosmosSheet)
+            {
+                CosmosPaint.BodyText(note, port);   // Q9d: the cosmos sheets' body copy (cream caption face, wrapping)
+                note.alignment = TextAnchor.MiddleLeft;
+            }
 
             // Two-column systems grid
             var tileY = new[] { 0.56f, 0.44f, 0.32f, 0.20f };
@@ -124,6 +157,8 @@ namespace WRLDZ.UI
                 {
                     FreeUiKit.PlaySelect();
                     ClearModal();
+                    // Q9d: the cosmos sub-sheet takes the same window as this slate: its host comes to the front
+                    if (cosmosSheet) modal.SetAsLastSibling();
                     open?.Invoke();
                 }, gold ? MenuCommandButton.Kind.Gold : MenuCommandButton.Kind.Primary,
                     blurb, centerTitle: false, titleSize: 16);
@@ -142,35 +177,35 @@ namespace WRLDZ.UI
             {
                 if (status != null)
                     status.text = NavCopy.ToastFor(MenuId.DeckCollection, UiPresentation.ArDiskHolo);
-                DeckCollectionScreen.Build(modal, ClearModal, UiPresentation.ArDiskHolo);
+                DeckCollectionScreen.Build(modal, ClearModal, pres);
             }, gold: true);
 
             Tile("BAG", NavCopy.BlurbFor(MenuId.Inventory), () =>
             {
                 if (status != null)
                     status.text = NavCopy.ToastFor(MenuId.Inventory);
-                InventoryScreen.Build(modal, ClearModal, UiPresentation.ArDiskHolo);
+                InventoryScreen.Build(modal, ClearModal, pres, inDuel: true);
             });
 
             Tile("STORY", NavCopy.BlurbFor(MenuId.StorySeason), () =>
             {
                 if (status != null)
                     status.text = NavCopy.ToastFor(MenuId.StorySeason, UiPresentation.ArDiskHolo);
-                SystemsSheets.BuildStory(modal, ClearModal, UiPresentation.ArDiskHolo);
+                SystemsSheets.BuildStory(modal, ClearModal, pres, inDuel: true);
             });
 
             Tile(NavCopy.TitleFor(MenuId.Bazaar), NavCopy.BlurbFor(MenuId.Bazaar), () =>
             {
                 if (status != null)
                     status.text = NavCopy.ToastFor(MenuId.Bazaar);
-                SystemsSheets.BuildBazaar(modal, ClearModal, UiPresentation.ArDiskHolo);
+                SystemsSheets.BuildBazaar(modal, ClearModal, pres);
             });
 
             Tile("TOME", NavCopy.BlurbFor(MenuId.TomeRaid), () =>
             {
                 if (status != null)
                     status.text = NavCopy.ToastFor(MenuId.TomeRaid);
-                SystemsSheets.BuildTome(modal, ClearModal, UiPresentation.ArDiskHolo);
+                SystemsSheets.BuildTome(modal, ClearModal, pres);
             });
 
             Tile("SETTINGS", NavCopy.BlurbFor(MenuId.Settings), () =>
@@ -216,6 +251,13 @@ namespace WRLDZ.UI
             }, danger: true, centerLabel: true);
             DressFab(leaveFab, ImagineAssets.IconCompass());
             FloatingPanel.Place(leaveFab.GetComponent<RectTransform>(), 0.934f, 0.132f, 0.988f, 0.188f);
+            if (cosmos)
+            {
+                // Q9d: the fabs as small cosmos octagons (glass SYS, danger MAP) under their icons; the orb face stays the
+                // clear hit area (MenuSmokeTest's size and alpha guards), its rect and name unchanged
+                DuelCosmos.Fab(systems, CosmosPlate.Style.Glass);
+                DuelCosmos.Fab(leaveFab, CosmosPlate.Style.Danger);
+            }
 
             // Close systems when tapping… (sheet has leave; Systems toggles)
 
@@ -289,6 +331,36 @@ namespace WRLDZ.UI
             ii.preserveAspect = true;
             ii.raycastTarget = false;
             ii.color = Color.white;
+        }
+
+        /// <summary>Q9d: the avatar ring as the universe header's avatar disc (the map trainer ring, Q9b): the ring Image a
+        /// white disc the button tints gold (Rim at rest, RimLit under the pointer), an opaque glass disc inside it under the
+        /// portrait.</summary>
+        static void CosmosRing(Button btn, Image ring)
+        {
+            if (btn == null || ring == null) return;
+            ring.sprite = SheetDraw.Disc();
+            ring.color = Color.white;
+            ring.preserveAspect = true;
+            btn.targetGraphic = ring;
+            btn.transition = Selectable.Transition.ColorTint;
+            var cols = btn.colors;
+            cols.normalColor = CosmosPaint.Rim;
+            cols.highlightedColor = CosmosPaint.RimLit;
+            cols.pressedColor = CosmosPaint.GoldLow;
+            cols.selectedColor = CosmosPaint.Rim;
+            cols.colorMultiplier = 1f;
+            cols.fadeDuration = 0.08f;
+            btn.colors = cols;
+            var glass = new GameObject("RingGlass", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            glass.transform.SetParent(ring.transform, false);
+            glass.transform.SetAsFirstSibling();   // under the portrait
+            FloatingPanel.Place(glass.rectTransform, .035f, .035f, .965f, .965f);
+            glass.sprite = SheetDraw.Disc();
+            glass.preserveAspect = true;
+            var g = CosmosPaint.GlassFill;
+            glass.color = new Color(g.r, g.g, g.b, 1f);
+            glass.raycastTarget = false;
         }
 
         static void ShowInfoSheet(Transform modalHost, string title, string body, Action onClose)

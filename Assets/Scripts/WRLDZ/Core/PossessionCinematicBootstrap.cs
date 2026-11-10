@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using WRLDZ.Presentation;
 using WRLDZ.UI;
+using WRLDZ.UI.MenuV6;
 using WRLDZ.UI.Shell;
 
 namespace WRLDZ.Core
@@ -86,13 +87,17 @@ namespace WRLDZ.Core
             var cancel = FloatingPanel.PrimaryButton(root, "CANCEL", Cancel);
             FloatingPanel.Place(cancel.GetComponent<RectTransform>(), 0.06f, 0.03f, 0.38f, 0.10f);
 
+            Text whoT = null;
             var name = match.ZoneTitle;
             if (!string.IsNullOrEmpty(name))
             {
                 var who = WrldzTheme.Label(root, "Who", name.ToUpperInvariant(), 14, DuelystUi.GoldHot,
                     TextAnchor.UpperCenter, true);
                 FloatingPanel.Place(who.rectTransform, 0.10f, 0.90f, 0.90f, 0.97f);
+                whoT = who;
             }
+
+            if (DuelCosmos.On) CosmosDress(root, skip, cancel, whoT);
 
             Sprite[] frames =
             {
@@ -121,6 +126,32 @@ namespace WRLDZ.Core
 
             if (!_leaving)
                 Finish();
+        }
+
+        /// <summary>
+        /// Q9d (owner 2026-11-10: "Be sure to include preduel and duel UI"): the placeholder's lettering and buttons in the
+        /// universe look (the stills, the words and the timing stay): the captions in the caption face on the sheets' glass
+        /// status strip, the duelist's name in the header lettering, SKIP a glass capsule and CANCEL a danger one.
+        /// </summary>
+        void CosmosDress(RectTransform root, Button skip, Button cancel, Text who)
+        {
+            if (_caption != null)
+            {
+                var strip = new GameObject("CaptionStrip", typeof(RectTransform), typeof(Image));
+                strip.transform.SetParent(root, false);
+                strip.transform.SetSiblingIndex(_caption.transform.GetSiblingIndex());
+                FloatingPanel.Place(strip.GetComponent<RectTransform>(), 0.08f, 0.12f, 0.92f, 0.20f);
+                var face = strip.GetComponent<Image>();
+                face.sprite = UiFoundation.WhiteSprite();
+                face.raycastTarget = false;
+                FloatingPanel.Place(_caption.rectTransform, 0.10f, 0.12f, 0.90f, 0.20f);
+                DuelCosmos.Toast(face, _caption, scale: 1.25f);
+                _caption.alignment = TextAnchor.MiddleCenter;
+            }
+
+            DuelCosmos.Title(who, .8f);
+            DuelCosmos.Chip(skip, CosmosPlate.Style.Glass);
+            DuelCosmos.Chip(cancel, CosmosPlate.Style.Danger);
         }
 
         IEnumerator FadeTo(float target, float dur)

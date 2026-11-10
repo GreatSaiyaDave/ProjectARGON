@@ -29,6 +29,8 @@ namespace WRLDZ.UI.Shell
             public Tab Tab = Tab.Case;
             public InventoryService.ViewModel Vm;
             public UiPresentation Presentation;
+            /// <summary>Opened during a duel (the AR companion): packing and unpacking stay off.</summary>
+            public bool InDuel;
             public Transform ModalHost;
             public RectTransform Root;
             public Text InspectName, InspectBlurb, FillLabel;
@@ -49,7 +51,10 @@ namespace WRLDZ.UI.Shell
             public Image FillTrack;
         }
 
-        public static RectTransform Build(Transform modalHost, Action onClose, UiPresentation? force = null)
+        /// <param name="inDuel">Opened during a duel (Q9d: the AR companion opens phone sheets under the universe, so the
+        /// presentation no longer says so).</param>
+        public static RectTransform Build(Transform modalHost, Action onClose, UiPresentation? force = null,
+            bool inDuel = false)
         {
             var presentation = force ?? DualMenuPresenter.ResolveDefaultPresentation();
             var ar = presentation == UiPresentation.ArDiskHolo;
@@ -63,6 +68,7 @@ namespace WRLDZ.UI.Shell
             var st = new State
             {
                 Presentation = presentation,
+                InDuel = inDuel || presentation == UiPresentation.ArDiskHolo,
                 Tab = Tab.Case,
                 PickIndex = -1,
                 ModalHost = modalHost,
@@ -807,7 +813,7 @@ namespace WRLDZ.UI.Shell
             if (st.InspectName != null) st.InspectName.text = name ?? "";
             Refit(st.InspectName);
             if (st.InspectBlurb != null) st.InspectBlurb.text = blurb ?? "";
-            var ar = st.Presentation == UiPresentation.ArDiskHolo;
+            var ar = st.InDuel;
             var any = (showPack || showUnpack) && !ar || showEdit || showDelete;
             if (st.ActionRow != null)
                 st.ActionRow.SetActive(any);

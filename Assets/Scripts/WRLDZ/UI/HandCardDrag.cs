@@ -505,10 +505,18 @@ namespace WRLDZ.UI
         public void SetHot(bool on)
         {
             EnsureHighlight();
-            if (_highlight != null)
-                _highlight.color = on
-                    ? new Color(0.25f, 0.95f, 1f, 0.28f)
-                    : new Color(0.2f, 0.9f, 1f, 0f);
+            if (_highlight == null) return;
+            if (WRLDZ.UI.MenuV6.DuelCosmos.On)
+            {
+                // Q9d (owner 2026-11-10: the duel UI in the new style): the universe's lit gold, not Solid Vision cyan
+                var lit = WRLDZ.UI.MenuV6.CosmosPaint.RimLit;
+                _highlight.color = new Color(lit.r, lit.g, lit.b, on ? 0.28f : 0f);
+                return;
+            }
+
+            _highlight.color = on
+                ? new Color(0.25f, 0.95f, 1f, 0.28f)
+                : new Color(0.2f, 0.9f, 1f, 0f);
         }
 
         public void OnPointerEnter(PointerEventData e)
