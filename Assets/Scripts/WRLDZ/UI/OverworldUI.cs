@@ -121,6 +121,9 @@ namespace WRLDZ.UI
             public Text title, dist;
             public MapPin pin;
             public bool filled;
+
+            /// <summary>Q9b: the row's glass plate and its light (null under the Stone kill switches).</summary>
+            public NearbyRowFeel feel;
         }
 
         /// <summary>
@@ -292,6 +295,14 @@ namespace WRLDZ.UI
             // with the universe menu up, the HUD wears its cosmos glass (the map stays visible around it); the Stone kill
             // switches keep today's chrome
             _dockCosmos = UniverseMenuOn;
+            if (_dockCosmos && hudCanvas.TryGetComponent(out CanvasScaler hudScaler))
+            {
+                // Q9b: the scaler applies its screen-size scaling only when enabled or before a render, and the HUD's cosmos type
+                // and plates are sized from the canvas while it builds (HudK): apply it now, as the canvas will draw
+                hudScaler.enabled = false;
+                hudScaler.enabled = true;
+                Canvas.ForceUpdateCanvases();
+            }
             if (_dockCosmos)
                 WRLDZ.UI.MenuV6.SanctuaryChrome.Mark(hudRoot.gameObject, true, WRLDZ.UI.MenuV6.SanctuaryHost.Cosmos, ownSky: true);
 
@@ -493,6 +504,15 @@ namespace WRLDZ.UI
             _xpFill.sprite = UiFoundation.WhiteSprite();
             _xpFill.color = GoTheme.LevelGold;
             _xpFill.raycastTarget = false;
+            if (_dockCosmos)
+            {
+                // Q9b: a thin glass track in the gold rim, and a gold fill (GoldLow at the foot to GoldTop at the top), both
+                // CosmosPlates; the two Images stay clear (RefreshXpBar still sizes the fill's rect)
+                bg.color = new Color(0f, 0f, 0f, 0f);
+                CosmosLayer(host.transform, "Track", WRLDZ.UI.MenuV6.CosmosPlate.Style.Glass, 3f, 1f);
+                _xpFill.color = new Color(0f, 0f, 0f, 0f);
+                CosmosLayer(fillGo.transform, "Gold", WRLDZ.UI.MenuV6.CosmosPlate.Style.Gold, 2f, 0f);
+            }
 
             if (!compact)
             {
@@ -532,8 +552,83 @@ namespace WRLDZ.UI
             }
 
             if (_rankLabel != null)
+            {
                 _rankLabel.text = Mathf.Max(1, p.level).ToString();
+                if (_dockCosmos) FitRankLabel();
+            }
             _soulBadge?.Bind(p);
+        }
+
+        /// <summary>Q9b: the level on the cosmos ring's gold coin at 22, stepped down until it fits the coin's width on one line
+        /// (re-run when the level changes).</summary>
+        void FitRankLabel()
+        {
+            if (_rankLabel == null) return;
+            var w = _rankLabel.rectTransform.rect.width;
+            if (w < 2f) w = .8f * .36f * 112f;   // the coin's label box before layout: .80 of the .36 pip on the 112 ring
+            _rankLabel.fontSize = 22;
+            WRLDZ.UI.MenuV6.TextFx.FitWidth(_rankLabel, w, 9);
+        }
+
+        /// <summary>Q9b: the HUD canvas's layout and stage scale, as the cosmos sheets size their type (CosmosPaint).</summary>
+        static bool HudPort(Transform t) =>
+            WRLDZ.UI.MenuV6.SanctuaryPaint.Lay(t) == WRLDZ.UI.MenuV6.MenuLayoutKind.Portrait;
+
+        static float HudK(Transform t) => WRLDZ.UI.MenuV6.SheetDraw.CanvasK(t);
+
+        /// <summary>Q9b: CosmosPaint's caption size (the sheets' status line) at the HUD's stage scale.</summary>
+        static int HudCaptionSize(Transform t) =>
+            Mathf.Max(10, Mathf.RoundToInt(WRLDZ.UI.MenuV6.CosmosPaint.CaptionSize(HudPort(t)) * HudK(t)));
+
+        /// <summary>Q9b: a CosmosPlate stretched over <paramref name="parent"/>, under its other children, no raycast.</summary>
+        static WRLDZ.UI.MenuV6.CosmosPlate CosmosLayer(Transform parent, string name, WRLDZ.UI.MenuV6.CosmosPlate.Style look,
+            float chamfer, float rimPx)
+        {
+            if (parent == null) return null;
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(WRLDZ.UI.MenuV6.CosmosPlate));
+            go.transform.SetParent(parent, false);
+            go.transform.SetAsFirstSibling();
+            WrldzTheme.Stretch(go.GetComponent<RectTransform>());
+            var p = go.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
+            p.Look = look;
+            p.Chamfer = chamfer;
+            p.RimPx = rimPx;
+            p.raycastTarget = false;
+            return p;
+        }
+
+        /// <summary>Q9b: a round button's gold rim as its tint (the rim Image is white): Rim at rest, RimLit under the pointer,
+        /// GoldLow pressed, as a cosmos plate lights.</summary>
+        static void CosmosRimTint(Button b, Graphic rim)
+        {
+            if (b == null) return;
+            if (rim != null) b.targetGraphic = rim;
+            b.transition = Selectable.Transition.ColorTint;
+            var cols = b.colors;
+            cols.normalColor = WRLDZ.UI.MenuV6.CosmosPaint.Rim;
+            cols.highlightedColor = WRLDZ.UI.MenuV6.CosmosPaint.RimLit;
+            cols.pressedColor = WRLDZ.UI.MenuV6.CosmosPaint.GoldLow;
+            cols.selectedColor = WRLDZ.UI.MenuV6.CosmosPaint.Rim;
+            cols.colorMultiplier = 1f;
+            cols.fadeDuration = 0.08f;
+            b.colors = cols;
+        }
+
+        /// <summary>Q9b: the universe's glass inside a round rim: an opaque GlassFill disc inset <paramref name="inset"/> of the
+        /// rim's size (the universe header's avatar disc), placed before <paramref name="before"/> when given.</summary>
+        static Image CosmosDiscGlass(Transform rim, string name, float inset, Transform before = null)
+        {
+            if (rim == null) return null;
+            var img = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            img.transform.SetParent(rim, false);
+            if (before != null && before.parent == rim) img.transform.SetSiblingIndex(before.GetSiblingIndex());
+            GoTheme.Place(img.rectTransform, inset, inset, 1f - inset, 1f - inset);
+            img.sprite = WRLDZ.UI.MenuV6.SheetDraw.Disc();
+            img.preserveAspect = true;
+            var g = WRLDZ.UI.MenuV6.CosmosPaint.GlassFill;
+            img.color = new Color(g.r, g.g, g.b, 1f);
+            img.raycastTarget = false;
+            return img;
         }
 
         static void DisableRaycastsUnder(Transform root)
@@ -699,7 +794,13 @@ namespace WRLDZ.UI
                 slot.pin = pin;
                 slot.filled = true;
 
-                if (slot.slotBg != null)
+                var cosmosRow = slot.feel != null;   // Q9b: built on a cosmos plate (BuildCompassNearby, under _dockCosmos)
+                if (cosmosRow)
+                {
+                    // Q9b: the row's glass plate lights in range; its clear face (the hit area) is never repainted here
+                    slot.feel.InRange = inRange;
+                }
+                else if (slot.slotBg != null)
                 {
                     slot.slotBg.sprite = UiFoundation.WhiteSprite();
                     slot.slotBg.type = Image.Type.Simple;
@@ -718,7 +819,7 @@ namespace WRLDZ.UI
                 if (slot.title != null)
                 {
                     slot.title.text = MapZoneCatalog.Label(zk);
-                    slot.title.color = Color.white;
+                    slot.title.color = cosmosRow ? WRLDZ.UI.MenuV6.AnimeType.Cream : Color.white;
                 }
 
                 if (slot.dist != null)
@@ -726,7 +827,9 @@ namespace WRLDZ.UI
                     slot.dist.text = pin.distanceM < 1000f
                         ? $"{pin.distanceM:0}m"
                         : $"{pin.distanceM / 1000f:0.0}k";
-                    slot.dist.color = inRange ? Color.white : DuelystUi.Cyan;
+                    slot.dist.color = cosmosRow
+                        ? WRLDZ.UI.MenuV6.AnimeType.WarmGold   // Q9b
+                        : inRange ? Color.white : DuelystUi.Cyan;
                 }
 
                 _nearbySlots[i] = slot;
@@ -784,7 +887,17 @@ namespace WRLDZ.UI
             if (!show) return;
             var line = string.IsNullOrEmpty(_env.LocationStatus) ? "No GPS" : _env.LocationStatus;
             if (_gpsChipText.text != line) _gpsChipText.text = line;
+            if (_gpsCosmos)
+            {
+                // Q9b: cream while the lab walk drives the map (Editor / dev build, no real GPS), warm gold for a real fix problem
+                var lab = KeyboardWalkAllowed && !_env.UsingRealGps;
+                var c = lab ? WRLDZ.UI.MenuV6.AnimeType.Cream : WRLDZ.UI.MenuV6.AnimeType.WarmGold;
+                if (_gpsChipText.color != c) _gpsChipText.color = c;
+            }
         }
+
+        /// <summary>Q9b: the GPS line wears the caption face (set once at build, with the chip's cosmos plate).</summary>
+        bool _gpsCosmos;
 
         void BuildGpsChip(Transform root)
         {
@@ -795,6 +908,7 @@ namespace WRLDZ.UI
             img.sprite = UiFoundation.WhiteSprite();
             img.color = new Color(0.03f, 0.05f, 0.10f, 0.82f);
             img.raycastTarget = false;
+            var cosmos = _dockCosmos && WRLDZ.UI.MenuV6.CosmosPaint.On(chip.transform);
             if (WRLDZ.UI.MenuV6.CosmosPaint.On(chip.transform)) WRLDZ.UI.MenuV6.CosmosPaint.PlatePaint(img, false);   // Q5d
             _gpsChipText = GoTheme.Label(chip.transform, "T", "", 16, DuelystUi.Cyan,
                 TextAnchor.MiddleCenter, bold: true);
@@ -803,6 +917,18 @@ namespace WRLDZ.UI
             _gpsChipText.resizeTextForBestFit = true;
             _gpsChipText.resizeTextMinSize = 12;
             _gpsChipText.resizeTextMaxSize = 16;
+            if (cosmos)
+            {
+                // Q9b: the line in the caption face at the caption size (the sheets' status line), cream; RefreshGpsChip turns
+                // it warm gold for a real fix problem
+                var size = HudCaptionSize(chip.transform);
+                WRLDZ.UI.MenuV6.AnimeType.Sub(_gpsChipText, size);
+                _gpsChipText.color = WRLDZ.UI.MenuV6.AnimeType.Cream;
+                _gpsChipText.resizeTextMaxSize = size;
+                _gpsChipText.resizeTextMinSize = Mathf.Min(12, size);
+                _gpsCosmos = true;
+            }
+
             GoTheme.Place(_gpsChipText.rectTransform, 0.03f, 0.05f, 0.97f, 0.95f);
             _gpsChip = chip;
             chip.SetActive(false);
@@ -997,6 +1123,9 @@ namespace WRLDZ.UI
                 t.resizeTextMinSize = 11;
                 t.resizeTextMaxSize = 16;
                 t.horizontalOverflow = HorizontalWrapMode.Wrap;
+                // Q9b: the cosmos numerals keep their caption size (CurrencyChip set it); the fit only ever shrinks them
+                if (_dockCosmos && WRLDZ.UI.MenuV6.CosmosPaint.On(t.transform))
+                    t.resizeTextMaxSize = Mathf.Max(16, t.fontSize);
             }
         }
 
@@ -1051,7 +1180,8 @@ namespace WRLDZ.UI
             var img = go.GetComponent<Image>();
             img.raycastTarget = true;
             HubChrome.PaintChip(img, accent);
-            if (WRLDZ.UI.MenuV6.CosmosPaint.On(go.transform)) WRLDZ.UI.MenuV6.CosmosPaint.PlatePaint(img, false);   // Q5d: the rim on the glass
+            var cosmos = WRLDZ.UI.MenuV6.CosmosPaint.On(go.transform);
+            if (cosmos) WRLDZ.UI.MenuV6.CosmosPaint.PlatePaint(img, false);   // Q5d: the rim on the glass
             var chipBtn = go.GetComponent<Button>();
             chipBtn.targetGraphic = img;
             chipBtn.transition = Selectable.Transition.None;
@@ -1086,6 +1216,14 @@ namespace WRLDZ.UI
             t.resizeTextForBestFit = false;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.verticalOverflow = VerticalWrapMode.Overflow;
+            if (cosmos)
+            {
+                // Q9b: the numerals in the universe's caption face at its caption size (white Exo at 16 read tiny on the glass)
+                WRLDZ.UI.MenuV6.AnimeType.Sub(t, HudCaptionSize(go.transform));
+                t.color = WRLDZ.UI.MenuV6.AnimeType.Cream;
+                t.alignment = TextAnchor.MiddleLeft;
+            }
+
             GoTheme.Place(t.rectTransform, 0.18f, 0.04f, 0.98f, 0.96f);
             return t;
         }
@@ -1122,6 +1260,10 @@ namespace WRLDZ.UI
             if (WRLDZ.UI.MenuV6.CosmosPaint.On(plate.transform)) WRLDZ.UI.MenuV6.CosmosPaint.PlatePaint(_nearbyPlateImg, false);   // Q5d
             plate.SetActive(false);
             _compassCg = MenuMotion.EnsureGroup(plate);
+            // Q9b: the popout's type, rows and buttons in the universe style (the plate's glass is Q5d's)
+            var cosmos = _dockCosmos && WRLDZ.UI.MenuV6.CosmosPaint.On(plate.transform);
+            var port = HudPort(plate.transform);
+            var k = HudK(plate.transform);
 
             var header = new GameObject("Header", typeof(RectTransform), typeof(Image));
             header.transform.SetParent(plate.transform, false);
@@ -1145,6 +1287,30 @@ namespace WRLDZ.UI
             _envLabel.verticalOverflow = VerticalWrapMode.Truncate;
             _envLabel.resizeTextForBestFit = false;
             GoTheme.Place(_envLabel.rectTransform, 0.05f, 0.08f, 0.62f, 0.46f);
+            if (cosmos)
+            {
+                // Q9b: NEARBY in the anime lettering (a capsule's size: the popout is no full sheet), the weather line in the
+                // caption face, cream, and the cosmos sheets' gold rule under the header
+                cap.gameObject.AddComponent<WRLDZ.UI.MenuV6.LetterSpacingEffect>();
+                WRLDZ.UI.MenuV6.AnimeType.Title(cap, Mathf.RoundToInt(WRLDZ.UI.MenuV6.CosmosPaint.CapsuleSize(port) * k), 2f * k,
+                    tracking: 2f * k);
+                cap.alignment = TextAnchor.MiddleLeft;
+                WRLDZ.UI.MenuV6.AnimeType.Sub(_envLabel, HudCaptionSize(plate.transform));
+                _envLabel.color = WRLDZ.UI.MenuV6.AnimeType.Cream;
+                _envLabel.alignment = TextAnchor.MiddleLeft;
+                var rule = new GameObject("HeadRule", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                rule.transform.SetParent(plate.transform, false);
+                rule.sprite = UiFoundation.WhiteSprite();
+                var rim = WRLDZ.UI.MenuV6.CosmosPaint.Rim;
+                rule.color = new Color(rim.r, rim.g, rim.b, .7f);
+                rule.raycastTarget = false;
+                var rr = rule.rectTransform;
+                rr.anchorMin = new Vector2(.05f, .79f);
+                rr.anchorMax = new Vector2(.95f, .79f);
+                rr.pivot = new Vector2(.5f, .5f);
+                rr.sizeDelta = new Vector2(0f, Mathf.Max(1f, 2f * k));
+                rr.anchoredPosition = Vector2.zero;
+            }
 
             NearbyCircleAction(header.transform, "Recenter",
                 ImagineAssets.PinAnchor() ?? GoTheme.PinAnchor() ?? ImagineAssets.IconCompass(),
@@ -1155,11 +1321,11 @@ namespace WRLDZ.UI
                     _env?.RecenterOriginHere();
                     ApplyGpsMapPan();
                     SetStatus("Recentered");
-                });
+                }, cosmos);
 
             NearbyIconButton(header.transform, "Close",
                 ImagineAssets.BtnClose() ?? DuelystUi.BtnClose() ?? UiFoundation.WhiteSprite(),
-                0.82f, 0.10f, 0.96f, 0.90f, () => SetCompassOpen(false));
+                0.82f, 0.10f, 0.96f, 0.90f, () => SetCompassOpen(false), cosmos);
 
             var list = new GameObject("List", typeof(RectTransform), typeof(VerticalLayoutGroup));
             list.transform.SetParent(plate.transform, false);
@@ -1226,10 +1392,31 @@ namespace WRLDZ.UI
                 btn.colors = cols;
                 btn.onClick.AddListener(() => OnNearbySlot(idx));
 
+                NearbyRowFeel feel = null;
+                if (cosmos)
+                {
+                    // Q9b: the row on a cosmos glass plate (its face stays the clear hit area), lit while the zone is in range
+                    // (RefreshNearbyLegend) or under the pointer; the zone's name and distance in the anime lettering
+                    var rowPlate = WRLDZ.UI.MenuV6.CosmosPlate.Under(btn, WRLDZ.UI.MenuV6.CosmosPlate.Style.Glass, 10f * k);
+                    bg.canvasRenderer.cullTransparentMesh = false;   // a culled clear face gets no depth: the raycaster skips it
+                    btn.transition = Selectable.Transition.None;
+                    feel = slotGo.AddComponent<NearbyRowFeel>();
+                    feel.Plate = rowPlate;
+                    var rowSize = Mathf.RoundToInt(WRLDZ.UI.MenuV6.CosmosPaint.RowSize(port) * k);
+                    WRLDZ.UI.MenuV6.AnimeType.Title(title, rowSize, 2f * k, upper: false, noBands: true);
+                    title.color = WRLDZ.UI.MenuV6.AnimeType.Cream;
+                    title.alignment = TextAnchor.MiddleLeft;
+                    title.horizontalOverflow = HorizontalWrapMode.Wrap;   // a long name takes two lines (the cosmos rows' rule)
+                    title.verticalOverflow = VerticalWrapMode.Overflow;
+                    WRLDZ.UI.MenuV6.AnimeType.Title(dist, rowSize, 2f * k, upper: false, noBands: true);
+                    dist.color = WRLDZ.UI.MenuV6.AnimeType.WarmGold;
+                    dist.alignment = TextAnchor.MiddleRight;
+                }
+
                 _nearbySlots.Add(new NearbySlot
                 {
                     root = slotGo, icon = icon, slotBg = bg,
-                    title = title, dist = dist, filled = false
+                    title = title, dist = dist, filled = false, feel = feel
                 });
                 slotGo.SetActive(false);
             }
@@ -1240,7 +1427,7 @@ namespace WRLDZ.UI
         }
 
         static void NearbyIconButton(Transform parent, string name, Sprite spr,
-            float x0, float y0, float x1, float y1, System.Action onClick)
+            float x0, float y0, float x1, float y1, System.Action onClick, bool cosmos = false)
         {
             var hold = new GameObject(name + "Hit", typeof(RectTransform));
             hold.transform.SetParent(parent, false);
@@ -1270,6 +1457,27 @@ namespace WRLDZ.UI
             cols.pressedColor = new Color(0.55f, 0.78f, 0.95f, 1f);
             cols.fadeDuration = 0.04f;
             btn.colors = cols;
+            if (cosmos)
+            {
+                // Q9b: a glass disc in the gold rim (the button's own Image, tinted Rim / RimLit) with the cosmos frame's X in
+                // the anime lettering, in place of the map-era close art
+                img.sprite = WRLDZ.UI.MenuV6.SheetDraw.Disc();
+                img.color = Color.white;
+                CosmosRimTint(btn, img);
+                CosmosDiscGlass(go.transform, "Glass", .06f);
+                var x = GoTheme.Label(go.transform, "X", "X", 16, Color.white, TextAnchor.MiddleCenter, bold: true);
+                GoTheme.Place(x.rectTransform, .2f, .2f, .8f, .8f);
+                var k = HudK(parent);
+                WRLDZ.UI.MenuV6.AnimeType.Title(x, Mathf.RoundToInt(WRLDZ.UI.MenuV6.CosmosPaint.CapsuleSize(HudPort(parent)) * k),
+                    2f * k);
+                x.alignment = TextAnchor.MiddleCenter;
+                x.verticalOverflow = VerticalWrapMode.Truncate;
+                x.resizeTextForBestFit = true;   // the X fills the disc's middle whatever the disc's size
+                x.resizeTextMinSize = 10;
+                x.resizeTextMaxSize = 160;
+                x.raycastTarget = false;
+            }
+
             if (onClick != null)
                 btn.onClick.AddListener(() =>
                 {
@@ -1279,7 +1487,7 @@ namespace WRLDZ.UI
         }
 
         static void NearbyCircleAction(Transform parent, string name, Sprite icon,
-            float x0, float y0, float x1, float y1, System.Action onClick)
+            float x0, float y0, float x1, float y1, System.Action onClick, bool cosmos = false)
         {
             var hold = new GameObject(name + "Hit", typeof(RectTransform), typeof(Button));
             hold.transform.SetParent(parent, false);
@@ -1340,12 +1548,84 @@ namespace WRLDZ.UI
             cols.pressedColor = new Color(0.55f, 0.78f, 0.95f, 1f);
             cols.fadeDuration = 0.04f;
             btn.colors = cols;
+            if (cosmos)
+            {
+                // Q9b: a glass disc in the gold rim: the ring is a white disc the button tints Rim / RimLit, the fill the
+                // universe's glass inside a thin rim. The hit is clear (white at 0.01 drew a light box in linear colour, as
+                // the pins did); no cullTransparentMesh, or the raycaster would skip it
+                var round = WRLDZ.UI.MenuV6.SheetDraw.Disc();
+                ringImg.sprite = round;
+                ringImg.color = Color.white;
+                fillImg.sprite = round;
+                var g = WRLDZ.UI.MenuV6.CosmosPaint.GlassFill;
+                fillImg.color = new Color(g.r, g.g, g.b, 1f);
+                GoTheme.Place(fillImg.rectTransform, .06f, .06f, .94f, .94f);
+                hitImg.color = new Color(1f, 1f, 1f, 0f);
+                hitImg.canvasRenderer.cullTransparentMesh = false;
+                CosmosRimTint(btn, ringImg);
+            }
+
             if (onClick != null)
                 btn.onClick.AddListener(() =>
                 {
                     FreeUiKit.PlaySelect();
                     onClick();
                 });
+        }
+
+        /// <summary>Q9b: a NEARBY row's glass plate lights while its zone is in range (set by RefreshNearbyLegend on every
+        /// refresh) or while it is under the pointer / the keyboard selection; one owner of Lit, so a refresh never drops the
+        /// hover and the pointer never drops the range.</summary>
+        sealed class NearbyRowFeel : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler, IDeselectHandler
+        {
+            public WRLDZ.UI.MenuV6.CosmosPlate Plate;
+            bool _in, _hover;
+
+            public bool InRange
+            {
+                get => _in;
+                set
+                {
+                    _in = value;
+                    Apply();
+                }
+            }
+
+            void Apply()
+            {
+                if (Plate != null) Plate.Lit = _in || _hover;
+            }
+
+            public void OnPointerEnter(PointerEventData e)
+            {
+                _hover = true;
+                Apply();
+            }
+
+            public void OnPointerExit(PointerEventData e)
+            {
+                _hover = false;
+                Apply();
+            }
+
+            public void OnSelect(BaseEventData e)
+            {
+                if (e is PointerEventData) return;   // a tap selects too; only a keyboard / pad selection lights the row
+                _hover = true;
+                Apply();
+            }
+
+            public void OnDeselect(BaseEventData e)
+            {
+                _hover = false;
+                Apply();
+            }
+
+            void OnDisable()
+            {
+                _hover = false;
+                Apply();
+            }
         }
 
         void ToggleCompassNearby()
@@ -1415,6 +1695,8 @@ namespace WRLDZ.UI
             var vImg = veil.GetComponent<Image>();
             vImg.sprite = UiFoundation.WhiteSprite();
             vImg.color = new Color(0.02f, 0.05f, 0.12f, 1f);
+            // Q9b: the universe's dim (its ink at its alpha; the puzzle's Battery Saver fallback fades the group to 1)
+            if (_dockCosmos) WRLDZ.UI.MenuV6.CosmosPaint.Dim(vImg);
             vImg.raycastTarget = true;
             _menuVeil = veil;
             _menuVeilCg = veil.GetComponent<CanvasGroup>();
@@ -1938,7 +2220,8 @@ namespace WRLDZ.UI
                 {
                     _menuVeilCg.alpha = 0f;
                     _menuVeilCg.blocksRaycasts = true;
-                    StartCoroutine(MenuMotion.Fade(_menuVeilCg, 0f, 0.78f, 0.55f));
+                    // Q9b: under the universe the veil's own alpha is the dim's (CosmosPaint.DimAlpha)
+                    StartCoroutine(MenuMotion.Fade(_menuVeilCg, 0f, _dockCosmos ? 1f : 0.78f, 0.55f));
                 }
             }
 
@@ -2207,7 +2490,58 @@ namespace WRLDZ.UI
             GoTheme.Place(xpSlot.GetComponent<RectTransform>(), 0.16f, 0.00f, 0.84f, 0.10f);
             BuildXpBar(xpSlot.transform, account, compact: true);
 
+            if (_dockCosmos) DressCosmosProfile(btn, shadow, clipImg, ringImg, fillImg);
             go.transform.SetAsLastSibling();
+        }
+
+        /// <summary>
+        /// Q9b (owner 2026-11-10: "upgrading the remaining menus to be consistent with the new style"): the trainer ring as
+        /// the universe header's avatar ring: a glass disc in a thin gold rim that lights under the pointer (the frame is a
+        /// white disc the button tints), no black box under it (as Q5d's EyeShadow / DeckShadow), the level pip a gold coin with
+        /// the anime numerals in ink, the soul count in the caption face, and the dock's lift and press (CosmosHudOrb). Every
+        /// place stays where it was; the XP track is BuildXpBar's.
+        /// </summary>
+        void DressCosmosProfile(Button btn, GameObject shadow, Image clip, Image pipRing, Image pipFill)
+        {
+            if (btn == null) return;
+            var round = WRLDZ.UI.MenuV6.SheetDraw.Disc();
+            if (shadow != null) shadow.SetActive(false);
+            CosmosHudOrb(btn, round);   // the frame is the white disc; the feel lifts it and dips it on press
+            var frame = btn.targetGraphic as Image;
+            if (frame != null) frame.preserveAspect = true;
+            CosmosRimTint(btn, frame);
+            CosmosDiscGlass(btn.transform, "RingGlass", .035f, clip != null ? clip.transform : null);
+            if (clip != null) clip.sprite = round;   // a clean round face
+
+            // the level coin: the gold plate's dark keyline round a gold face, the numerals in ink with a cream keyline (the
+            // universe's gold CTA lettering)
+            if (pipRing != null)
+            {
+                pipRing.sprite = round;
+                pipRing.color = new Color(.30f, .16f, .04f, 1f);
+            }
+
+            if (pipFill != null)
+            {
+                pipFill.sprite = round;
+                pipFill.color = Color.Lerp(WRLDZ.UI.MenuV6.CosmosPaint.GoldLow, WRLDZ.UI.MenuV6.CosmosPaint.GoldTop, .35f);
+                GoTheme.Place(pipFill.rectTransform, .07f, .07f, .93f, .93f);
+            }
+
+            if (_rankLabel != null)
+            {
+                WRLDZ.UI.MenuV6.AnimeType.Title(_rankLabel, 22, 1f, WRLDZ.UI.MenuV6.CosmosPaint.InkBands, tracking: 0f,
+                    keyline: WRLDZ.UI.MenuV6.AnimeType.Cream);
+                _rankLabel.alignment = TextAnchor.MiddleCenter;
+                // the coin fits its number on one line whatever the level (100 shrinks, never wraps to "10" over "0")
+                _rankLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+                _rankLabel.verticalOverflow = VerticalWrapMode.Overflow;
+                _rankLabel.resizeTextForBestFit = false;
+                GoTheme.Place(_rankLabel.rectTransform, .10f, .10f, .90f, .90f);
+                FitRankLabel();
+            }
+
+            if (_soulBadge != null) _soulBadge.CosmosCount(17);
         }
 
         /// <summary>Deck orb — same circular family as the Eye, no glow or flash. Tap lists on-hand decks.</summary>
@@ -2346,6 +2680,13 @@ namespace WRLDZ.UI
                 _profileRt.pivot = new Vector2(0f, 1f);
                 _profileRt.anchoredPosition = new Vector2(16f, -16f);
                 _profileRt.sizeDelta = new Vector2(112f, 112f);
+                if (_dockCosmos)
+                {
+                    // Q9b: the same spot, pivoted on its middle, so the dock's hover lift (DockIconFeel) grows the ring about
+                    // its centre, not its corner
+                    _profileRt.pivot = new Vector2(.5f, .5f);
+                    _profileRt.anchoredPosition = new Vector2(16f + 56f, -16f - 56f);
+                }
             }
 
             if (_eyeRt == null || _eyeLeaving) return;
@@ -2880,7 +3221,10 @@ namespace WRLDZ.UI
                     a = Mathf.Lerp(0.08f, peak.a, MenuMotion.OutCubic(t / up));
                 else
                     a = Mathf.Lerp(peak.a, 0f, MenuMotion.InCubic((t - up) / down));
-                _eyeFlash.color = new Color(peak.r, peak.g, peak.b, a);
+                var c = peak;
+                // Q9b: the universe's gold light (the rim's lit gold as it grows, paling to the plates' top gold), not warm white
+                if (_dockCosmos) c = Color.Lerp(_eyeGlowTint, WRLDZ.UI.MenuV6.CosmosPaint.GoldTop, grow);
+                _eyeFlash.color = new Color(c.r, c.g, c.b, a);
                 yield return null;
             }
 
@@ -3042,18 +3386,14 @@ namespace WRLDZ.UI
         void BuildGoStatusToast(Transform root)
         {
             // Slim toast above bottom dock (MENU)
-            var toast = GoTheme.WhiteChip(root, "Toast", 0.18f, 0.50f, 0.82f, 0.545f);
-            toast.GetComponent<Image>().sprite = GoTheme.ToastPlate() ?? GoTheme.NearbyPlate();
-            toast.GetComponent<Image>().type = Image.Type.Sliced;
-            toast.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.88f);
-            _status = GoTheme.Label(toast, "S", "", 13, GoTheme.Ink,
-                TextAnchor.MiddleCenter, bold: false);
-            GoTheme.Place(_status.rectTransform, 0.04f, 0.1f, 0.96f, 0.9f);
+            RectTransform toast;
             if (_dockCosmos)
             {
-                // Q5d: the shell's toast look (MenuShell.CosmosToast): clear face, a glass strip under the caption face
-                var tImg = toast.GetComponent<Image>();
-                tImg.color = new Color(0f, 0f, 0f, 0f);
+                // Q5d: the shell's toast look (MenuShell.CosmosToast): a glass strip under the caption face. Q9b: built directly
+                // (WhiteChip made a Solid Vision slate whose material stayed on the cleared face under the strip)
+                toast = new GameObject("Toast", typeof(RectTransform)).GetComponent<RectTransform>();
+                toast.SetParent(root, false);
+                GoTheme.Place(toast, 0.18f, 0.50f, 0.82f, 0.545f);
                 var go = new GameObject("CosmosToast", typeof(RectTransform), typeof(CanvasRenderer), typeof(WRLDZ.UI.MenuV6.CosmosPlate));
                 go.transform.SetParent(toast, false);
                 go.transform.SetAsFirstSibling();
@@ -3061,9 +3401,23 @@ namespace WRLDZ.UI
                 var plate = go.GetComponent<WRLDZ.UI.MenuV6.CosmosPlate>();
                 plate.Chamfer = 12f;
                 plate.raycastTarget = false;
+                _status = GoTheme.Label(toast, "S", "", 13, GoTheme.Ink,
+                    TextAnchor.MiddleCenter, bold: false);
+                GoTheme.Place(_status.rectTransform, 0.04f, 0.1f, 0.96f, 0.9f);
                 WRLDZ.UI.MenuV6.AnimeType.Sub(_status, 20);
                 _status.alignment = TextAnchor.MiddleCenter;
             }
+            else
+            {
+                toast = GoTheme.WhiteChip(root, "Toast", 0.18f, 0.50f, 0.82f, 0.545f);
+                toast.GetComponent<Image>().sprite = GoTheme.ToastPlate() ?? GoTheme.NearbyPlate();
+                toast.GetComponent<Image>().type = Image.Type.Sliced;
+                toast.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.88f);
+                _status = GoTheme.Label(toast, "S", "", 13, GoTheme.Ink,
+                    TextAnchor.MiddleCenter, bold: false);
+                GoTheme.Place(_status.rectTransform, 0.04f, 0.1f, 0.96f, 0.9f);
+            }
+
             toast.gameObject.SetActive(false);
             _statusToast = toast.gameObject;
         }

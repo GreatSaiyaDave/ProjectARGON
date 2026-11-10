@@ -56,6 +56,20 @@ namespace WRLDZ.UI
             ol.effectDistance = new Vector2(1.1f, -1.1f);
         }
 
+        /// <summary>Q9b: the count in the universe's caption face (warm gold, the thin ink keyline) for the map's trainer ring.
+        /// Opt-in: the universe header and the other screens restyle the count their own way. No-op under the Stone kill
+        /// switches.</summary>
+        public void CosmosCount(int size)
+        {
+            if (_count == null || !WRLDZ.UI.MenuV6.CosmosPaint.UniverseOn) return;
+            WRLDZ.UI.MenuV6.AnimeType.Sub(_count, size);
+            _count.color = WRLDZ.UI.MenuV6.AnimeType.WarmGold;
+            _count.alignment = TextAnchor.MiddleCenter;
+            _count.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _count.verticalOverflow = VerticalWrapMode.Overflow;
+            _count.resizeTextForBestFit = false;
+        }
+
         public void Bind(PlayerProgress progress)
         {
             if (progress != null)
