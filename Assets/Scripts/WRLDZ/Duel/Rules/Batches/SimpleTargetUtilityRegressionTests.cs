@@ -120,6 +120,19 @@ namespace WRLDZ.Duel.Rules
             Drive(e, _ => false);
         }
 
+        static bool OpenStateOffers(DuelEngine e, DuelistState who, CardInstance card)
+        {
+            var pr = e.PendingResponse;
+            return pr != null && pr.Timing == ResponseTiming.OpponentOpenState && pr.Responder == who &&
+                   e.TurnPlayer == e.OpponentOf(who) && pr.LegalCards.Contains(card);
+        }
+
+        static bool ReachOpenState(DuelEngine e, CardInstance card)
+        {
+            e.TryEndTurnSafe(e.TurnPlayer);
+            return OpenStateOffers(e, e.Player, card);
+        }
+
         static string Where(DuelEngine e, CardInstance c)
         {
             if (c == null) return "-";
@@ -253,6 +266,42 @@ namespace WRLDZ.Duel.Rules
                     !e.TryActivateSpellTrap(p, altar, fromHand: false) &&
                     p.LifePoints == 8000 && Where(e, altar) == "P.stz" && !e.Chain.HasLinks,
                     $"lp={p.LifePoints} altar={Where(e, altar)} {e.PendingActivation?.TargetKind}");
+            }
+
+            // Opponent's turn: the Set Trap is activated during the opponent's open game state. The send-you-control
+            // cost must still be paid (monster sent, LP gained) — the path that used to skip it.
+            {
+                var e = Setup(db, pDeck, aDeck);
+                var p = e.Player;
+                var o = e.Opponent;
+                var lp = p.LifePoints;
+                var victim = PlaceMonster(e, p, GiantSoldier, 0, BattlePosition.Attack, true);
+                var altar = PlaceSetTrap(e, p, AltarForTribute, 1);
+                e.TryEndTurnSafe(e.TurnPlayer);
+                var reached = OpenStateOffers(e, p, altar);
+                var act = reached && e.TryActivateSpellTrap(p, altar, fromHand: false);
+                var prompted = e.IsAwaitingEffectTarget && e.PendingActivation != null &&
+                               e.PendingActivation.TargetKind == EffectTargetKind.SendMonsterYouControlToGy;
+                var offered = prompted && Legal(e).Contains(victim);
+                Drive(e, c => c == victim);
+                Settle(e);
+                Check("Altar for Tribute: opponent-turn open state — send-you-control pick offered, monster sent (printed 1300 ATK gained), trap to the GY",
+                    reached && act && prompted && offered && p.Graveyard.Contains(victim) &&
+                    p.LifePoints == lp + 1300 && p.Graveyard.Contains(altar) && !e.Chain.HasLinks,
+                    $"reached={reached} act={act} prompted={prompted} offered={offered} lp={lp}->{p.LifePoints} " +
+                    $"victim={Where(e, victim)} altar={Where(e, altar)} chain={e.Chain.Count}");
+            }
+
+            // Opponent's turn, no monster: refused.
+            {
+                var e = Setup(db, pDeck, aDeck);
+                var p = e.Player;
+                var altar = PlaceSetTrap(e, p, AltarForTribute, 1);
+                Check("Altar for Tribute: opponent-turn open state — refused with empty monster zones",
+                    !e.CanActivateSpellTrap(p, altar, fromHand: false) &&
+                    !e.TryActivateSpellTrap(p, altar, fromHand: false) &&
+                    p.LifePoints == 8000 && Where(e, altar) == "P.stz" && !e.Chain.HasLinks,
+                    $"lp={p.LifePoints} altar={Where(e, altar)}");
             }
         }
 

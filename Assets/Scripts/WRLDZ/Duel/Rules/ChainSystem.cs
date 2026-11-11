@@ -52,6 +52,12 @@ namespace WRLDZ.Duel.Rules
         /// A negated link keeps it paid.
         /// </summary>
         public bool ActivationLpCostPaid;
+        /// <summary>
+        /// A cost paid as this link was seated whose amount the effect reads at resolution (Altar for Tribute: the
+        /// sent monster's printed ATK, a printed "?" as 0). -1 = this seat did not record one. 0 is a legal paid
+        /// amount, so it must not be the default.
+        /// </summary>
+        public int ActivationCostNumeric = -1;
     }
 
     /// <summary>

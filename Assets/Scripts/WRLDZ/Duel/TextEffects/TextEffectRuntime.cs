@@ -433,6 +433,8 @@ namespace WRLDZ.Duel.TextEffects
                         reason = "Attack does not meet this card's condition.";
                         return false;
                     }
+                    if (!SendYouControlCostLegal(engine, who, card, activate, out reason))
+                        return false;
                     reason = "OK";
                     return true;
                 }
@@ -497,6 +499,8 @@ namespace WRLDZ.Duel.TextEffects
 
                     if (!ResponseTargetsAvailable(engine, who, card, prog, activate, out reason))
                         return false;
+                    if (!SendYouControlCostLegal(engine, who, card, activate, out reason))
+                        return false;
                     reason = "OK";
                     return true;
                 }
@@ -526,6 +530,8 @@ namespace WRLDZ.Duel.TextEffects
                     }
 
                     if (!ResponseTargetsAvailable(engine, who, card, prog, activate, out reason))
+                        return false;
+                    if (!SendYouControlCostLegal(engine, who, card, activate, out reason))
                         return false;
                     reason = "OK";
                     return true;
@@ -1554,6 +1560,13 @@ namespace WRLDZ.Duel.TextEffects
                     if (!IgnitionCostLegal(engine, who, card, c, out reason))
                         return false;
                 }
+                // Altar for Tribute: the send-you-control cost is paid as the card is chained (ChainFreeChainLink),
+                // the same way a discard is. Without this the free-chain refusal below hid a legal Spell Speed 2 Trap.
+                else if (c.RequiresSendOtherYouControl)
+                {
+                    if (!IgnitionCostLegal(engine, who, card, c, out reason))
+                        return false;
+                }
                 // EngineResiduals (v163): a plain "Discard 1 card" cost (Raigeki Break, Spell Purification, Malice
                 // Dispersion) is paid as the card is chained (EngineResidualsRuntime.PayChainDiscard; a human picks).
                 else if (EngineResidualsRuntime.IsChainableDiscardCost(c))
@@ -1744,6 +1757,12 @@ namespace WRLDZ.Duel.TextEffects
             if (SimpleSpellTrapsRuntime.BeginChainAnswerCost(engine, who, card, fromHand, prog, autoPickTarget))
                 return true;
 
+            // Altar for Tribute: send 1 monster you control as the cost before anyone may respond to this link.
+            // The amount (printed ATK) is stamped on the link; resolution reads it (TryResolveSeatedResponse) and must
+            // not try to pay the cost again. Cancel drops the link and turns the card face-down (nothing sent).
+            if (BeginChainSendYouControlCost(engine, who, card, fromHand, prog, autoPickTarget, link))
+                return true;
+
             // ChoiceAmongEffects batch: "Activate 1 of these effects" chained to a link (Penalty Game!) picks its bullet as it
             // is activated (Lua SelectOption in s.target), like an unchained activation; the bullet token then opens the
             // opponent's window (SpellTrapEffects.TryResolveWithTarget). The AI's pick is remembered and this goes on.
@@ -1866,8 +1885,11 @@ namespace WRLDZ.Duel.TextEffects
 
             // Target chosen when the link was activated (SeatResponseOnChain / TryResolveWithTarget).
             var chosen = link.Target ?? (link.Targets.Count > 0 ? link.Targets[0] : null);
-            // SimpleSpellTraps batch: the ATK of the monster Burst Breath Tributed as it was seated is its DEF cap.
-            SimpleSpellTrapsRuntime.TakePaidTribute(engine, card, clauses, out var seatedCostNumeric);
+            // Altar for Tribute: the printed ATK recorded when the send cost was paid as this link was seated.
+            // 0 is legal ("?" / 0 ATK); -1 means this seat did not record one, so Burst Breath's Tribute still applies.
+            var seatedCostNumeric = link.ActivationCostNumeric;
+            if (seatedCostNumeric < 0)
+                SimpleSpellTrapsRuntime.TakePaidTribute(engine, card, clauses, out seatedCostNumeric);
             foreach (var c in clauses)
             {
                 if (c == null) continue;
@@ -2061,6 +2083,21 @@ namespace WRLDZ.Duel.TextEffects
                 return false;
             }
 
+            // Altar for Tribute: "Select 1 monster on your side of the field and send it to the Graveyard" is the
+            // cost, paid as the card is activated. Checked before the card is flipped, so an empty field refuses
+            // the activation instead of seating a blank Chain Link (the old path resolved with no send and no LP).
+            var sendOther = timing == ResponseTiming.SummonNegation
+                ? null
+                : pickClauses?.Find(x => x != null && x.RequiresSendOtherYouControl);
+            var sendFodder = sendOther != null
+                ? CollectOtherYouControl(who, card, sendOther.AttributeFilter, engine, sendOther)
+                : null;
+            if (sendOther != null && sendFodder.Count == 0)
+            {
+                engine.Log($"{card.Name}: no monster you control to send — cannot activate.");
+                return false;
+            }
+
             var link = engine.Chain.Last;
             if (link == null || link.Card != card)
             {
@@ -2195,6 +2232,45 @@ namespace WRLDZ.Duel.TextEffects
                 }
             }
 
+            // Altar for Tribute: the player chooses the monster; the AI sends the first legal one. The printed ATK
+            // is stamped on the link for TryResolveSeatedResponse. Cancel (nothing sent yet) undoes the activation.
+            if (sendOther != null)
+            {
+                if (human)
+                {
+                    var cost = new PendingActivation
+                    {
+                        Controller = who,
+                        Card = card,
+                        FromHand = fromHand,
+                        WasSetOnField = !fromHand,
+                        TargetKind = EffectTargetKind.SendMonsterYouControlToGy,
+                        UsesTextProgram = true,
+                        AwaitingIgnitionCost = true,
+                        CostPicksRemaining = 1,
+                        ChainActivation = true,
+                        SeatTiming = timing,
+                        SeatSummoned = summoned,
+                        SeatTargetClause = targeted,
+                        PaidLpCost = paidLp
+                    };
+                    cost.LegalTargets.AddRange(sendFodder);
+                    engine.SetPendingActivation(cost);
+                    engine.Log(cost.Prompt);
+                    engine.NotifyPublic();
+                    return true;
+                }
+
+                var scratch = new PendingActivation
+                {
+                    Controller = who,
+                    Card = card,
+                    TargetKind = EffectTargetKind.SendMonsterYouControlToGy
+                };
+                if (!PaySeatedSend(engine, who, card, link, sendFodder[0], scratch))
+                    return false;
+            }
+
             if (targeted != null && pick == null)
             {
                 var pending = SeatedTargetPick(who, card, fromHand, targeted, targets, timing, summoned, paidLp);
@@ -2238,6 +2314,123 @@ namespace WRLDZ.Duel.TextEffects
         }
 
         /// <summary>
+        /// The send cost of a free-chain answer is paid (Altar for Tribute chained to another card): the opponent of
+        /// <paramref name="who"/> may respond to this link, or the chain resolves. Does not replace
+        /// <see cref="DuelEngine.ResumeAfterChain"/> — that still names the window this chain is inside.
+        /// </summary>
+        static bool FinishChainAnswer(DuelEngine engine, DuelistState who)
+        {
+            engine.ClearPendingResponse();
+            if (!engine.OpenChainResponseWindow(engine.OpponentOf(who)))
+            {
+                engine.Chain.StartResolution();
+                engine.ResolveChainStackForActivation();
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Printed original ATK for a send-you-control cost (Lua GetTextAttack). A printed "?" is stored negative
+        /// and counts as 0.
+        /// </summary>
+        static int PrintedAtkOrZero(CardInstance m) =>
+            m?.Def == null || m.Def.atk < 0 ? 0 : m.Def.atk;
+
+        /// <summary>
+        /// A response window may offer a card with <see cref="EffectClause.RequiresSendOtherYouControl"/> only when
+        /// that cost can be paid (Altar for Tribute with no monster you control is not a legal activation).
+        /// </summary>
+        static bool SendYouControlCostLegal(DuelEngine engine, DuelistState who, CardInstance card,
+            List<EffectClause> clauses, out string reason)
+        {
+            reason = null;
+            if (clauses == null) return true;
+            foreach (var c in clauses)
+            {
+                if (c == null || !c.RequiresSendOtherYouControl) continue;
+                if (!IgnitionCostLegal(engine, who, card, c, out reason))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Sends <paramref name="pick"/> as a send-you-control cost and stamps the printed ATK on
+        /// <paramref name="link"/> for <see cref="TryResolveSeatedResponse"/>.
+        /// </summary>
+        static bool PaySeatedSend(DuelEngine engine, DuelistState who, CardInstance source, ChainLink link,
+            CardInstance pick, PendingActivation pending)
+        {
+            if (pending == null || !PayOneIgnitionCost(engine, who, source, pending, pick)) return false;
+            if (link != null)
+                link.ActivationCostNumeric = Mathf.Max(0, pending.CostNumeric);
+            return true;
+        }
+
+        /// <summary>
+        /// <see cref="ChainFreeChainLink"/>: Altar for Tribute's send cost, paid as the link is added. A human picks;
+        /// the AI sends the first legal monster. True when a human is now picking (the opponent's window opens once
+        /// the monster is sent). False when there is no such cost, or the AI just paid it and the caller should go on.
+        /// </summary>
+        static bool BeginChainSendYouControlCost(DuelEngine engine, DuelistState who, CardInstance card, bool fromHand,
+            CompiledCardProgram prog, bool autoPickTarget, ChainLink link)
+        {
+            var send = prog?.ClausesFor(EffectTiming.Activate)
+                .Find(c => c != null && c.RequiresSendOtherYouControl);
+            if (send == null || engine == null || who == null || card == null || link == null) return false;
+            var fodder = CollectOtherYouControl(who, card, send.AttributeFilter, engine, send);
+            if (fodder.Count == 0)
+            {
+                engine.Log($"{card.Name}: no monster you control to send — cannot activate.");
+                engine.DropUnresolvedLink(card);
+                if (who.TryFindSpellTrap(card, out _))
+                    card.FaceUp = false;
+                return true; // the activation is undone; the caller must not also open a window
+            }
+
+            // Resolution must read the stamped ATK (TryResolveSeatedResponse), not try to pay this cost again.
+            link.SeatedFrom = ResponseTiming.ChainResponse;
+            var human = !(autoPickTarget || !who.IsPlayer);
+            if (!human)
+            {
+                var scratch = new PendingActivation
+                {
+                    Controller = who,
+                    Card = card,
+                    TargetKind = EffectTargetKind.SendMonsterYouControlToGy
+                };
+                if (!PaySeatedSend(engine, who, card, link, fodder[0], scratch))
+                {
+                    engine.DropUnresolvedLink(card);
+                    return true;
+                }
+
+                return false; // paid: the caller opens the opponent's window
+            }
+
+            var pending = new PendingActivation
+            {
+                Controller = who,
+                Card = card,
+                FromHand = fromHand,
+                WasSetOnField = !fromHand && who.TryFindSpellTrap(card, out _),
+                TargetKind = EffectTargetKind.SendMonsterYouControlToGy,
+                UsesTextProgram = true,
+                AwaitingIgnitionCost = true,
+                CostPicksRemaining = 1,
+                ChainActivation = true,
+                SeatTiming = ResponseTiming.ChainResponse
+            };
+            pending.LegalTargets.AddRange(fodder);
+            engine.SetPendingActivation(pending);
+            engine.Log(pending.Prompt);
+            engine.NotifyPublic();
+            return true;
+        }
+
+        /// <summary>
         /// The player's target pick for a response seated on the chain: the pick becomes the link's target
         /// (SpellTrapEffects.TryResolveWithTarget); Cancel takes the link back and re-offers the window.
         /// </summary>
@@ -2276,6 +2469,14 @@ namespace WRLDZ.Duel.TextEffects
                 engine.Log($"Cost: send {target.Name} from the Deck to the GY.");
                 p.CostPicksRemaining = 0;
             }
+            else if (p.TargetKind == EffectTargetKind.SendMonsterYouControlToGy)
+            {
+                // Altar for Tribute: the monster leaves now; its printed ATK is on the link for resolution.
+                var link = engine.Chain?.Last;
+                if (link == null || !ReferenceEquals(link.Card, card)) return false;
+                if (!PaySeatedSend(engine, who, card, link, target, p)) return false;
+                p.CostPicksRemaining = 0;
+            }
             else if (SpellCounterSpendersRuntime.TryPaySeatPick(engine, p, target, out var counterPaid))
             {
                 // SpellCounterSpenders batch: Miracle Restoring's Spell Counters, 1 per tapped card.
@@ -2301,7 +2502,10 @@ namespace WRLDZ.Duel.TextEffects
             if (targeted == null)
             {
                 engine.ClearPendingActivation();
-                return OpenSeatedResponseChainWindow(engine, who, p.SeatTiming);
+                // A chain answer must not overwrite ResumeAfterChain (the attack / open state this chain is inside).
+                return p.SeatTiming == ResponseTiming.ChainResponse
+                    ? FinishChainAnswer(engine, who)
+                    : OpenSeatedResponseChainWindow(engine, who, p.SeatTiming);
             }
 
             // Checked at activation; a discard cannot take the last target away, but never seat a link without one.
@@ -5785,13 +5989,13 @@ namespace WRLDZ.Duel.TextEffects
             // Altar for Tribute (SimpleTargetUtility batch v173): a human's send-you-control cost pick
             // records the monster's ORIGINAL ATK (printed) for GainLpEqualToCostAmount at resolution —
             // ahead of the generic Tribute/send fallback below, which records CurrentAtk instead.
+            // A printed "?" is negative in the database; Lua GetTextAttack treats that as 0.
             if (pending.TargetKind == EffectTargetKind.SendMonsterYouControlToGy)
             {
                 var ownerSend = engine.ControllerOf(resolved) ?? who;
-                var originalAtk = resolved.Def != null ? resolved.Def.atk : 0;
                 engine.SendCardToGrave(ownerSend, resolved);
                 engine.Log($"Cost: send {resolved.Name} to the GY.");
-                pending.CostNumeric = originalAtk;
+                pending.CostNumeric = PrintedAtkOrZero(resolved);
                 return true;
             }
 
@@ -5988,7 +6192,8 @@ namespace WRLDZ.Duel.TextEffects
                 if (others.Count == 0) return false;
                 // Altar for Tribute (SimpleTargetUtility batch v173): the LP gain equals the cost
                 // monster's ORIGINAL ATK — printed, before modifiers (GainLpEqualToCostAmount).
-                costNumeric = others[0].Def != null ? others[0].Def.atk : 0;
+                // A printed "?" is negative in the database; Lua GetTextAttack treats that as 0.
+                costNumeric = PrintedAtkOrZero(others[0]);
                 engine.SendCardToGrave(who, others[0]);
                 engine.Log($"Cost: send {others[0].Name} to the GY.");
             }
