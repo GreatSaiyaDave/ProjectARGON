@@ -204,6 +204,33 @@ namespace UnityEngine
     }
 
     [Serializable]
+    public struct Vector4
+    {
+        public float x, y, z, w;
+        public Vector4(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
+        public Vector4(float x, float y, float z) { this.x = x; this.y = y; this.z = z; this.w = 0f; }
+        public Vector4(float x, float y) { this.x = x; this.y = y; this.z = 0f; this.w = 0f; }
+        public static Vector4 zero => new Vector4(0, 0, 0, 0);
+        public static Vector4 one => new Vector4(1, 1, 1, 1);
+        public float this[int i]
+        {
+            get => i == 0 ? x : i == 1 ? y : i == 2 ? z : w;
+            set
+            {
+                if (i == 0) x = value;
+                else if (i == 1) y = value;
+                else if (i == 2) z = value;
+                else w = value;
+            }
+        }
+        public static Vector4 operator +(Vector4 a, Vector4 b) => new Vector4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w);
+        public static Vector4 operator -(Vector4 a, Vector4 b) => new Vector4(a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w);
+        public static Vector4 operator *(Vector4 a, float s) => new Vector4(a.x * s, a.y * s, a.z * s, a.w * s);
+        public static Vector4 operator /(Vector4 a, float s) => new Vector4(a.x / s, a.y / s, a.z / s, a.w / s);
+        public override string ToString() => $"({x}, {y}, {z}, {w})";
+    }
+
+    [Serializable]
     public struct Color
     {
         public float r, g, b, a;
