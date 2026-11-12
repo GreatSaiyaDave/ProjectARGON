@@ -101,6 +101,15 @@ namespace WRLDZ.UI
         const float DockInkH = 112f, DockInkW = 150f, DockInkMid = .575f;
         float _menuGlassClosedY1 = MenuGlassClosedY1;
 
+        // Q9j: the map's STORY button (lower right, over the dock's SETTINGS end) and its CHALLENGES ready badge
+        RectTransform _storyRt;
+        Image _storyArt;
+        GameObject _storyBadge;
+        Text _storyBadgeN;
+        int _storyReady, _storyPieces = -1;
+        bool _storySheetUp, _storyPort;
+        Vector2 _storyPlacedFor;
+
         struct MapPin
         {
             public string id, title, kind;
@@ -867,6 +876,7 @@ namespace WRLDZ.UI
             AnimatePinsAndAvatar();
             AnimateEyeGlow();
             TickStatusToast();
+            TickStoryButton();   // Q9j
         }
 
         /// <summary>Keyboard map walk is a lab tool: Editor and Development builds only (owner decision 5).</summary>
@@ -1741,6 +1751,7 @@ namespace WRLDZ.UI
             BuildDockOrb(dockParent, "Nav_Settings",
                 ImagineAssets.IconSettings() ?? DuelystUi.IconSettings(),
                 OpenSettingsOverlay, out _settingsRt);
+            if (_dockCosmos) BuildStoryButton(root);   // Q9j: the universe HUD only (the Stone's main menu keeps its own STORY rows)
 
 #if UNITY_EDITOR
             StreamingSprite.ClearCache("WRLDZ/Imagine/icons/icon_millennium_eye_menu.png");
@@ -2690,6 +2701,8 @@ namespace WRLDZ.UI
                 }
             }
 
+            PlaceStoryButton();   // Q9j: over the band's right end, wherever the band now is
+
             if (_eyeRt == null || _eyeLeaving) return;
             _eyeRt.anchorMin = Vector2.zero;
             _eyeRt.anchorMax = Vector2.zero;
@@ -2744,7 +2757,18 @@ namespace WRLDZ.UI
                 { "box_rest", new Rect(.0067f, 0f, .9200f, .7617f) },
                 { "box_fallback", new Rect(.0100f, 0f, .9000f, .7695f) },
                 { "bag_icon", new Rect(.2383f, .1309f, .5801f, .6914f) },
-                { "ring_ring", new Rect(.0931f, .0931f, .8139f, .8333f) }
+                { "ring_ring", new Rect(.0931f, .0931f, .8139f, .8333f) },
+                // Q9j: the chapter row's pyramid meter (Main/Land|Port/slate/meter/meter_n0..8; land and port averaged, within
+                // .015 of each other)
+                { "meter_n0", new Rect(.1325f, .1106f, .7996f, .7383f) },
+                { "meter_n1", new Rect(.1325f, .1106f, .7996f, .7383f) },
+                { "meter_n2", new Rect(.1363f, .1106f, .7958f, .7383f) },
+                { "meter_n3", new Rect(.1363f, .1106f, .7845f, .7212f) },
+                { "meter_n4", new Rect(.1363f, .1106f, .7845f, .7212f) },
+                { "meter_n5", new Rect(.1363f, .1106f, .7845f, .7212f) },
+                { "meter_n6", new Rect(.1363f, .1106f, .7845f, .7212f) },
+                { "meter_n7", new Rect(.1363f, .1106f, .7845f, .7212f) },
+                { "meter_n8", new Rect(.1363f, .1106f, .7845f, .7212f) }
             };
 
             static readonly Dictionary<Sprite, Rect> Measured = new();
@@ -2845,6 +2869,297 @@ namespace WRLDZ.UI
                 var phase = name == "Nav_Bag" ? 1.1f : name == "Nav_Compass" ? 2.2f : 3.1f;
                 DressDockObject(rt, art, word, phase);
             }
+        }
+
+        // ------------------------------------------------------------------ Q9j: the map's STORY button
+
+        /// <summary>Q9j: STORY's drawn art at most this wide and tall (a notch under the dock objects' <see cref="DockInkW"/> x
+        /// <see cref="DockInkH"/>, so the dock stays the main row); its caption's middle this far over the closed band's top
+        /// (the caption box is 32 tall: 14 clear of the band).</summary>
+        const float StoryInkW = 128f, StoryInkH = 96f, StoryCaptionGap = 30f;
+
+        /// <summary>
+        /// Q9j (Q9h took STORY &amp; SEASON and CHALLENGES off the main menu; Pokémon GO keeps its quests and storyline on one map
+        /// button at the lower right, over Nearby, marked when a reward is ready; GDD:413 and UI_SPEC.md:83 "[STORY] → Story &amp;
+        /// Season"): STORY over the dock's right end. Under the universe it is a dock object (the main menu's chapter-row pyramid
+        /// meter, its pieces the story's cleared stages; its name under it in the dock's lettering; the float and the hover
+        /// lift); under the Stone the plain story icon. A gold coin on it counts CHALLENGES' rewards ready to claim.
+        /// </summary>
+        void BuildStoryButton(Transform root)
+        {
+            var go = new GameObject("Nav_Story", typeof(RectTransform));
+            go.transform.SetParent(root, false);
+            _storyRt = go.GetComponent<RectTransform>();
+            _storyRt.anchorMin = Vector2.zero;
+            _storyRt.anchorMax = Vector2.zero;
+            _storyRt.pivot = new Vector2(.5f, .5f);
+            _storyPort = HudPort(_storyRt);
+
+            var artGo = new GameObject("Art", typeof(RectTransform), typeof(Image), typeof(Button));
+            artGo.transform.SetParent(go.transform, false);
+            GoTheme.Stretch(artGo.GetComponent<RectTransform>());
+            _storyArt = artGo.GetComponent<Image>();
+            _storyArt.type = Image.Type.Simple;
+            _storyArt.preserveAspect = true;
+            _storyArt.color = Color.white;
+            _storyArt.raycastTarget = true;
+            var btn = artGo.GetComponent<Button>();
+            btn.targetGraphic = _storyArt;
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(() =>
+            {
+                FreeUiKit.PlaySelect();
+                SetMenuOpen(false);
+                OpenStoryFromMap();
+            });
+            if (_dockCosmos) DressDockObject(_storyRt, _storyArt, "STORY", 4.0f);
+            BuildStoryBadge(artGo.transform);
+            _storyPieces = -1;
+            RefreshStoryBadge();   // the meter's pieces (its sprite) and the coin
+            PlaceStoryButton();
+        }
+
+        /// <summary>Q9j: CHALLENGES at once when a reward is ready (its BACK returns to STORY &amp; SEASON, as from STORY's row),
+        /// else STORY &amp; SEASON (the read-only log, with its CHALLENGES row); through the map's own sheet path.</summary>
+        void OpenStoryFromMap()
+        {
+            RefreshStoryBadge();   // the count as of this tap
+            if (_storyReady > 0)
+            {
+                EnsureMenuShell().ChallengesBackToStory();
+                OpenSystemsMenu(MenuId.Challenges);
+            }
+            else
+                OpenSystemsMenu(MenuId.StorySeason);
+        }
+
+        /// <summary>Q9j: the ready coin: under the universe the trainer ring's level coin (a dark keyline round a gold face, the
+        /// numerals in the display face, ink with a cream keyline); under the Stone the level pip's look in gold. Hidden at 0.
+        /// </summary>
+        void BuildStoryBadge(Transform art)
+        {
+            var go = new GameObject("ReadyBadge", typeof(RectTransform));
+            go.transform.SetParent(art, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f);
+            rt.pivot = new Vector2(.5f, .5f);
+            rt.sizeDelta = new Vector2(40f, 40f);
+            var round = _dockCosmos ? WRLDZ.UI.MenuV6.SheetDraw.Disc() : null;
+            if (round == null) round = DuelystUi.BtnCircle() ?? UiFoundation.WhiteSprite();
+
+            Image Disc(string n, Color c, float inset)
+            {
+                var img = new GameObject(n, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                img.transform.SetParent(rt, false);
+                GoTheme.Place(img.rectTransform, inset, inset, 1f - inset, 1f - inset);
+                img.sprite = round;
+                img.preserveAspect = true;
+                img.color = c;
+                img.raycastTarget = false;
+                return img;
+            }
+
+            if (_dockCosmos)
+            {
+                Disc("Rim", new Color(.30f, .16f, .04f, 1f), 0f);
+                Disc("Face", Color.Lerp(WRLDZ.UI.MenuV6.CosmosPaint.GoldLow, WRLDZ.UI.MenuV6.CosmosPaint.GoldTop, .35f), .07f);
+                _storyBadgeN = GoTheme.Label(rt, "N", "0", 22, Color.white, TextAnchor.MiddleCenter, bold: true);
+                WRLDZ.UI.MenuV6.AnimeType.Title(_storyBadgeN, 22, 1f, WRLDZ.UI.MenuV6.CosmosPaint.InkBands, tracking: 0f,
+                    keyline: WRLDZ.UI.MenuV6.AnimeType.Cream);
+            }
+            else
+            {
+                Disc("Rim", DuelystUi.GoldHot, 0f);
+                Disc("Face", new Color(0.08f, 0.14f, 0.24f, 1f), .12f);
+                _storyBadgeN = GoTheme.Label(rt, "N", "0", 16, Color.white, TextAnchor.MiddleCenter, bold: true);
+            }
+
+            _storyBadgeN.alignment = TextAnchor.MiddleCenter;
+            _storyBadgeN.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _storyBadgeN.verticalOverflow = VerticalWrapMode.Overflow;
+            _storyBadgeN.resizeTextForBestFit = false;
+            _storyBadgeN.raycastTarget = false;
+            GoTheme.Place(_storyBadgeN.rectTransform, .10f, .10f, .90f, .90f);
+            _storyBadge = go;
+            go.SetActive(false);
+        }
+
+        /// <summary>Q9j: CHALLENGES' ready count and the story's pieces, read now (the map's build, a closed map sheet, the app's
+        /// focus, a tap; never per frame): the coin shows the count when there is one, the meter its pieces.</summary>
+        void RefreshStoryBadge()
+        {
+            if (_storyRt == null) return;
+            PlayerProgress p = null;
+            var ready = 0;
+            try
+            {
+                var acc = AppSession.Ensure()?.Account;
+                acc?.EnsureProgress();
+                p = acc?.progress;
+                ready = SystemsSheets.ChallengesReadyCount(p);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ] STORY badge: " + ex.Message);
+            }
+
+            _storyReady = Mathf.Max(0, ready);
+            if (_storyBadge != null)
+            {
+                var show = _storyReady > 0;
+                if (show && _storyBadgeN != null)
+                {
+                    _storyBadgeN.text = Mathf.Min(_storyReady, 99).ToString();
+                    var w = _storyBadgeN.rectTransform.rect.width;
+                    WRLDZ.UI.MenuV6.TextFx.FitWidth(_storyBadgeN, w > 2f ? w : 30f, 9);
+                }
+
+                if (_storyBadge.activeSelf != show) _storyBadge.SetActive(show);
+            }
+
+            var pieces = StoryMeterPieces(p);
+            if (pieces == _storyPieces) return;
+            _storyPieces = pieces;
+            if (_storyArt != null) _storyArt.sprite = StoryArt();
+            PlaceStoryButton();
+        }
+
+        /// <summary>Q9j: the chapter row's meter pieces as the main menu reads them (MenuV6Data.ReadStory: round(8 × cleared
+        /// stages / all stages)).</summary>
+        static int StoryMeterPieces(PlayerProgress p)
+        {
+            if (p == null) return 0;
+            try
+            {
+                var stages = StoryCampaignService.Stages();
+                int total = 0, cleared = 0;
+                for (var i = 0; i < stages.Count; i++)
+                {
+                    if (stages[i] == null || string.IsNullOrEmpty(stages[i].id)) continue;
+                    total++;
+                    if (StoryCampaignService.IsCleared(p, stages[i].id)) cleared++;
+                }
+
+                return total > 0 ? Mathf.Clamp((int)System.Math.Floor(8.0 * cleared / total + 0.5), 0, 8) : 0;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>Q9j: under the universe the meter for this layout (Main/Land|Port/slate/meter/meter_n{pieces}), else the
+        /// story icon in the universe's gold; under the Stone the plain story icon.</summary>
+        Sprite StoryArt()
+        {
+            Sprite s = null;
+            if (_dockCosmos)
+            {
+                var n = Mathf.Clamp(_storyPieces, 0, 8);
+                s = WRLDZ.UI.MenuV6.MenuV6Art.Sprite(WRLDZ.UI.MenuV6.MenuV6Art.Root + "Main/" + (_storyPort ? "Port" : "Land") +
+                                                    "/slate/meter/meter_n" + n);
+                if (s == null) s = DuelUI.GoldIcon(ImagineAssets.IconStory());
+            }
+
+            if (s == null) s = ImagineAssets.IconStory();
+            if (s == null) s = DuelystUi.BtnCircle();
+            return s != null ? s : UiFoundation.WhiteSprite();
+        }
+
+        /// <summary>
+        /// Q9j: STORY's place in the HUD's canvas units (the dock's own: the 186 tall band, its objects by their ink): centred
+        /// over SETTINGS (.40 of the band's width right of its middle), its caption's middle <see cref="StoryCaptionGap"/> over
+        /// the closed band's top, its art over the caption as a dock object's (~20 from the caption's middle to the ink); under
+        /// the Stone a side orb's square 12 over the band. Every dock relayout re-runs it, and so does a HUD size change
+        /// (<see cref="TickStoryButton"/>).
+        /// </summary>
+        void PlaceStoryButton()
+        {
+            if (_storyRt == null) return;
+            var hud = _storyRt.parent as RectTransform;
+            if (hud == null) return;
+            var hudW = hud.rect.width > 32f ? hud.rect.width : Mathf.Max(32f, Screen.width);
+            var hudH = hud.rect.height > 32f ? hud.rect.height : Mathf.Max(32f, Screen.height);
+            _storyPlacedFor = hud.rect.size;
+            var port = HudPort(_storyRt);
+            if (port != _storyPort)
+            {
+                _storyPort = port;
+                if (_storyArt != null) _storyArt.sprite = StoryArt();   // the meter drawn for this layout
+            }
+
+            var glassW = (MenuGlassX1 - MenuGlassX0) * hudW;
+            var x = MenuGlassX0 * hudW + glassW * (.5f + .40f);   // SETTINGS' middle (RelayoutDeckChipAndEye)
+            // Q9j: over where SETTINGS actually is (a resize re-places STORY, not the dock: a fresh middle would drift off it)
+            if (_settingsRt != null)
+            {
+                var c = hud.InverseTransformPoint(_settingsRt.TransformPoint(_settingsRt.rect.center));
+                x = c.x - hud.rect.xMin;
+            }
+            var top = _menuGlassClosedY1 * hudH;                 // the closed band's top
+
+            void Seat(float cx, float cy, float side)
+            {
+                _storyRt.anchorMin = Vector2.zero;
+                _storyRt.anchorMax = Vector2.zero;
+                _storyRt.pivot = new Vector2(.5f, .5f);
+                _storyRt.sizeDelta = new Vector2(side, side);
+                _storyRt.anchoredPosition = new Vector2(cx, cy);
+            }
+
+            void SeatBadge(Vector2 at, float d)
+            {
+                if (_storyBadge == null) return;
+                var br = (RectTransform)_storyBadge.transform;
+                br.sizeDelta = new Vector2(d, d);
+                br.anchoredPosition = at;
+            }
+
+            if (_dockCosmos)
+            {
+                var fit = DockInk.Fit(_storyArt != null ? _storyArt.sprite : null, StoryInkW, StoryInkH);
+                var labelY = top + StoryCaptionGap;
+                var inkY = labelY + 20f + fit.Ink.y * .5f;
+                var navX = x - fit.Offset.x;
+                var navY = inkY - fit.Offset.y;
+                Seat(navX, navY, fit.Side);
+                // the pad: from 2 under the caption box to just over the ink (taps on the map around it stay the map's)
+                var padLo = labelY - 18f;
+                var padHi = inkY + fit.Ink.y * .5f + 4f;
+                PlaceDockLabel(_storyRt, labelY - navY, (padLo + padHi) * .5f - navY, fit.Offset.x);
+                foreach (var pad in _storyRt.GetComponentsInChildren<Image>(true))
+                    if (pad != null && pad.name == "HitPad")
+                        pad.rectTransform.sizeDelta = new Vector2(Mathf.Max(fit.Ink.x + 16f, 120f), padHi - padLo);
+                // the coin on the ink's top right corner (the pyramid's top edge)
+                SeatBadge(fit.Offset + new Vector2(fit.Ink.x * .5f - 14f, fit.Ink.y * .5f - 8f), 40f);
+            }
+            else
+            {
+                const float side = 154f * .62f;   // the dock's side orbs (RelayoutDeckChipAndEye's sidePx)
+                Seat(x, top + 12f + side * .5f, side);
+                SeatBadge(new Vector2(side * .34f, side * .34f), 34f);
+            }
+        }
+
+        /// <summary>Q9j (every frame, flags only): STORY steps aside while NEARBY is up (its plate covers this corner), the Eye's
+        /// board or the deck list; it is re-placed when the HUD canvas changes size; the badge is re-read once a map sheet has
+        /// closed (the overlay shell hides when it empties).</summary>
+        void TickStoryButton()
+        {
+            if (_storyRt == null) return;
+            var show = !_compassOpen && (_compassPop == null || !_compassPop.activeSelf) && !_menuOpen && _deckSwitchPop == null;
+            if (_storyRt.gameObject.activeSelf != show) _storyRt.gameObject.SetActive(show);
+            var hud = _storyRt.parent as RectTransform;
+            if (hud != null && (hud.rect.size - _storyPlacedFor).sqrMagnitude > 1f) PlaceStoryButton();
+            var up = _menuShell != null && _menuShell.Root != null && _menuShell.Root.gameObject.activeInHierarchy;
+            if (_storySheetUp && !up) RefreshStoryBadge();
+            _storySheetUp = up;
+        }
+
+        /// <summary>Q9j: back from another app (a day may have turned): STORY's badge is read again.</summary>
+        void OnApplicationFocus(bool focus)
+        {
+            if (focus) RefreshStoryBadge();
         }
 
         void ToggleDeckSwitchMenu(Transform overlayRoot)
@@ -3686,7 +4001,7 @@ namespace WRLDZ.UI
                 pin.id,
                 MapZoneCatalog.Label(kind),
                 MapZoneCatalog.PurposeTitle(kind),
-                () => { SetStatus(""); _avatar3d?.SetPresence(1f); },
+                () => { SetStatus(""); _avatar3d?.SetPresence(1f); RefreshStoryBadge(); },   // Q9j: a harvest can ready a challenge
                 kind,
                 startingLp: kind == MapZoneKind.Raid ? MapZoneCatalog.RaidBossLp : 0,
                 street8000Locked: false,
@@ -3723,7 +4038,7 @@ namespace WRLDZ.UI
                 npc.tearId,
                 npc.displayName,
                 flavor,
-                () => { SetStatus(""); _avatar3d?.SetPresence(1f); },
+                () => { SetStatus(""); _avatar3d?.SetPresence(1f); RefreshStoryBadge(); },   // Q9j: a harvest can ready a challenge
                 MapZoneKind.Npc,
                 startingLp: lp,
                 street8000Locked: locked);

@@ -2696,6 +2696,10 @@ namespace WRLDZ.EditorTools
                         Tap(Find(glass, "Nav_Compass"));
                         yield return Wait(.4f);
                     }
+
+                    // Q9j: the map's STORY button and the sheet it opens (closed after); its failures are notes
+                    if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q9") && string.CompareOrdinal(_phase, "q9j") >= 0)
+                        yield return Q9Step("q9j " + lay + " mapstory", Q9jMapStory(lay, hud));
                 }
 
                 // Q8: the puzzle button's sky ascent into the universe main menu, landscape (the owner's layout), then portrait
@@ -2792,6 +2796,56 @@ namespace WRLDZ.EditorTools
             {
                 PuzzleMenu.ForceOff = true;
             }
+        }
+
+        /// <summary>Q9j: the map with its STORY button over the dock's right end (q9j_&lt;lay&gt;_mapstory.png + rects of the HUD),
+        /// then the sheet a tap opens (q9j_&lt;lay&gt;_mapstory_open.png + rects of the map shell's sheet: CHALLENGES when a reward
+        /// is ready, else STORY &amp; SEASON), then closed. Anything missing is a note, never an exception.</summary>
+        IEnumerator Q9jMapStory(string lay, GameObject hud)
+        {
+            yield return Wait(.5f);   // NEARBY's close has played out (STORY steps aside while it is up)
+            var name = "q9j_" + lay + "_mapstory";
+            var story = hud != null ? Find(hud.transform, "Nav_Story") : null;
+            if (story == null || !story.gameObject.activeInHierarchy)
+            {
+                _notes.Add(name + ": " + (story == null ? "NO Nav_Story on the HUD" : "Nav_Story is hidden") + "; no STORY shots");
+                yield break;
+            }
+
+            var art = Find(story, "Art");
+            var artImg = art != null ? art.GetComponent<Image>() : null;
+            var badge = Find(story, "ReadyBadge");
+            var badgeN = badge != null ? Find(badge, "N") : null;
+            var badgeT = badgeN != null ? badgeN.GetComponent<Text>() : null;
+            var label = Find(story, "Label");
+            var labelT = label != null ? label.GetComponent<Text>() : null;
+            var badgeUp = badge != null && badge.gameObject.activeInHierarchy;
+            _notes.Add(name + ": art " + (artImg != null && artImg.sprite != null ? artImg.sprite.name : "none") +
+                       ", caption " + (labelT != null ? labelT.text : "-") +
+                       ", badge " + (badgeUp ? (badgeT != null ? badgeT.text : "?") : "hidden") +
+                       ", cosmos " + CosmosPaint.On(story));
+            yield return ShotEof(name);
+            Rects(name, hud.transform);
+
+            if (!Tap(story))
+            {
+                _notes.Add(name + ": no Button under Nav_Story");
+                yield break;
+            }
+
+            yield return Wait(2.8f);   // the sheet's own entrance (as Q9Sheet waits)
+            var shell = OverlayShell();
+            var host = shell != null ? shell.ModalHost : null;
+            var open = name + "_open";
+            _notes.Add(open + " (" + (badgeUp ? "badge up: CHALLENGES expected" : "no badge: STORY expected") + "): " +
+                       (host != null && host.childCount > 0 ? Q9Probe(host) : "NO sheet under the map's shell"));
+            yield return ShotEof(open);
+            Rects(open, host != null ? host : hud.transform);
+
+            if (shell != null) shell.ClearOverlays();   // as the sheet's BACK ends on the map (the overlay shell hides)
+            yield return Wait(.6f);
+            _notes.Add(name + " closed: shell " + (shell != null && shell.Root != null && shell.Root.gameObject.activeSelf ? "STILL up" : "down") +
+                       ", STORY " + (story != null && story.gameObject.activeInHierarchy ? "back" : "not shown"));
         }
 
         /// <summary>Q8 (owner 2026-11-09): the map's puzzle button -> the sky ascent -> the universe main menu, in this layout: the

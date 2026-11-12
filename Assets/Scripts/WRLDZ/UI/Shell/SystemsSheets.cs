@@ -87,10 +87,15 @@ namespace WRLDZ.UI.Shell
             return frame.Root;
         }
 
+        /// <summary>Q9j (owner 2026-11-11: "In my game, the story is handled through zones on the map. At most, the player can
+        /// view the story log and where they are currently in the menu."): the story is played at the map's zones; the menu only
+        /// shows the log and the current place (the status line, the gates and stages with CLEARED / OPEN / LOCKED, the
+        /// Kuriboh bond). The CHALLENGES row stays.</summary>
         /// <param name="openChallenges">Q4e: the shell's route to the CHALLENGES sheet (a row at the end of the journal);
         /// without one (the AR companion) Mr. Referobot's challenges stay on this sheet, under the story.</param>
-        /// <param name="inDuel">Opened during a duel (the AR companion): stages are listed, never launched. Q9d: the
-        /// companion opens phone sheets under the universe, so the presentation no longer says so.</param>
+        /// <param name="inDuel">Opened during a duel (the AR companion). Q9j: no menu launches a stage any more, so it only
+        /// hides the zones line. Q9d: the companion opens phone sheets under the universe, so the presentation no longer says
+        /// so.</param>
         public static RectTransform BuildStory(Transform modalHost, Action onClose, UiPresentation? force = null,
             Action openChallenges = null, bool inDuel = false)
         {
@@ -113,7 +118,7 @@ namespace WRLDZ.UI.Shell
                     : $"Lv{p?.level ?? 1} · Season 1 complete";
 
                 // Q4e (owner, 2026-11-01: "Story is accessed via Story zones on the overworld"): the story leads — its zones
-                // and stages first. The AR companion (a live AR duel) lists them without launching one.
+                // and stages first. Q9j: a read-only log everywhere (the stages are played at the map's Story zones)
                 var duel = inDuel || force == UiPresentation.ArDiskHolo;
                 StoryJournal.Stages(list, p, catalog, StoryOnMap() && !duel, !duel, onClose);
 
@@ -160,6 +165,10 @@ namespace WRLDZ.UI.Shell
             Refresh();
             return frame.Root;
         }
+
+        /// <summary>Q9j: how many CHALLENGES rewards are ready to claim (the map's STORY badge); 0 without a player.</summary>
+        internal static int ChallengesReadyCount(PlayerProgress p) =>
+            p == null ? 0 : Challenges.ReadyCount(QuestService.Ensure(p), p);
 
         public static RectTransform BuildBazaar(Transform modalHost, Action onClose, UiPresentation? force = null)
         {
@@ -528,27 +537,22 @@ namespace WRLDZ.UI.Shell
             if (t != null && !open) t.color = DuelystUi.TextMuted;
         }
 
-        /// <summary>Q4e: the STORY sheet's journal, shown first — the Story zones (FIND ON MAP, with the map's location live)
-        /// and the season's gates and stages (played here only without GPS: the digital path; never from inside a live
-        /// duel, <paramref name="canLaunch"/> false).</summary>
+        /// <summary>Q4e: the STORY sheet's journal, shown first — the Story zones line (with the map's location live) and the
+        /// season's gates and stages. Q9j (owner 2026-11-11): the story is played at the map's zones; the menu only shows the log
+        /// and the current place, so no row here launches or travels (the Editor's WASD walk reaches the zones without GPS).
+        /// </summary>
         static class StoryJournal
         {
+            /// <param name="canLaunch">Q9j: unused (no menu launches a stage); kept for the callers.</param>
+            /// <param name="onClose">Q9j: unused (the zones line is no longer a button); kept for the callers.</param>
             public static void Stages(Transform list, PlayerProgress p, StoryCatalogFile catalog, bool onMap, bool canLaunch,
                 Action onClose)
             {
-                // Q4c: with the map's location live a stage is played at a Story zone (FIND ON MAP walks there); with no GPS
-                // (Desktop Lab, the Editor, location off) the GDD's digital path keeps a PLAY HERE row (GDD:33, :435)
+                // Q4c: with the map's location live a stage is played at a Story zone. Q9j: a plain line, no FIND ON MAP button
                 if (onMap)
                 {
                     Head(list, "STORY ZONES");
-                    Row(list, "FIND ON MAP  ·  Story zones open the next stage", () =>
-                    {
-                        FreeUiKit.PlayConfirm();
-                        onClose?.Invoke();
-                        // already on the map (its own STORY button): closing the sheet is the walk back, not a reload
-                        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != AppSession.SceneOverworld)
-                            AppSession.Ensure().GoOverworld();
-                    });
+                    Row(list, "Story zones open the next stage", null);
                 }
 
                 var gates = StoryCampaignService.Gates();
@@ -573,28 +577,10 @@ namespace WRLDZ.UI.Shell
                         else mark = "OPEN";
                         var line = stage.opponentName + "  ·  " + stage.startingLp + " LP  ·  " + pip
                                    + "  ·  " + mark;
+                        // Q9j: an open stage is always played at a Story zone (no PLAY HERE digital launch from a menu)
                         if (!cleared && !locked)
-                            line += "\n" + stage.blurb + (!canLaunch ? "  ·  after this duel"
-                                : onMap ? "  ·  at a Story zone" : "  ·  PLAY HERE · no GPS");
-                        var playable = !locked && !onMap && canLaunch;
-                        var stageId = stage.id;
-                        Row(list, line, playable
-                            ? () =>
-                            {
-                                var st = StoryCampaignService.Stage(stageId);
-                                if (st == null || !StoryCampaignService.CanPlay(p, st.id))
-                                {
-                                    FreeUiKit.PlayClick();
-                                    return;
-                                }
-
-                                FreeUiKit.PlayConfirm();
-                                var cfg = MapZoneService.MakeStoryEra(st, st.id, digital: true);
-                                cfg.PreferDigital = true;
-                                onClose?.Invoke();
-                                AppSession.Ensure().StartArDuel(cfg);
-                            }
-                            : null);
+                            line += "\n" + stage.blurb + "  ·  at a Story zone";
+                        Row(list, line, null);
                     }
                 }
             }
@@ -782,8 +768,8 @@ namespace WRLDZ.UI.Shell
 
         static void Head(Transform host, string text) => HubChrome.ListHead(host, text);
 
-        /// <summary>Q4c: story stages are played at the map's Story zones when the device has location (a phone with
-        /// location on); otherwise the menu plays them (the digital path).</summary>
+        /// <summary>Q4c: the device has location (a phone with location on) and the map follows it. Q9j: the stages are always
+        /// played at the map's Story zones; this only decides whether STORY shows its zones line.</summary>
         static bool StoryOnMap()
         {
             try

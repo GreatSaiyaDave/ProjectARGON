@@ -260,6 +260,11 @@ namespace WRLDZ.UI.Shell
         /// <summary>Q4e: CHALLENGES was opened from STORY's row (its BACK goes back to STORY); cleared on use.</summary>
         bool _challengesBackToStory;
 
+        /// <summary>Q9j: the next CHALLENGES sheet's BACK returns to STORY &amp; SEASON, as from STORY's own row (the map's STORY
+        /// button opens CHALLENGES first when a reward is ready). Call it just before ShowOverlay(MenuId.Challenges); any other
+        /// sheet clears it.</summary>
+        internal void ChallengesBackToStory() => _challengesBackToStory = true;
+
         public void ShowOverlay(MenuId id)
         {
             if (id != MenuId.Challenges) _challengesBackToStory = false;
