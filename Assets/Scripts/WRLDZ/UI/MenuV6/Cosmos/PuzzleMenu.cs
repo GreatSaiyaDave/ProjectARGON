@@ -636,13 +636,14 @@ namespace WRLDZ.UI.MenuV6
                     tracking: hero ? (longHero ? 1.4f : 4f) : 1.5f);
             if (blurb != null) AnimeType.Sub(blurb, bSize);
             // Q6a: a recess title keeps clear of the slates (landscape) and the screen's sides (portrait): PREMIUM STORE and
-            // DECK BUILDER run far wider than the one-word labels the pieces were laid out for. Q9h: the right slate is gone
-            // (PuzzleMenu.MenuTrim), so the right bound is the screen's side there too (PREMIUM STORE was squeezed to clear it)
+            // DECK BUILDER run far wider than the one-word labels the pieces were laid out for. Q9i: the right slate is gone
+            // (PuzzleMenu.MenuTrim) but its old edge stays the landscape bound: centred on its piece, PREMIUM STORE at full
+            // size ran its P into the WORLD MAP piece's lower step (Q9h); at this size it keeps ~50 px clear, as approved
             if (title != null && !hero)
             {
                 var cx = slot != null ? slot.Centre.x : ctl.x;
                 var lo = portrait ? 16f : MenuV6Stage.SlateLRect.xMax + 16f;
-                var hi = stageRect.width - 16f;
+                var hi = portrait ? stageRect.width - 16f : MenuV6Stage.SlateRRect.xMin - 16f;
                 var room = 2f * Mathf.Min(cx - lo, hi - cx);
                 if (room > 0f) TextFx.FitWidth(title, room * sRect.width / Mathf.Max(1f, stageRect.width), portrait ? 24 : 20);
             }
