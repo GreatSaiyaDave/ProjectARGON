@@ -171,6 +171,9 @@ namespace WRLDZ.UI.MenuV6
             // the pieces between the sky (and its cracks, breach and Ring) and the slates
             var sibling = parts.Slates != null ? parts.Slates.GetSiblingIndex() : -1;
             var rig = PuzzleRig.Create(parts.Stage, sr, kind, sibling);
+            // Q9l: the profile card fades under a window (PuzzleRig.Profile)
+            if (rig != null && parts.SlateL != null)
+                rig.Profile = parts.SlateL.TryGetComponent<CanvasGroup>(out var pg) ? pg : parts.SlateL.gameObject.AddComponent<CanvasGroup>();
             // Q9h: portrait: the pieces (their hit areas and words with them) sit lower, centred in the room the deck row,
             // NEWS and EVENTS left (MenuTrim.PortDrop); the eye stays where the sky has it
             var drop = kind == MenuLayoutKind.Portrait ? MenuTrim.PortDrop : 0f;

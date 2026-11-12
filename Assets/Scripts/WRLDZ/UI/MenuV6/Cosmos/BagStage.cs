@@ -39,7 +39,9 @@ namespace WRLDZ.UI.MenuV6
         // the timeline (s). Q5 (owner 2026-11-02: "increase the intricacies of the backpack opening animation and interaction
         // with the backpack overall to fit the model's design and pockets"): the pack rises and settles three-quarters, each
         // closure strap flicks out of its buckle (the right, then the left, a clink each), the rolled top swings back on its
-        // fold with the straps riding on it, and the camera settles over the open mouth: the rim (RimAt). The bag waits there:
+        // fold with the straps riding on it, and the camera settles over the open mouth: the rim (RimAt). Q9l: the strap ends
+        // stay on the pack (the 2026-11-12 bake keeps them on the body: under them the model had only cloth painted with the
+        // strap's colours); the clinks stay, the lid's straps slide out as it swings. The bag waits there:
         // the case is a tap away (the dive, RimAt..Inside), and so is each pocket (its flap lifts, what it holds rises out).
         public const float RiseEnd = .45f, SettleEnd = .70f, StrapR0 = .70f, StrapL0 = .82f, StrapDur = .25f, FlapStart = 1.10f,
             FlapEnd = 1.85f, TurnStart = 1.45f, RimAt = 2.30f, DiveStart = RimAt, Inside = 3.0f, InsideSettled = 3.8f,
@@ -118,6 +120,63 @@ namespace WRLDZ.UI.MenuV6
         Vector3 _insideCam, _insideLook;
         static readonly int FadeId = Shader.PropertyToID("_Fade"), HoverId = Shader.PropertyToID("_Hover"),
             DimId = Shader.PropertyToID("_Dim"), ColorId = Shader.PropertyToID("_Color");
+
+        float _rimDist = -1f;
+        Vector3 _rimShift;
+
+        /// <summary>Q9l: the rim's camera distance fitted to the open bag: the pack at its rim pose with the top swung back
+        /// and every pocket open (what it holds risen, its name over it) inside the frame between the title and the
+        /// buttons (Q5c's fixed distance cut the swung-back top off at the screen's top edge). Never closer than before.</summary>
+        void FitRim()
+        {
+            if (_pack == null || _cam == null || _root == null) return;
+            var pos = _pack.localPosition;
+            var rot = _pack.localRotation;
+            var scl = _pack.localScale;
+            _pack.localPosition = Vector3.zero;
+            _pack.localRotation = Quaternion.Euler(0f, 6f, 0f);
+            _pack.localScale = Vector3.one;
+            if (_lidPivot != null)
+            {
+                if (_axes.ContainsKey(_lidPivot)) Pose(_lidPivot, _lidDeg);
+                else _lidPivot.localRotation = Quaternion.Euler(125f, 0f, 0f);
+            }
+
+            foreach (var p in _pockets)
+            {
+                Pose(p.Hinge, p.Deg);
+                if (p.Content != null) p.Content.localPosition = p.ContentUp;
+            }
+
+            Pose(_strapL, _strapLDeg);   // an older bake that still splits the strap ends (null on today's pack: no-op)
+            Pose(_strapR, _strapRDeg);
+            var pts = new List<Vector3>();
+            foreach (var r in _packRenderers)
+                if (r != null)
+                    AddCorners(pts, r);
+            foreach (var p in _pockets) pts.Add(_root.InverseTransformPoint(_pack.TransformPoint(p.LabelAt + Vector3.up * .12f)));
+            var tanH = Mathf.Tan(15f * Mathf.Deg2Rad) * Mathf.Max(.1f, _cam.aspect);
+            var R = _pack.localRotation;
+            var mouth = R * _mouthLocal;
+            var look = mouth + R * new Vector3(0f, -.55f, -.35f);
+            var cam0 = mouth + R * (new Vector3(0f, 2.9f, -3.9f) * Mathf.Max(1f, 1.05f / (4.86f * tanH)));
+            var (d, shift) = Fit(look, cam0 - look, pts, SafeArea, (cam0 - look).magnitude, 60f);
+            _rimDist = d;
+            _rimShift = shift;
+            // back as it was (Apply poses every part each frame)
+            _pack.localPosition = pos;
+            _pack.localRotation = rot;
+            _pack.localScale = scl;
+            foreach (var p in _pockets)
+            {
+                Pose(p.Hinge, 0f);
+                if (p.Content != null) p.Content.localPosition = p.ContentRest;
+            }
+
+            if (_lidPivot != null) Pose(_lidPivot, 0f);
+            Pose(_strapL, 0f);
+            Pose(_strapR, 0f);
+        }
 
         /// <summary>Is the 3D bag possible here (play mode, its shaders)?</summary>
         public static bool Available => Application.isPlaying && CosmosShaders.Get("WRLDZ/MenuPropLit") != null &&
@@ -198,6 +257,7 @@ namespace WRLDZ.UI.MenuV6
             BuildInside();
             BuildPocketContents();
             BuildUi();
+            FitRim();
             _t0 = Time.unscaledTime;
             Apply(0f);
             _view.enabled = false;   // until the passes are compiled (Update)
@@ -421,13 +481,15 @@ namespace WRLDZ.UI.MenuV6
             // the case: leather floor, lined walls, a recessed cell per square, stitched dividers
             var b = new BagModels.Builder();
             b.Box(new Vector3(0f, -.06f, 0f), new Vector3(W + .7f, .12f, H + .7f), BagModels.Leather);
-            // the bag's own walls rise round the case (the back one tallest), so the view is inside the pack
-            b.Box(new Vector3(0f, 1.25f, H * .5f + .3f), new Vector3(W + 6.5f, 2.7f, .1f), BagModels.LeatherDark);
+            // the bag's own back wall rises behind the case and its floor runs out past the frame, so the view is inside the
+            // pack. Q9l: the two tall side walls are gone (seen edge-on, the rim light lit them as olive slabs floating
+            // beside the case) and the floor runs on toward the camera (its front edge cut a hard line under the case)
+            // (both run far enough that no fitted frame reaches their edges: FitInside's distance is capped at 80, where the frame's
+            // top ray meets the back wall at y ~25; a 10-wide case on a tall or folding portrait screen sits near d 50-62)
+            b.Box(new Vector3(0f, 20f, H * .5f + .3f), new Vector3(W + 80f, 40.2f, .1f), BagModels.LeatherDark);
             b.Box(new Vector3(-W * .5f - .3f, .35f, 0f), new Vector3(.1f, .9f, H + .7f), BagModels.LeatherDark);
             b.Box(new Vector3(W * .5f + .3f, .35f, 0f), new Vector3(.1f, .9f, H + .7f), BagModels.LeatherDark);
-            b.Box(new Vector3(-W * .5f - 3.2f, .9f, 0f), new Vector3(.1f, 2.0f, H + .7f), BagModels.LeatherDark);
-            b.Box(new Vector3(W * .5f + 3.2f, .9f, 0f), new Vector3(.1f, 2.0f, H + .7f), BagModels.LeatherDark);
-            b.Box(new Vector3(0f, -.08f, 0f), new Vector3(W + 6.5f, .1f, H + 1.2f), BagModels.LeatherDark);
+            b.Box(new Vector3(0f, -.08f, (H * .5f + .6f - 70f) * .5f), new Vector3(W + 80f, .1f, H * .5f + .6f + 70f), BagModels.LeatherDark);
             b.Box(new Vector3(0f, .12f, -H * .5f - .3f), new Vector3(W + .7f, .36f, .1f), BagModels.LeatherDark);
             for (var x = 0; x < W; x++)
             for (var y = 0; y < H; y++)
@@ -537,15 +599,130 @@ namespace WRLDZ.UI.MenuV6
                 }
             }
 
-            // the view down into the case: everything (the case, the pockets, the box) in frame
-            var span = W + 4.6f;
-            var depth = H + 1.4f;
-            var vf = _cam.fieldOfView * Mathf.Deg2Rad * .5f;
-            var hf = Mathf.Atan(Mathf.Tan(vf) * Mathf.Max(.3f, _cam.aspect));
-            var d = Mathf.Max(span * .5f / Mathf.Tan(hf), depth * .62f / Mathf.Tan(vf)) * 1.08f;
+            _caseW = W;
+            _caseH = H;
+            FitInside();
+        }
+
+        int _caseW, _caseH;
+
+        /// <summary>Q9l: the view down into the case, fitted (not guessed) so the case, what stands beside it and every
+        /// label sit inside the frame between the title and the buttons (Q5c's guess ran the case off both sides).</summary>
+        void FitInside()
+        {
+            if (_cam == null || _interior == null) return;
             const float pitch = 54f * Mathf.Deg2Rad;
-            _insideLook = _interior.localPosition + new Vector3(0f, 0f, -.25f);
-            _insideCam = _insideLook + new Vector3(0f, Mathf.Sin(pitch) * d, -Mathf.Cos(pitch) * d);
+            var look = _interior.localPosition + new Vector3(0f, 0f, -.25f);
+            var dir = new Vector3(0f, Mathf.Sin(pitch), -Mathf.Cos(pitch));
+            var pts = new List<Vector3>();
+            float hw = _caseW * .5f + .4f, hh = _caseH * .5f + .4f;
+            foreach (var x in new[] { -hw, hw })
+            foreach (var z in new[] { -hh, hh })
+            foreach (var y in new[] { 0f, .3f })
+                pts.Add(_interior.localPosition + new Vector3(x, y, z));
+            foreach (var r in _insideRenderers)
+                if (r != null && r.name != "Case")
+                    AddCorners(pts, r);
+            foreach (var t in _things) pts.Add(_interior.localPosition + t.LabelAt + Vector3.up * .25f);
+            var d0 = 6f;
+            var (d, shift) = Fit(look, dir, pts, SafeArea, d0, 80f);
+            _insideLook = look + shift;
+            _insideCam = _insideLook + dir * d;
+        }
+
+        const float FitFov = 30f;
+
+        /// <summary>Q9l: the frame the 3D view keeps clear (viewport fractions): under the title and its line, over the
+        /// buttons and the detail plate, a little in from the sides.</summary>
+        static readonly Rect SafeArea = Rect.MinMaxRect(.04f, .16f, .96f, .82f);
+
+        /// <summary>A renderer's mesh in the rig's frame (works while it is hidden): about 400 of its own vertices (a box's
+        /// corners stood far off the rolled top swung back), else its box's 8 corners.</summary>
+        void AddCorners(List<Vector3> pts, Renderer r)
+        {
+            var mf = r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return;
+            var m = mf.sharedMesh;
+            var tr = r.transform;
+            if (m.isReadable && m.vertexCount > 0)
+            {
+                var vs = m.vertices;
+                var step = Mathf.Max(1, vs.Length / 400);
+                for (var i = 0; i < vs.Length; i += step) pts.Add(_root.InverseTransformPoint(tr.TransformPoint(vs[i])));
+                return;
+            }
+
+            var b = m.bounds;
+            for (var i = 0; i < 8; i++)
+            {
+                var c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                pts.Add(_root.InverseTransformPoint(tr.TransformPoint(c)));
+            }
+        }
+
+        /// <summary>Q9l: the camera distance along <paramref name="dir"/> (from <paramref name="look"/>, the rig's frame) at which
+        /// every point projects inside <paramref name="safe"/>, at least <paramref name="dMin"/>, and the shift (along the
+        /// camera's up) that centres them there vertically.</summary>
+        (float, Vector3) Fit(Vector3 look, Vector3 dir, List<Vector3> pts, Rect safe, float dMin, float dMax)
+        {
+            dir = dir.normalized;
+            var rot = Quaternion.LookRotation(-dir, Vector3.up);
+            var inv = Quaternion.Inverse(rot);
+            var up = rot * Vector3.up;
+            var tanV = Mathf.Tan(FitFov * .5f * Mathf.Deg2Rad);   // the rim and the case are shown at 30 deg (the dive narrows it)
+            var tanH = tanV * Mathf.Max(.1f, _cam.aspect);
+            var shift = Vector3.zero;
+
+            bool Fits(float d, Vector3 sh, out float y0, out float y1)
+            {
+                y0 = 1f;
+                y1 = 0f;
+                var cam = look + sh + dir * d;
+                foreach (var p in pts)
+                {
+                    var v = inv * (p - cam);
+                    if (v.z <= .05f) return false;
+                    var x = v.x / (v.z * tanH) * .5f + .5f;
+                    var y = v.y / (v.z * tanV) * .5f + .5f;
+                    y0 = Mathf.Min(y0, y);
+                    y1 = Mathf.Max(y1, y);
+                    if (x < safe.xMin || x > safe.xMax || y < safe.yMin || y > safe.yMax) return false;
+                }
+
+                return true;
+            }
+
+            float Solve(Vector3 sh)
+            {
+                if (Fits(dMin, sh, out _, out _)) return dMin;
+                float lo = dMin, hi = dMax;
+                if (!Fits(hi, sh, out _, out _)) return hi;
+                for (var i = 0; i < 24; i++)
+                {
+                    var m = (lo + hi) * .5f;
+                    if (Fits(m, sh, out _, out _)) hi = m;
+                    else lo = m;
+                }
+
+                return hi;
+            }
+
+            var dist = Solve(shift);
+            for (var it = 0; it < 3; it++)
+            {
+                Fits(dist * 1.5f, shift, out var y0, out var y1);   // where they sit (from far enough that all are in front)
+                var mid = (y0 + y1) * .5f;
+                var want = (safe.yMin + safe.yMax) * .5f;
+                // a viewport offset at the points' own depth: from the far probe's projection, scaled to world units there
+                var cam = look + shift + dir * dist * 1.5f;
+                var zc = 0f;
+                foreach (var p in pts) zc += (inv * (p - cam)).z;
+                zc /= Mathf.Max(1, pts.Count);
+                shift += up * ((mid - want) * 2f * tanV * zc);
+                dist = Solve(shift);
+            }
+
+            return (dist, shift);
         }
 
         static Vector3 Cell(int x, int y, int W, int H) => new(x + .5f - W * .5f, 0f, H * .5f - (y + .5f));
@@ -958,7 +1135,12 @@ namespace WRLDZ.UI.MenuV6
         void Update()
         {
             if (_cam == null) return;
-            if (Screen.width != _sw || Screen.height != _sh) EnsureTexture();
+            if (Screen.width != _sw || Screen.height != _sh)
+            {
+                EnsureTexture();
+                FitRim();   // Q9l: the frames follow the new aspect
+                FitInside();
+            }
             if (!_ready)
             {
                 // the Editor: nothing drawn (no async-compile placeholder) until the bag's passes are compiled, and the rise
@@ -1032,6 +1214,12 @@ namespace WRLDZ.UI.MenuV6
                 var nrm = _pack.localRotation * MouthNormal;
                 var rimLook = mouth + _pack.localRotation * new Vector3(0f, -.55f, -.35f);
                 var rimCam = mouth + _pack.localRotation * (new Vector3(0f, 2.9f, -3.9f) * Mathf.Max(1f, 1.05f / (4.86f * tanH)));
+                if (_rimDist > 0f)
+                {
+                    var rd = (rimCam - rimLook).normalized;
+                    rimLook += _rimShift;
+                    rimCam = rimLook + rd * _rimDist;
+                }
                 var turn = Ease((open - TurnStart) / (RimAt - TurnStart));
                 var dive = Mathf.Pow(Mathf.Clamp01((open - DiveStart) / (Inside - DiveStart)), 1.8f);
                 var camR = Vector3.Lerp(cam0, rimCam, turn);
@@ -1096,6 +1284,8 @@ namespace WRLDZ.UI.MenuV6
                 }
             }
 
+            if (rimUi) ResolveRimTags();
+
             foreach (var th in _things)
             {
                 var target = th == _selected ? 1f : th == _hover ? .6f : 0f;
@@ -1117,6 +1307,67 @@ namespace WRLDZ.UI.MenuV6
                 th.Label.rectTransform.anchoredPosition = new Vector2((vp.x - .5f) * rect.width, (vp.y - .5f) * rect.height);
                 var lc = th == _selected ? WrldzAnimePalette.GoldLit : WrldzAnimePalette.Gyp;
                 th.Label.color = new Color(lc.r, lc.g, lc.b, showUi);
+            }
+        }
+
+        readonly List<RectTransform> _rimTags = new();
+
+        /// <summary>Q9l: the open pockets' names and the wallet's strip never overlap each other or leave the frame (Q5c's
+        /// "0 unsecured cards" ran off the left edge, "Side pocket" sat on the Millennium Eye, the strip lay over the
+        /// Artifact Deck Box's name): overlapping tags are pushed apart along their shorter overlap, then kept between the
+        /// title's line and the buttons.</summary>
+        void ResolveRimTags()
+        {
+            _rimTags.Clear();
+            foreach (var p in _pockets)
+            {
+                if (p.Label != null && p.Label.gameObject.activeSelf) _rimTags.Add(p.Label.rectTransform);
+                if (p.Chip != null && p.Chip.gameObject.activeSelf) _rimTags.Add(p.Chip);
+            }
+
+            if (_rimTags.Count == 0) return;
+            var area = _view.rectTransform.rect;
+
+            Rect Box(RectTransform rt)
+            {
+                var size = rt.rect.size;
+                if (rt.TryGetComponent<Text>(out var t)) size = new Vector2(t.preferredWidth + 18f, Mathf.Max(36f, t.preferredHeight) + 8f);
+                return new Rect(rt.anchoredPosition - size * .5f, size);
+            }
+
+            void Keep(RectTransform rt)
+            {
+                var b = Box(rt);
+                var x0 = area.xMin + 10f + b.width * .5f;
+                var x1 = area.xMax - 10f - b.width * .5f;
+                var y0 = area.yMin + area.height * SafeArea.yMin + b.height * .5f;
+                var y1 = area.yMin + area.height * SafeArea.yMax - b.height * .5f;
+                var c = rt.anchoredPosition;
+                rt.anchoredPosition = new Vector2(x0 <= x1 ? Mathf.Clamp(c.x, x0, x1) : 0f, y0 <= y1 ? Mathf.Clamp(c.y, y0, y1) : c.y);
+            }
+
+            foreach (var rt in _rimTags) Keep(rt);
+            for (var it = 0; it < 8; it++)
+            {
+                var moved = false;
+                for (var i = 0; i < _rimTags.Count; i++)
+                for (var j = i + 1; j < _rimTags.Count; j++)
+                {
+                    var a = Box(_rimTags[i]);
+                    var b = Box(_rimTags[j]);
+                    if (!a.Overlaps(b)) continue;
+                    var oy = Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin);
+                    var ox = Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin);
+                    var push = oy <= ox
+                        ? new Vector2(0f, (a.center.y >= b.center.y ? 1f : -1f) * (oy * .5f + 2f))
+                        : new Vector2((a.center.x >= b.center.x ? 1f : -1f) * (ox * .5f + 2f), 0f);
+                    _rimTags[i].anchoredPosition += push;
+                    _rimTags[j].anchoredPosition -= push;
+                    moved = true;
+                }
+
+                foreach (var rt in _rimTags) Keep(rt);
+                if (!moved) break;
             }
         }
 

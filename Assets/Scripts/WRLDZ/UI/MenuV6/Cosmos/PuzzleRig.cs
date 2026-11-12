@@ -112,6 +112,36 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>True while a sheet / popover / hub screen is over the menu (DuelDiskMenuUI.SomethingOver).</summary>
         public Func<bool> Covered;
 
+        /// <summary>Q9l (owner 2026-11-12: the backpack's glitches): the profile card's own group. It fades out (0.35 s, as
+        /// the constellations do) while the pieces are away under a sheet, a popover, the bag or a hub screen, and back as
+        /// the window goes: in portrait it stood over every sheet's title (BAG's header ran into "Great SaiyaDave" and its
+        /// X into the companion's line), in landscape a sheet's frame cut it in two. Snapped in captures and under Battery
+        /// Saver.</summary>
+        public CanvasGroup Profile;
+        float _profileA = 1f;
+
+        void UpdateProfile()
+        {
+            if (Profile == null) return;
+            var cov = false;
+            if (Current == Mode.Away)
+                try
+                {
+                    cov = Covered != null && Covered();
+                }
+                catch
+                {
+                    cov = false;
+                }
+
+            var target = cov ? 0f : 1f;
+            var v = MenuV6Clock.Frozen || WrldzTheme.BatterySaver ? target
+                : Mathf.MoveTowards(_profileA, target, Time.unscaledDeltaTime / .35f);
+            if (Mathf.Abs(v - _profileA) < 1e-4f && Mathf.Abs(Profile.alpha - v) < 1e-4f) return;
+            _profileA = v;
+            Profile.alpha = v;
+        }
+
         public Mode Current { get; private set; } = Mode.Main;
         public bool Busy => !float.IsNaN(_tStart);
         public bool OwnerModel { get; private set; }
@@ -563,6 +593,7 @@ namespace WRLDZ.UI.MenuV6
 
             if (++_rtCheck % 30 == 0) EnsureTexture(false);
             Apply(now);
+            UpdateProfile();
         }
 
         // ------------------------------------------------------------------ poses

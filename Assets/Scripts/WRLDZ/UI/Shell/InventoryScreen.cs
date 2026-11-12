@@ -156,7 +156,7 @@ namespace WRLDZ.UI.Shell
                     FloatingPanel.Place(title, 0.24f, 0.12f, 0.96f, 0.88f);
             }
 
-            TabChip(Tab.Case, "CASE", ImagineAssets.IconBag());
+            TabChip(Tab.Case, "CASE", PackIcon(st));
             TabChip(Tab.Pockets, "POCKETS", ImagineAssets.IconDeck());
             TabChip(Tab.Decks, "DECKS", ImagineAssets.IconDeckMain() ?? ImagineAssets.IconDeck());
             TabChip(Tab.Home, "HOME", ImagineAssets.IconCompass());
@@ -271,7 +271,7 @@ namespace WRLDZ.UI.Shell
             iconGo.transform.SetParent(pane, false);
             FloatingPanel.Place(iconGo.GetComponent<RectTransform>(), 0.02f, 0.18f, 0.12f, 0.88f);
             st.InspectIcon = iconGo.GetComponent<Image>();
-            st.InspectIcon.sprite = ImagineAssets.IconBag() ?? UiFoundation.WhiteSprite();
+            st.InspectIcon.sprite = PackIcon(st) ?? UiFoundation.WhiteSprite();
             st.InspectIcon.preserveAspect = true;
             st.InspectIcon.raycastTarget = false;
 
@@ -471,11 +471,19 @@ namespace WRLDZ.UI.Shell
             if (t != null && t.TryGetComponent(out MenuV6.AnimeFit f)) MenuV6.AnimeFit.Attach(t, f.BaseSize, f.MinSize);
         }
 
+        /// <summary>Q9l (owner 2026-11-12: "Give the a backpack brown recolor."): under the universe the case is the brown 3D
+        /// pack the BAG opens (its icon), not the map's blue bag icon; elsewhere the map icon as before.</summary>
+        static Sprite PackIcon(State st)
+        {
+            var s = st != null && st.Cosmos ? MenuV6.MenuV6Art.Sprite(MenuV6.BagStage.IconPath) : null;
+            return s != null ? s : ImagineAssets.IconBag();
+        }
+
         static void BuildCaseTab(State st)
         {
             DrawCaseGrid(st);
             if (st.Pick == PickKind.None)
-                ShowInspect(st, ImagineAssets.IconBag(), "Your case",
+                ShowInspect(st, PackIcon(st), "Your case",
                     st.Vm.BackpackUnlocked
                         ? "Tetris tiles. Expansions: story, then seamstress."
                         : st.Vm.PackSummary, showPack: false, showUnpack: false);

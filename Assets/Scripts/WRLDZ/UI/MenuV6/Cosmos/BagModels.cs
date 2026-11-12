@@ -349,7 +349,7 @@ namespace WRLDZ.UI.MenuV6
                 P[i] = new Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
                 N[i] = new Vector3(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]);
                 U[i] = new Vector2(uv[i * 2], uv[i * 2 + 1]);
-                C[i] = new Color32(255, 255, 255, flag[i] != 0 ? (byte)0 : (byte)255);
+                C[i] = FlagColor(flag[i]);
             }
 
             var m = new Mesh { name = "Pack_" + name, hideFlags = HideFlags.HideAndDontSave, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
@@ -361,6 +361,22 @@ namespace WRLDZ.UI.MenuV6
             m.triangles = idx;
             m.RecalculateBounds();
             return m;
+        }
+
+        /// <summary>A pack vertex's flag as the colour MenuPropLit reads (its header): 0 the surface (white, alpha 1); 1 the
+        /// flat cavity lining (alpha 0); 2 Q9l: the cloth's inside face, the albedo drawn soft and darker (alpha .45); 100 + k
+        /// Q9l: a patch whose albedo is multiplied by k / 100 (k up to 155: rgb = k / 200 linear, alpha .8).</summary>
+        static Color32 FlagColor(byte f)
+        {
+            if (f == 0) return new Color32(255, 255, 255, 255);
+            if (f == 2) return new Color32(255, 255, 255, 115);
+            if (f >= 100)
+            {
+                var g = (byte)Mathf.Clamp(Mathf.RoundToInt((f - 100) / 200f * 255f), 0, 255);
+                return new Color32(g, g, g, 204);
+            }
+
+            return new Color32(255, 255, 255, 0);
         }
 
         static float[] Floats(BinaryReader br, int n)
