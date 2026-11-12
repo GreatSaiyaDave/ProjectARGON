@@ -134,19 +134,20 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>Q9k2: stage px per unit of this sky's stage rect.</summary>
         public float StagePx { get; private set; } = 1f;
 
-        /// <summary>Q9k2: a window whose short side is under this (stage px) is a thin band: its nebula fades.</summary>
-        public const float ThinSkyPx = 200f;
+        /// <summary>Q9k2: a window whose short side is under this (stage px) is a thin band: its nebula fades. Q9k3: 164.</summary>
+        public const float ThinSkyPx = 164f;
 
-        /// <summary>Q9k2: the short side (stage px) at which a band's nebula is gone (the ramp's foot).</summary>
-        public const float ThinSkyFloorPx = 108f;
+        /// <summary>Q9k2: the short side (stage px) at which a band's nebula is gone (the ramp's foot). Q9k3: 99.</summary>
+        public const float ThinSkyFloorPx = 99f;
 
         /// <summary>
         /// Q9k2: the nebula's alpha in a window whose short side is <paramref name="shortPx"/> stage px: 1 from
-        /// <see cref="ThinSkyPx"/> up (every sheet, slate and the menu unchanged), fading linearly to 0 at
-        /// <see cref="ThinSkyFloorPx"/>. Measured on the map dock (q9j vs q9k captures, the band's median luminance, Rec. 709 on
-        /// the sRGB pixels): landscape (116.6 stage px) 0.0135 → 0.0345, portrait (157.6) 0.0401 → 0.0527; this ramp gives
-        /// them .094 and .539, which brings the bands back to about 0.0155 and 0.0357 (the shader draws premultiplied, so the
-        /// alpha fades the nebula over the opaque near-black ground).
+        /// <see cref="ThinSkyPx"/> up (every sheet, slate and the menu unchanged: their short sides are 244 px or more),
+        /// fading linearly to 0 at <see cref="ThinSkyFloorPx"/> (the shader draws premultiplied, so the alpha fades the nebula
+        /// over the opaque near-black ground). Q9k3: matched to the approved Q9j band. The map dock's median luminance
+        /// between its icons (8-bit, Rec. 709) follows about 1.4 + 7.5 x alpha (landscape .094 → 1.9, 1 → 8.3; portrait
+        /// .539 → 6.2, 1 → 10.1); Q9j's 3.4 / 9.7 want about .27 / 1. This ramp gives the landscape dock (116.6 stage px)
+        /// .27 and the portrait dock (157.6) .90 (Q9k2: .094 and .539, a flat navy darker than Q9j).
         /// </summary>
         public static float ThinNebulaAlpha(float shortPx)
         {
@@ -1791,6 +1792,52 @@ namespace WRLDZ.UI.MenuV6
         {
             base.Update();
             Tick();
+            UpdateShown();
+        }
+
+        /// <summary>Q9k3: how long the menu's figures take to fade out under a sheet, or back in (s).</summary>
+        public const float CoverFade = .35f;
+
+        float _shown = 1f;
+
+        /// <summary>
+        /// Q9k3: on the menu's own stage, the figures (stars, lines and ghost) fade out while a sheet, a popover, the bag or a
+        /// hub modal is over the menu: the window brings its own sky and figures, and the menu's figure would sit cut under
+        /// its rim (Q9k2's review: the settings sheet's rim through Kuriboh's eye, the DUEL choice door's rim on its claw).
+        /// Both must hold: the rig is <see cref="PuzzleRig.Mode.Away"/> (so a gated open hides them at its flash) and
+        /// <see cref="PuzzleRig.Covered"/> (so the intro, which starts Away with nothing over the menu, keeps its first
+        /// figure, and a closed window gives them back at once instead of at the reassembly's flash). Snapped in captures and
+        /// under Battery Saver. The canvas renderers' alpha reaches the shader in the vertex alpha.
+        /// </summary>
+        void UpdateShown()
+        {
+            var target = 1f;
+            if (Application.isPlaying && CosmosSky.IsStageSized(Frame))
+            {
+                var rig = ReadyRig();
+                if (rig != null && rig.Current == PuzzleRig.Mode.Away)
+                {
+                    var cov = false;
+                    try
+                    {
+                        cov = rig.Covered != null && rig.Covered();
+                    }
+                    catch
+                    {
+                        cov = false;
+                    }
+
+                    if (cov) target = 0f;
+                }
+            }
+
+            var v = MenuV6Clock.Frozen || WrldzTheme.BatterySaver
+                ? target
+                : Mathf.MoveTowards(_shown, target, Time.unscaledDeltaTime / CoverFade);
+            if (Mathf.Abs(v - _shown) < 1e-4f) return;
+            _shown = v;
+            canvasRenderer.SetAlpha(v);
+            if (_ghost != null) _ghost.canvasRenderer.SetAlpha(v);
         }
 
         void Tick()

@@ -8,7 +8,8 @@
 //           Layer code: 0 far, 1 mid, 2 near, 3 far in the galaxy band (shown only inside the nebula's band,
 //           CosmosBandWeight, so the band is denser wherever it is). Each layer drifts at its own speed and shifts with the pointer parallax
 //           (_WrldzCosmosPx, near 1, mid 0.5, far 0.25); far and mid stars dim behind the nebula's dust
-//           (CosmosDustOcclusion, per star). The stars wrap round the stage window centred on _Origin.
+//           (CosmosDustOcclusion, per star). The stars wrap round the stage window centred on _Origin; a star whose quad
+//           would reach the window's edge is faded out (Q9k3: none cut by a sheet's clip).
 //           Fragment: a Gaussian core (never thinner than ~0.6 screen px, flux kept), a Moffat halo and, on the brightest
 //           few, long thin diffraction spikes; all fall to zero inside the quad (no square-clipped halos). Only small
 //           stars scintillate.
@@ -165,9 +166,12 @@ Shader "WRLDZ/UI/CosmosStars"
                     float amp = layer > 1.5 ? 0.0 : 0.42 * (1.0 - saturate((F - 0.04) / 0.26));
                     float tw = 1.0 + amp * sin(T * v.uv1.w + v.uv1.z) * sin(T * v.uv1.w * 1.73 + v.uv1.z * 2.1 + 1.3);
                     float rq = v.uv1.y;
-                    // Q9k2: fade out as the glow reaches the window's edge (a sheet's clip would cut a glint in half)
+                    // Q9k2: fade out as the glow reaches the window's edge (a sheet's clip would cut a glint in half).
+                    // Q9k3: gone before the quad touches the edge (its spikes run to the quad's edge; a ramp that only
+                    // reached zero at the edge left a long spike's tip cut 4-9 px from it, bright in sRGB), full from 1.3 rq
+                    // (a short ramp keeps the few spiked stars of a thin band: the VS banner, the map dock)
                     float2 dE = R * 0.5 - abs(c);
-                    float I = F * vis * tw * saturate(min(dE.x, dE.y) / max(rq, 1.0));
+                    float I = F * vis * tw * smoothstep(rq, 1.3 * rq + 1.0, min(dE.x, dE.y));
                     float live = step(0.0001, I * v.color.a);   // faded out: no fragments
                     pos.xy = O + (c + cr * rq * live) * K;
                     // the Moffat halo share from the peak (CosmosStarField.Shape's rule; the vertex alpha carries the fade)
