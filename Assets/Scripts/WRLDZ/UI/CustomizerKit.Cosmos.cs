@@ -626,17 +626,7 @@ namespace WRLDZ.UI
                 CosmosLetter(t, font, t.fontSize, t.color, t.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing : 0f, wrap);
             }
 
-            // one-line words wider than their box (the caption face is wider than Cairo): shrink, then two lines
-            foreach (var t in root.GetComponentsInChildren<Text>(true))
-                if (t != null && t.horizontalOverflow == HorizontalWrapMode.Overflow && !t.TryGetComponent(out AnimeFit _))
-                    FitLine(t);
-
-            // pictures drawn by their own shader (the face features) ignore the list's mask: trimmed to it (CzListTrim)
-            foreach (var ri in root.GetComponentsInChildren<RawImage>(true))
-                if (ri != null && ri.material != ri.defaultMaterial && !ri.TryGetComponent(out CzListTrim _))
-                    ri.gameObject.AddComponent<CzListTrim>();
-
-            // a button word set at the plate's foot (a preset's name under its stripes) keeps clear of the chamfered corners
+            // a button word set at the plate's foot (a preset's name under its stripes) keeps clear of the chamfered corners (before the fit below, so it fits the narrower box)
             foreach (var t in root.GetComponentsInChildren<Text>(true))
             {
                 if (t == null || !(t.alignment == TextAnchor.LowerLeft || t.alignment == TextAnchor.LowerCenter || t.alignment == TextAnchor.LowerRight)) continue;
@@ -647,6 +637,16 @@ namespace WRLDZ.UI
                 rt.offsetMin = new Vector2(Mathf.Max(rt.offsetMin.x, 14f), Mathf.Max(rt.offsetMin.y, 7f));
                 rt.offsetMax = new Vector2(Mathf.Min(rt.offsetMax.x, -14f), rt.offsetMax.y);
             }
+
+            // one-line words wider than their box (the caption face is wider than Cairo): shrink, then two lines
+            foreach (var t in root.GetComponentsInChildren<Text>(true))
+                if (t != null && t.horizontalOverflow == HorizontalWrapMode.Overflow && !t.TryGetComponent(out AnimeFit _))
+                    FitLine(t);
+
+            // pictures drawn by their own shader (the face features) ignore the list's mask: trimmed to it (CzListTrim)
+            foreach (var ri in root.GetComponentsInChildren<RawImage>(true))
+                if (ri != null && ri.material != ri.defaultMaterial && !ri.TryGetComponent(out CzListTrim _))
+                    ri.gameObject.AddComponent<CzListTrim>();
         }
     }
 
