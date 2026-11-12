@@ -149,30 +149,31 @@ namespace WRLDZ.UI.MenuV6
                 stage.Tesla = tesla;
             }
 
-            // the slates on glass (their stone plates were part of the room)
+            var hidden = new List<GameObject>();
+
+            // the slates on glass (their stone plates were part of the room). Q9h (owner 2026-11-11: off the main menu go the
+            // NEWS, the EVENTS, the Pharaoh's voice, the chapter row, the deck plaque, the WORLD MAP card and the Millennium
+            // Puzzle badge, "and restructure accordingly"): the profile is the one slate left, a card on its own glass; the
+            // right slate and the portrait deck row go with their contents (MenuTrim)
             if (kind == MenuLayoutKind.Landscape)
             {
-                if (parts.SlateL != null) GlassPlate.Under(parts.SlateL, "GlassL");
-                if (parts.SlateR != null) GlassPlate.Under(parts.SlateR, "GlassR");
+                if (parts.SlateL != null) GlassPlate.At(parts.SlateL, "GlassL", MenuTrim.ProfileCardLand, MenuV6Stage.SlateLRect);
+                if (parts.SlateR != null) hidden.Add(parts.SlateR.gameObject);
             }
             else if (parts.SlateL != null)
             {
-                // portrait: the identity band and the deck row
+                // portrait: the identity band
                 var gTop = GlassPlate.At(parts.SlateL, "GlassTop", new Rect(30f, 40f, 1020f, 210f), sr);
-                var gDeck = GlassPlate.At(parts.SlateL, "GlassDeck", new Rect(30f, 1716f, 1020f, 296f), sr);
-                if (stage.Safe != null)
-                {
-                    // they move with the bands their content sits in (the safe area was laid before them)
-                    stage.Safe.Follow(gTop.rectTransform, true);
-                    stage.Safe.Follow(gDeck.rectTransform, false);
-                }
+                // it moves with the band its content sits in (the safe area was laid before it)
+                if (stage.Safe != null) stage.Safe.Follow(gTop.rectTransform, true);
             }
-
-            var hidden = new List<GameObject>();
 
             // the pieces between the sky (and its cracks, breach and Ring) and the slates
             var sibling = parts.Slates != null ? parts.Slates.GetSiblingIndex() : -1;
             var rig = PuzzleRig.Create(parts.Stage, sr, kind, sibling);
+            // Q9h: portrait: the pieces (their hit areas and words with them) sit lower, centred in the room the deck row,
+            // NEWS and EVENTS left (MenuTrim.PortDrop); the eye stays where the sky has it
+            var drop = kind == MenuLayoutKind.Portrait ? MenuTrim.PortDrop : 0f;
             foreach (var row in Table)
             {
                 if (row.id == "duel")
@@ -180,12 +181,20 @@ namespace WRLDZ.UI.MenuV6
                     if (parts.Hero == null) continue;
                     // Q3: the eye piece fills the door (DUEL floats on it now); the readouts go under it
                     var box = (layout.HasDoor ? layout.DoorButton.width : 280f) * row.k;
-                    var c = layout.HasDoor ? layout.DoorCentre : new Vector2(960f, 556f);
+                    var c0 = layout.HasDoor ? layout.DoorCentre : new Vector2(960f, 556f);
+                    var c = c0 + new Vector2(0f, drop);
+                    if (drop != 0f && parts.Hero.transform is RectTransform heroRt)
+                    {
+                        heroRt.anchorMin -= new Vector2(0f, drop / sr.height);
+                        heroRt.anchorMax -= new Vector2(0f, drop / sr.height);
+                    }
+
                     var hs = rig.AddSlot(row.id, row.piece, c, box, parts.Hero.Button);
                     if (parts.Hero.Title != null)
                         PuzzleLabel.Attach(parts.Hero, parts.Stage, sr, hs, parts.Hero.Title, null, 0f, () => hs.Shown, () => hs.Bob,
                             kind == MenuLayoutKind.Portrait);
-                    PlaceReadouts(parts, layout, c.y + box * .5f);
+                    // the readouts sit inside the door's rect, which moved with it: placed from its unmoved centre
+                    PlaceReadouts(parts, layout, c0.y + box * .5f);
                     continue;
                 }
 
@@ -194,6 +203,7 @@ namespace WRLDZ.UI.MenuV6
                 if (rec == null || rec.R <= 0f) continue;
                 if (btn.Blurb != null) btn.Blurb.gameObject.SetActive(false);
                 var st = Stagger(kind, row.id);
+                st.dy += drop;   // Q9h
                 var centre = rec.Centre + new Vector2(st.dx, st.dy);
                 // the label plate goes: the title floats on the piece
                 var plate = btn.transform.Find("Plate");
@@ -226,24 +236,9 @@ namespace WRLDZ.UI.MenuV6
             // Q4d: sign-out moved into SETTINGS (Pokemon GO keeps it there), and the slates' news / event lines are links
             if (parts.Quit != null) hidden.Add(parts.Quit.gameObject);
             CosmosSlateDress.Apply(stage, parts, hidden);
-            // Q6a: + the portrait NEWS bar's own '›' (NewsGo), so the row's wash reaches it (landscape has none)
-            SlateLink.Make(parts.Stage, new[] { "News1", "News1Sub", "icon_tear", "NewsGo" }, parts.MapBack);
-            // Q5: the WORLD MAP card's window in the universe's gold-rim glass, not the Stone's niche
-            if (parts.MapBack != null && parts.MapBack.GetComponent<CosmosNicheFrame>() == null)
-                parts.MapBack.gameObject.AddComponent<CosmosNicheFrame>();
-            // ... and no Stone hover border around it (its rig would light the old niche frame on hover)
-            if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "nicheFrameHover");
-            if (parts.Recess.TryGetValue("bazaar", out var bz)) SlateLink.Make(parts.Stage, new[] { "News2", "News2Sub", "icon_tablet" }, bz);
-            // Q4e: the day's task opens Mr. Referobot's CHALLENGES board (its progress and reward); STORY without that route
-            var openChallenges = stage.Hooks?.OpenChallenges;
-            if (openChallenges != null) SlateLink.Make(parts.Stage, new[] { "Event", "EventSub", "icon_tower" }, openChallenges);
-            // Q6a: the chapter row opens STORY itself (the "story" recess is DUEL since the centre door became WORLD MAP)
-            var openStory = stage.Hooks?.OpenStory;
-            if (openStory != null)
-                SlateLink.Make(parts.Stage, kind == MenuLayoutKind.Portrait
-                    ? new[] { "Chapter_0", "Chapter_1", "ChapterSub", "meter", "Voice" }   // portrait: the quote is in the chapter block
-                    : new[] { "Chapter_0", "Chapter_1", "ChapterSub", "meter" }, openStory,
-                    kind == MenuLayoutKind.Portrait ? "Chapter_0" : null);
+            // Q9h: the removed rows go with their rigs (no tap links are made for them: SlateLink rows were the news, the
+            // day's task and the chapter, all off the menu now)
+            MenuTrim.Apply(stage, parts, hidden);
             // the Stone's label hover rig re-applies its own rest tracking and colours to the titles: the universe's labels
             // light through their pieces instead
             if (stage.Life != null) stage.Life.Rigs.RemoveAll(r => r != null && r.Name == "recessLabels");
@@ -453,6 +448,74 @@ namespace WRLDZ.UI.MenuV6
             rt.offsetMax += d * .5f;
         }
 
+        /// <summary>Q9h (owner 2026-11-11): the main menu without its news, events, voice, chapter row, deck plaque, WORLD MAP card
+        /// and Millennium Puzzle badge (see <see cref="Apply"/>).</summary>
+        static class MenuTrim
+        {
+            /// <summary>Q9h: the landscape profile card, the left slate's header only (avatar, name, Lv · title, XP, the
+            /// companion): its top at the slate's, its foot 16 px under the companion medal (stage px).</summary>
+            internal static readonly Rect ProfileCardLand = new(100f, 214f, 426f, 184f);
+
+            /// <summary>Q9h: the slate nodes off the menu (owner 2026-11-11), both layouts: the chapter row (and the portrait quote
+            /// in it), the Millennium Puzzle badge, the Pharaoh's voice, the NEWS bar and the day's task. The landscape right
+            /// slate goes whole (its node is hidden); portrait has them all on one chrome.</summary>
+            static readonly string[] TrimmedSlateNodes =
+            {
+                "Chapter_0", "Chapter_1", "ChapterSub", "meter", "medal_ring_pz_0", "medal_puzzle", "ArtifactCap", "Voice",
+                "Rig_voice", "news_band_0", "icon_tear", "NewsCap", "News1", "NewsGo", "icon_tower", "Event", "EventSub"
+            };
+
+            /// <summary>Q9h: the rigs of the removed pieces (the voice's typing, the WORLD MAP card's window and hover, the
+            /// deck plaque's box and its hover reading) stop, so nothing hidden keeps ticking.</summary>
+            static readonly string[] TrimmedRigs = { "voice", "niche", "nicheFrameHover", "box", "plaqueText" };
+
+            /// <summary>Q9h: portrait: how far the pieces sit lower (stage px), so the cluster (VIEW's top at 725 to the BAG icon's
+            /// foot at 1608, the eye above at 595) centres in the room between the identity band (its foot at 250) and the
+            /// placeholder strip (2284) that the deck row, NEWS and EVENTS left; the status line stays at 2004-2043, under it.</summary>
+            internal const float PortDrop = 160f;
+
+            /// <summary>Q9h: portrait: the companion medal and its caption move into the band's right end, where the Millennium
+            /// Puzzle disc was (the caption's right edge 14 px inside the band's rim at x 1050).</summary>
+            const float CompanionShiftPort = 105f;
+
+            /// <summary>
+            /// Q9h (owner 2026-11-11, with pictures of the right slate, the left slate under the profile and the MILLENNIUM PUZZLE
+            /// badge: "Remove these from the main menu and restructure accordingly"): the deck plaque, the WORLD MAP card and the
+            /// slate nodes above hide (the Stone keeps them: the kill switch and the edit-mode checks build it), their rigs stop,
+            /// and in portrait the companion takes the badge's place. DECK BUILDER, the WORLD MAP door and PREMIUM STORE keep
+            /// those routes.
+            /// </summary>
+            internal static void Apply(MenuV6Stage stage, StageParts parts, List<GameObject> hidden)
+            {
+                if (parts.DeckPlaque != null) hidden.Add(parts.DeckPlaque.gameObject);
+                if (parts.MapBack != null) hidden.Add(parts.MapBack.gameObject);
+                var root = parts.Slates != null ? parts.Slates : parts.Stage;
+                foreach (var n in TrimmedSlateNodes)
+                {
+                    var t = FindDeep(root, n);
+                    if (t != null) hidden.Add(t.gameObject);
+                }
+
+                if (stage.Life != null)
+                    stage.Life.Rigs.RemoveAll(r => r != null && System.Array.IndexOf(TrimmedRigs, r.Name) >= 0);
+                if (stage.Kind == MenuLayoutKind.Portrait)
+                    ShiftCompanion(root, CompanionShiftPort / (stage.Layout != null ? stage.Layout.StageRect.width : 1080f));
+            }
+
+            /// <summary>Q9h: the portrait companion medal, its ring and its caption <paramref name="dx"/> (a share of the stage
+            /// width) to the right; their parent (Safe_top) spans the stage.</summary>
+            static void ShiftCompanion(Transform root, float dx)
+            {
+                foreach (var n in new[] { "medal_ring_0", "TeamMedal", "kuriboh_medal", "Companion_0", "Companion_1" })
+                {
+                    var t = FindDeep(root, n) as RectTransform;
+                    if (t == null) continue;
+                    t.anchorMin += new Vector2(dx, 0f);
+                    t.anchorMax += new Vector2(dx, 0f);
+                }
+            }
+        }
+
         static Transform FindDeep(Transform root, string name)
         {
             if (root == null) return null;
@@ -573,12 +636,13 @@ namespace WRLDZ.UI.MenuV6
                     tracking: hero ? (longHero ? 1.4f : 4f) : 1.5f);
             if (blurb != null) AnimeType.Sub(blurb, bSize);
             // Q6a: a recess title keeps clear of the slates (landscape) and the screen's sides (portrait): PREMIUM STORE and
-            // DECK BUILDER run far wider than the one-word labels the pieces were laid out for
+            // DECK BUILDER run far wider than the one-word labels the pieces were laid out for. Q9h: the right slate is gone
+            // (PuzzleMenu.MenuTrim), so the right bound is the screen's side there too (PREMIUM STORE was squeezed to clear it)
             if (title != null && !hero)
             {
                 var cx = slot != null ? slot.Centre.x : ctl.x;
                 var lo = portrait ? 16f : MenuV6Stage.SlateLRect.xMax + 16f;
-                var hi = portrait ? stageRect.width - 16f : MenuV6Stage.SlateRRect.xMin - 16f;
+                var hi = stageRect.width - 16f;
                 var room = 2f * Mathf.Min(cx - lo, hi - cx);
                 if (room > 0f) TextFx.FitWidth(title, room * sRect.width / Mathf.Max(1f, stageRect.width), portrait ? 24 : 20);
             }

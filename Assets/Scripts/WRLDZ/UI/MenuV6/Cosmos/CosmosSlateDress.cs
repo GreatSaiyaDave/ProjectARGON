@@ -19,18 +19,9 @@ namespace WRLDZ.UI.MenuV6
             Letter(stage, parts);
             HideRules(parts.SlateL, hidden);
             HideRules(parts.SlateR, hidden);
-            Frame(parts.DeckPlaque);
-            InsideCard(parts.DeckPlaque, "DeckName", 20f);
-            if (stage.Kind == MenuLayoutKind.Landscape)
-                ReflowRight(parts.SlateR, new Rect(1394f, 214f, 426f, 752f));
-            // Q6a: portrait keeps that medal as a still on its top band, not under a slate
-            if (!SwapPuzzle(parts.SlateL, "medal_puzzle", hidden) && parts.Static != null &&
-                parts.Static.TryGetValue("medal_puzzle", out var pz) && pz != null)
-                SwapAt(pz.rectTransform, "medal_puzzle", hidden);
-            if (SwapPuzzle(parts.SlateR, "voice_puzzle", hidden))
-                HideHost(parts, "voice", hidden);
-            Quiet(parts.SlateR, "VoiceCap");
-            Quiet(parts.SlateR, "Voice");
+            // Q9h (owner 2026-11-11): the deck plaque, the right slate, the Millennium Puzzle badge and the Pharaoh's voice are
+            // off the menu (PuzzleMenu.MenuTrim), so no plaque rim, no right-slate reflow and no 3D medallions (an
+            // AssembledPuzzle view keeps its camera drawing even while hidden)
         }
 
         /// <summary>
