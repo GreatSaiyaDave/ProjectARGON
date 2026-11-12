@@ -16,12 +16,14 @@ ap.add_argument('--ns', type=int, default=9_000_000)
 ap.add_argument('--crop', default='')
 ap.add_argument('--inner', default='.58,.53,.48')
 ap.add_argument('--tint', default='')
-ap.add_argument('--innermix', type=float, default=0.65)
+ap.add_argument('--innermix', type=float, default=0.8)
+ap.add_argument('--insidelit', type=float, default=0.45)
 ap.add_argument('--innertone', default='.27,.18,.12')
 ap.add_argument('--flagtint', action='store_true')
 ap.add_argument('--hide', default='')
 ap.add_argument('--albedo', default='')
 ap.add_argument('--camfile', default='')
+ap.add_argument('--deg', default='')
 ap.add_argument('--safe', action='store_true')
 A = ap.parse_args()
 INNER = [float(x) for x in A.inner.split(',')]
@@ -30,6 +32,10 @@ HIDE_SET = set(h for h in A.hide.split(';') if h)
 TINTS = dict((t.split(':')[0], [int(t.split(':')[1][k:k+2], 16) / 255 for k in (0, 2, 4)]) for t in A.tint.split(';') if t)
 
 parts = load_pak2(A.pack)
+for tok in [t for t in A.deg.split(',') if t]:
+    nm, dv = tok.split('=')
+    for p in parts:
+        if p['name'] == nm: p['deg'] = float(dv)
 alb = (np.asarray(Image.open(A.albedo).convert('RGB')) if A.albedo else albedo(A.glb)).astype(np.float32) / 255.0
 alb_lin = np.where(alb <= .04045, alb / 12.92, ((alb + .055) / 1.055) ** 2.4)
 from scipy import ndimage as _nd
@@ -56,6 +62,11 @@ for i, p in enumerate(parts):
         Rp, tp = M[p['parent']]
         R = Rp @ Rl; t = Rp @ (p['pivot'] - Rl @ p['pivot']) + tp
     M[i] = (R, t); Pw.append(p['P'] @ R.T + t); Nw.append(p['N'] @ R.T)
+    if p['name'].startswith('~web.') and 'lid' in names:
+        # the web's second half follows the lid (as BagStage moves it each frame)
+        li = names.index('lid'); Rl_, tl_ = M[li]
+        h = len(p['P']) // 2
+        Pw[-1] = Pw[-1].copy(); Pw[-1][h:] = p['P'][h:] @ Rl_.T + tl_
 show = [(not p['name'].startswith('~')) or opens.get(p['name'].split('.', 1)[1], 0) > 0 for p in parts]
 HIDE = [h for h in A.hide.split(';') if h] if 'A' in dir() else []
 TINT = {}
@@ -125,8 +136,8 @@ def render(view):
         px = np.clip((uv[:, 0] % 1) * Wa, 0, Wa - 1).astype(int); py = np.clip((1 - (uv[:, 1] % 1)) * Hh, 0, Hh - 1).astype(int)
         col = alb_lin[py, px]
         Fv = p['F'][T[tri, 0]].astype(np.int32)
-        inner = (Fv == 1) | (Fv == 2)
-        nrm[inner] *= -1
+        nrm_raw = nrm.copy()
+        nrm[Fv == 2] *= -1                             # as MenuPropLit: only an inside face is lit from its own side
         flat = Fv == 1
         col = col.copy()
         tx = Fv == 2
@@ -138,7 +149,7 @@ def render(view):
         dk = Fv >= 100
         if dk.any():
             col[dk] = alb_soft[py[dk], px[dk]] * ((Fv[dk] - 100) / 100.0)[:, None]
-        col[flat] = lining * (.6 + .4 * np.clip(nrm[flat, 1], 0, 1))[:, None]
+        col[flat] = lining * (.6 + .4 * np.clip(nrm_raw[flat, 1], 0, 1))[:, None]
         if A.flagtint:
             col[Fv == 1] = col[Fv == 1] * .3 + np.array([.1, .2, 1.], np.float32) * .7
             col[Fv == 2] = col[Fv == 2] * .3 + np.array([1., 1., .1], np.float32) * .7
@@ -148,6 +159,7 @@ def render(view):
                 col = col * .3 + np.array(tc, np.float32) * .7
         ndl = nrm @ key
         lit = (ndl > -.05).astype(np.float32)
+        if A.insidelit >= 0: lit[Fv == 2] = A.insidelit
         col = col * (.58 + .42 * lit)[:, None]
         # project
         d = pts - cam

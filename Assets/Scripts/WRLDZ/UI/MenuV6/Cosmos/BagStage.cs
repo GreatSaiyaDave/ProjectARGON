@@ -388,6 +388,20 @@ namespace WRLDZ.UI.MenuV6
                 hinges[i] = h;
                 var r = Add(h, part.Name, part.Mesh, mat, -part.Pivot, Quaternion.identity, Vector3.one, _packRenderers);
                 if (part.Mesh != null && part.Mesh != _packMesh.Lid) _meshes.Add(part.Mesh);   // body and lid are listed in BuildPack
+                if (part.Name.StartsWith("~web."))
+                {
+                    // Q9l2: the hinge web (Tools/menu/bake_pack3.py hinge_web): its second half of vertices follows the lid
+                    // each frame (UpdateWeb), so the slit the lid's corners leave as they lift shows a dark crease, not sky
+                    if (part.Mesh != null && part.Mesh.vertexCount >= 4)
+                    {
+                        _webMesh = part.Mesh;
+                        _webRest = part.Mesh.vertices;
+                        _webVerts = (Vector3[])_webRest.Clone();
+                        _webRenderer = r;
+                        part.Mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 6f);   // it moves: never culled by a stale box
+                    }
+                }
+
                 if (part.Name.StartsWith("~"))
                 {
                     // a lining / patch piece ("~kind.group": a part's underside, a pocket's inside, the open mouth, a strap end's
@@ -428,6 +442,23 @@ namespace WRLDZ.UI.MenuV6
 
         /// <summary>Q5: each hinge's opening axis (the pack's frame).</summary>
         readonly Dictionary<Transform, Vector3> _axes = new();
+
+        Mesh _webMesh;
+        Vector3[] _webRest, _webVerts;
+        Renderer _webRenderer;
+
+        /// <summary>Q9l2: the hinge web's lid side (its second half) where the lid is now (mesh frame = the pack's).</summary>
+        void UpdateWeb()
+        {
+            if (_webMesh == null || _webRenderer == null || _lidPivot == null || !_webRenderer.enabled) return;
+            var lid = _packMesh != null ? _packMesh.Find("lid") : null;
+            var pivot = lid != null ? lid.Pivot : Vector3.zero;
+            var h = _webRest.Length / 2;
+            var wt = _webRenderer.transform;
+            for (var i = h; i < _webRest.Length; i++)
+                _webVerts[i] = wt.InverseTransformPoint(_lidPivot.TransformPoint(_webRest[i] - pivot));
+            _webMesh.vertices = _webVerts;
+        }
 
         /// <summary>Q5c: the moving parts' hinges by name, and the lining / patch pieces with the part each one waits for.</summary>
         readonly Dictionary<string, Transform> _hingeOf = new();
@@ -1203,6 +1234,7 @@ namespace WRLDZ.UI.MenuV6
 
                 PosePockets(open);
                 ShowCovers();
+                UpdateWeb();
 
                 // the camera: the front view, then the rim (above the open mouth, the front pockets in frame), then the dive
                 var look0 = new Vector3(0f, .1f, 0f);
@@ -1280,7 +1312,8 @@ namespace WRLDZ.UI.MenuV6
                 if (p.Chip != null)
                 {
                     p.Chip.gameObject.SetActive(a > .01f);
-                    if (a > .01f) Place(p.Chip, at + Vector3.down * .16f, a, null);
+                    // Q9l2: the strip sits over the wallet's name (under it, it lay across the Artifact Deck Box)
+                    if (a > .01f) Place(p.Chip, at + Vector3.up * .15f, a, null);
                 }
             }
 
@@ -1331,7 +1364,8 @@ namespace WRLDZ.UI.MenuV6
             Rect Box(RectTransform rt)
             {
                 var size = rt.rect.size;
-                if (rt.TryGetComponent<Text>(out var t)) size = new Vector2(t.preferredWidth + 18f, Mathf.Max(36f, t.preferredHeight) + 8f);
+                // Q9l2: a wider gap between two names ("Artifact Deck Box" and "Wallet" read as one line 27 px apart)
+                if (rt.TryGetComponent<Text>(out var t)) size = new Vector2(t.preferredWidth + 48f, Mathf.Max(36f, t.preferredHeight) + 8f);
                 return new Rect(rt.anchoredPosition - size * .5f, size);
             }
 

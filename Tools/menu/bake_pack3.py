@@ -10,6 +10,9 @@
 #     its normals the source cloth's (the folds' light carries over), its top 2.4 cm darkening into the pocket's mouth.
 #     The pocket's dark inside keeps only its main cavity (the ones round stray bits stood up to 4 cm proud: dark
 #     scratches), 6 mm back and clamped behind the panel.
+# Q9l2 (the Q9l capture review): the hinge web '~web.lid' at the lid's two corners (its second half of vertices follows the
+#   lid in BagStage.UpdateWeb: the sky showed through the slit the corners leave), the side flaps open to 75 (was 108: their
+#   ragged outer rim, spread over the flap and not separable, now stays against the pack), the mouth's bowl lit by depth.
 # Flags (one byte per vertex; BagModels.PackMesh.FlagColor maps them): 0 surface, 1 flat cavity lining, 2 inside face,
 # 100 + k: a patch whose albedo is multiplied by k / 100 (k <= 155).
 # python3 bake_pack3.py <pack.glb> <out_dir>      (numpy + scipy, no Blender) -> out_dir/pack4.bytes (ships as pack_v3.bytes)
@@ -477,6 +480,49 @@ def trim_strap_ends(part, mat, W, pids=(6, 7), keep_min=150, fill_rounds=4, P_=N
     return part
 
 
+def hinge_web(P, I, part, pivot, max_axis=.16):
+    """Q9l2: the lid's corners lift up to ~9 cm off the body as it swings back (a straight hinge, a rolled top), and the sky
+    showed through the slit at both ends. The web: the lid / body border along the hinge at its two corners (border
+    vertices within max_axis of the hinge axis, on the back half, |x| > .4), as two strips whose first half of vertices stays on the body and whose second half follows the
+    lid (BagStage moves them each frame: '~web.lid'). Two-sided, flat lining. Returns (V, N, UV, F, T) in glTF or None."""
+    lidT = part == 1
+    bodyT = part == 0
+    lv = np.unique(I[lidT].reshape(-1)); bv = np.unique(I[bodyT].reshape(-1))
+    key = lambda X: np.round(X * 1e5).astype(np.int64)
+    kb = set(map(tuple, key(P[bv])))
+    border = np.array([i for i, k in zip(lv, map(tuple, key(P[lv]))) if k in kb])
+    if len(border) < 8: return None
+    piv = np.asarray(pivot, float)
+    Q = P[border]
+    d_axis = np.hypot(Q[:, 1] - piv[1], Q[:, 2] - piv[2])
+    back = Q[:, 2] < piv[2] + .10                       # glTF: the back is -z
+    sel = (d_axis < max_axis) & back & (np.abs(Q[:, 0]) > .40)   # the two corners (the middle shows no sky)
+    Q = Q[sel]
+    if len(Q) < 8: return None
+    # one row of points along x (the hinge): the median of the border points per 1 cm bin, ends included
+    rows = []
+    for side in (-1, 1):                                # one strip per corner
+        qs = Q[np.sign(Q[:, 0]) == side]
+        if len(qs) < 4: continue
+        xs = np.arange(qs[:, 0].min(), qs[:, 0].max() + 1e-6, .01)
+        pts = [np.median(qs[np.abs(qs[:, 0] - x0) < .006], 0) for x0 in xs if (np.abs(qs[:, 0] - x0) < .006).any()]
+        if len(pts) >= 2: rows.append(np.array(pts))
+    if not rows: return None
+    pts = np.concatenate(rows)
+    n = len(pts)
+    V = np.concatenate([pts, pts])                      # 0..n-1 the body's side, n..2n-1 the lid's (moved by BagStage)
+    T = []
+    base = 0
+    for row in rows:
+        for k in range(base, base + len(row) - 1):
+            a, b, c, d = k, k + 1, n + k + 1, n + k
+            T += [(a, b, c), (a, c, d), (a, c, b), (a, d, c)]   # both faces
+        base += len(row)
+    T = np.array(T, np.int64)
+    Nn = np.tile([0., 0., -1.], (len(V), 1))            # toward the back (glTF -z); flat lining ignores most of it
+    return V, Nn, np.zeros((len(V), 2)), np.ones(len(V), np.uint8), T
+
+
 def main():
     src, out = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
@@ -493,20 +539,26 @@ def main():
     # painted with the strap's colours, which no patch hid cleanly. The lid's straps slide out of the buckles instead.
     part[(part == 6) | (part == 7)] = 0
     names = ['body', 'lid', 'pocket_fl', 'pocket_fr', 'pocket_sl', 'pocket_sr']
+    part_shut = part   # (Q9l2 tried pulling the flaps' ragged rims out; they are spread over the flap: not separable)
     for pid, nm in enumerate(names): print('PART', nm, int((part == pid).sum()))
-    groups, loops = B.patch_holes(P, N, UV, I, W, part, list(range(1, 6)), deep_pid=1)
+    groups, loops = B.patch_holes(P, N, UV, I, W, part_shut, list(range(1, 6)), deep_pid=1)
     print('PATCH loops', loops, {names[g]: len(v[4]) for g, v in groups.items()})
-    bV, bN, bUV, bF, bT = B.bowl(P, I, part)
+    bV, bN, bUV, bF, bT = B.bowl(P, I, part_shut)
+    # Q9l2: the mouth's bowl lit by depth (its rim ring faces up, its floor down): no more one flat brown oval
+    K_ = (len(bV) - 1) // 2
+    bN = bN.copy(); bN[K_:] = [0., -1., 0.]
     spec = {
         'body': (-1, (0, 0, 0), (1, 0, 0), 0),
         'lid': (0, B.HINGE, (1, 0, 0), 118),
         'pocket_fl': (0, 'top', (1, 0, 0), 112), 'pocket_fr': (0, 'top', (1, 0, 0), 112),
-        'pocket_sl': (0, 'top', (0, 0, -1), 108), 'pocket_sr': (0, 'top', (0, 0, 1), 108),
+        # Q9l2: the side flaps open to 75 (was 108): their ragged outer rim stays against the pack, not the sky
+        'pocket_sl': (0, 'top', (0, 0, -1), 75), 'pocket_sr': (0, 'top', (0, 0, 1), 75),
         'strap_l': (1, 'top', (1, 0, 0), 38), 'strap_r': (1, 'top', (1, 0, 0), 38),
     }
     pivots = {}
     for pid, nm in enumerate(names):
         mask = part == pid
+        mask = part_shut == pid
         pivots[nm] = B.pivot_of(P[I[mask]].reshape(-1, 3), spec[nm][1]) if pid != 0 else np.zeros(3)
     pieces = []
     for pid, nm in enumerate(names):
@@ -521,9 +573,13 @@ def main():
     for pid in range(1, len(names)):
         nm = names[pid]
         pieces.append(('~under.' + nm, pid, pivots[nm], (1, 0, 0), 0, underside(part == pid)))
+    web = hinge_web(P, I, part_shut, B.HINGE)
+    if web is not None:
+        pieces.append(('~web.lid', 0, np.zeros(3), (1, 0, 0), 0, web))
+        print('WEB', len(web[0]) // 2, 'points along the hinge')
     a_, b_, c_ = P[I[:, 0]], P[I[:, 1]], P[I[:, 2]]
     Cy = (a_[:, 1] + b_[:, 1] + c_[:, 1]) / 3; Cz = (a_[:, 2] + b_[:, 2] + c_[:, 2]) / 3
-    inner = (part == 0) & (Cy > B.HEM - .04) & (Cy < B.HINGE[1] + .02) & (Cz > -.30)
+    inner = (part_shut == 0) & (Cy > B.HEM - .04) & (Cy < B.HINGE[1] + .02) & (Cz > -.30)
     iP, iN, iUV, iF, iT = underside(inner)
     mP = np.concatenate([iP, bV]); mN = np.concatenate([iN, bN]); mUV = np.concatenate([iUV, bUV])
     mF = np.concatenate([iF, bF]); mT = np.concatenate([iT, bT + len(iP)])
@@ -534,7 +590,7 @@ def main():
     # Q9l: each pocket's front panel under its flap
     pmouth = {2: 1.0, 3: 1.0, 4: 1.0, 5: 1.0}   # the whole front-facing flap: its top darkens into the mouth
     for pid in (2, 3, 4, 5):
-        r = pocket_panel(P, N, UV, I, W, part, mat, pid, PNORM[pid], pmouth[pid])
+        r = pocket_panel(P, N, UV, I, W, part_shut, mat, pid, PNORM[pid], pmouth[pid])
         V, Nn, U, Fl, T, nbad = r
         print('PANEL', names[pid], 'verts', len(V), 'tris', len(T), 'unshared', nbad)
         panels.append(('~cave.' + names[pid], 0, np.zeros(3), (1, 0, 0), 0, (V, Nn, U, Fl, T)))

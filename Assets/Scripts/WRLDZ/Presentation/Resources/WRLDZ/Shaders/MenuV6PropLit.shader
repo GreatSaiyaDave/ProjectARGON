@@ -10,7 +10,7 @@
 // Q9l (owner 2026-11-12: "Improve the UI of the backpack. It has visual glitches."): the vertex alpha now tells four
 // kinds apart (BagModels.PackMesh.FlagColor): 1 a surface (rgb: its own sRGB colour, as before); 0 .. 0.3 the flat
 // cavity lining (0 is the old lining, unchanged); 0.3 .. 0.6 the cloth's INSIDE face (a part's underside, the mouth's
-// inner wall: the albedo soft, darker and mostly _InnerTone, lit from the inside, no rim, no ink) — Q5c drew those as one flat
+// inner wall: the albedo soft, darker and mostly _InnerTone, one light level (_InnerLit), no rim, no ink) — Q5c drew those as one flat
 // brown, the blobs over the open bag; 0.6 .. 0.95 a patch under an opened part (rgb x 2 = a LINEAR multiplier on its
 // albedo, the tone matched to the cloth round it; drawn a little soft so the mirrored canvas shows no seams).
 Shader "WRLDZ/MenuPropLit"
@@ -20,7 +20,8 @@ Shader "WRLDZ/MenuPropLit"
         _MainTex ("Albedo", 2D) = "white" {}
         _Color ("Tint", Color) = (1, 1, 1, 1)
         _Lining ("Lining (sRGB)", Vector) = (0.17, 0.105, 0.07, 1)
-        _InnerTone ("Inside face tone (sRGB) + its share (w)", Vector) = (0.27, 0.18, 0.12, 0.65)
+        _InnerTone ("Inside face tone (sRGB) + its share (w)", Vector) = (0.27, 0.18, 0.12, 0.8)
+        _InnerLit ("Inside face light (0 shadow .. 1 lit)", Range(0, 1)) = 0.45
         _Hover ("Hover", Range(0, 1)) = 0
         _Fade ("Fade to black", Range(0, 1)) = 0
         _Shade ("Shadow tone", Range(0, 1)) = 0.58
@@ -51,7 +52,7 @@ Shader "WRLDZ/MenuPropLit"
             sampler2D _MainTex;
             float4 _MainTex_ST;
             float4 _Color, _Lining, _KeyDir, _InnerTone;
-            float _Hover, _Fade, _Shade;
+            float _Hover, _Fade, _Shade, _InnerLit;
 
             float3 ToLin(float3 c) { return lerp(pow(max((c + 0.055) / 1.055, 1e-5), 2.4), c / 12.92, step(c, 0.04045)); }
 
@@ -82,6 +83,8 @@ Shader "WRLDZ/MenuPropLit"
                 float ndl = dot(N, L);
                 float aa = max(fwidth(ndl) * 0.75, 1e-4);
                 float lit = smoothstep(-0.05 - aa, -0.05 + aa, ndl);
+                // Q9l2: an inside face takes one light level (its bumpy cloth's cel terminator drew ragged two-tone blotches)
+                lit = lerp(lit, _InnerLit, i.kind.y);
                 float3 tex = tex2Dbias(_MainTex, float4(i.uv, 0.0, i.kind.z)).rgb;   // linear (sRGB texture)
                 float lum = dot(tex, float3(0.2126, 0.7152, 0.0722));
                 // the inside: duller and darker, mostly one even tone (the roll's painted spiral ends showed through as dark rags)

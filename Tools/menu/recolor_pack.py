@@ -1,7 +1,7 @@
 # Q9l (owner 2026-11-12: "Give the a backpack brown recolor."): the Wanderer's Pack albedo in brown. Each texel keeps its
 # brightness relative to the tan canvas (the painted folds, seams and shading stay as they are) and takes one brown hue,
 # scaled so the canvas lands on the target brown; a little of its own hue is kept (leather stays a touch redder than
-# canvas). Grey steel and white (saturation under ~0.1) keep their own colour. Works on any image of the pack (the
+# canvas). Grey steel (saturation under ~0.05) keeps its own colour. Works on any image of the pack (the
 # albedo and the BAG icon). Linear-light maths.
 # python3 recolor_pack.py <in.png> <out.png> [target sRGB r,g,b for the canvas median] [own-hue share]
 import sys, numpy as np
@@ -27,7 +27,8 @@ own = L * k
 out = brown * (1 - keep) + own * keep
 mx = rgb.max(-1); mn = rgb.min(-1)
 sat = np.where(mx > 1e-4, (mx - mn) / np.maximum(mx, 1e-4), 0)
-w = np.clip((sat - .10) / .10, 0, 1); w = w * w * (3 - 2 * w)   # steel / white keep their colour
+w = np.clip((sat - .045) / .05, 0, 1); w = w * w * (3 - 2 * w)   # steel (saturation ~.03) keeps its colour; Q9l2: the
+# canvas' pale highlights (saturation .05-.2) go brown too (kept, they read as a bleached, speckled glare on the brown icon)
 res = srgb(L * (1 - w[..., None]) + out * w[..., None])
 a[..., :3] = res
 o = Image.fromarray(np.clip(np.round(a * 255), 0, 255).astype(np.uint8), 'RGBA')
