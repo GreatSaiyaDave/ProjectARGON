@@ -14,7 +14,7 @@ namespace WRLDZ.UI
     /// Every public signature here is load-bearing for BootFlowUI: internals and
     /// visuals change, the API only ever grows.
     /// </summary>
-    public static class FlowChrome
+    public static partial class FlowChrome
     {
         // ── Palette (re-pointed at EldritchPalette; names frozen for callers) ──
         public static Color Void => EldritchPalette.Void;
@@ -22,7 +22,7 @@ namespace WRLDZ.UI
         public static Color GoldHot => EldritchPalette.GoldHot;
         public static Color Cyan => EldritchPalette.SolidVisionCyan;
         public static Color Cream => EldritchPalette.TextCream;
-        public static Color Soft => EldritchPalette.TextMuted;
+        public static Color Soft => Universe ? FlowCzQuiet : EldritchPalette.TextMuted;   // P5: the universe's quiet cream (FlowChrome.Cosmos.cs)
         public static Color Panel => EldritchPalette.Obsidian;
         public static Color Danger => EldritchPalette.BloodDanger;
         public static Color Ok => EldritchPalette.IchorGreen;
@@ -57,6 +57,7 @@ namespace WRLDZ.UI
             if (context == null) return;
             var field = UiEmberField.Field(context);
             if (field == null) return;
+            if (Universe) { FlowCzAmbient(field); return; }   // P5: no ambient dust in the universe (FlowChrome.Cosmos.cs)
             field.Ambient = true;
             field.AmbientRate = AmbientRateFor(stepSeal);
 
@@ -143,6 +144,7 @@ namespace WRLDZ.UI
         public static RectTransform SetBootBackdrop(Transform host, Sprite art)
         {
             if (host == null) return null;
+            if (Universe) return FlowCzBackdrop(host);   // P5: the persistent window of the universe (FlowChrome.Cosmos.cs)
 
             if (host.GetComponent<RectMask2D>() == null)
                 host.gameObject.AddComponent<RectMask2D>();
@@ -266,6 +268,7 @@ namespace WRLDZ.UI
         public static RectTransform BootDressing(Transform panelHost)
         {
             if (panelHost == null) return null;
+            if (Universe) return null;   // P5: no tentacles, rails or veil in the universe (FlowChrome.Cosmos.cs)
             var dress = panelHost.Find("BootDressing") as RectTransform;
             if (dress == null)
             {
@@ -322,6 +325,7 @@ namespace WRLDZ.UI
         /// </summary>
         public static RectTransform PanelBox(Transform parent, string name, SealState? seal = null)
         {
+            if (Universe) return FlowCzPanel(parent, name);   // P5: a glass slate (FlowChrome.Cosmos.cs)
             var isHeader = !string.IsNullOrEmpty(name) &&
                            name.IndexOf("Header", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
@@ -528,6 +532,7 @@ namespace WRLDZ.UI
         public static BarrierStone SealPlate(Transform parent, string name, SealState state,
             bool reactive = false, bool raycast = false)
         {
+            if (Universe) return null;   // P5: no seal stone in the universe; BootFlowUI.Cosmos.cs draws its plates
             var rt = MakeImage(parent, name, null, Color.white);
             var img = rt.GetComponent<Image>();
             img.raycastTarget = raycast;
@@ -541,6 +546,7 @@ namespace WRLDZ.UI
         public static Text Label(Transform parent, string name, string text, int size, Color color,
             TextAnchor align = TextAnchor.MiddleCenter, bool display = true)
         {
+            if (Universe) return FlowCzLabel(parent, name, text, size, color, align, display);   // P5 (FlowChrome.Cosmos.cs)
             var go = new GameObject(name, typeof(RectTransform), typeof(Text));
             go.transform.SetParent(parent, false);
             var t = go.GetComponent<Text>();
@@ -565,6 +571,7 @@ namespace WRLDZ.UI
         public static InputField Field(Transform parent, string name, string placeholder,
             bool password = false, SealState seal = SealState.Sealed)
         {
+            if (Universe) return FlowCzField(parent, name, placeholder, password);   // P5: a glass well (FlowChrome.Cosmos.cs)
             var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(InputField));
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
@@ -633,6 +640,7 @@ namespace WRLDZ.UI
         public static ArcaneButton BtnEx(Transform parent, string name, string label, Color tint,
             System.Action onClick, SealState? seal = null, bool heroBorder = false)
         {
+            if (Universe) return FlowCzButton(parent, name, label, tint, onClick, seal);   // P5: a cosmos chip (FlowChrome.Cosmos.cs)
             // "●" / "○" accent swatches: the glyph IS the colour sample, so it keeps the tint —
             // but the plate must not, or six arbitrary player colours land on six different tiers
             // and therefore six different seal states side by side.
@@ -707,6 +715,7 @@ namespace WRLDZ.UI
         /// </summary>
         public static void StepIndicator(Transform parent, int current, int total = 6)
         {
+            if (Universe) { FlowCzSteps(parent, current, total); return; }   // P5: gold rail and pips (FlowChrome.Cosmos.cs)
             var bar = new GameObject("Steps", typeof(RectTransform));
             bar.transform.SetParent(parent, false);
             Place(bar.GetComponent<RectTransform>(), 0.18f, 0.02f, 0.82f, 0.045f);
@@ -760,6 +769,7 @@ namespace WRLDZ.UI
             int defaultIndex = 0,
             SealState seal = SealState.Sealed)
         {
+            if (Universe) return FlowCzDropdown(parent, name, options, defaultIndex);   // P5: a glass bar (FlowChrome.Cosmos.cs)
             FreeUiKit.EnsureLoaded();
             var font = EldritchPalette.Body();
 

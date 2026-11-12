@@ -39,6 +39,7 @@ namespace WRLDZ.UI.Shell
         sealed class HallState
         {
             public DeckHall Hall;
+            public bool Cosmos;   // P5: the universe look, decided once per open (DeckCollectionScreen.Cosmos.cs)
             public DeckHallSpec Spec;
             public Transform ModalHost;
             public MaatScale Scale;
@@ -128,6 +129,7 @@ namespace WRLDZ.UI.Shell
             HallThumbBand(st);
             h.DrawFive = DrawFiveSheet.Build(hall, hall.Over, id => HallFace(st, id),
                 id => st.Db?.Get(id)?.name ?? ("#" + id));
+            HallCzPersistent(st);   // P5: decides the universe look and dresses the header / band (DeckCollectionScreen.Cosmos.cs)
 
             h.EnterAt = hall.Now;
             hall.OnTick(t => HallTick(st, t));
@@ -137,6 +139,7 @@ namespace WRLDZ.UI.Shell
             catch (Exception ex) { Debug.LogWarning("[WRLDZ MenuV6] deck safe area skipped: " + ex.Message); }
             // the editor's layer last: its sheets (FILTER, the leave guard, the deck menu) cover the header and the band
             hall.BodyHost.SetAsLastSibling();
+            PopCzWatch(st);   // P5: the universe look on BodyHost's popups (DeckCollectionScreen.CosmosPopups.cs)
         }
 
         /// <summary>Repaint the chips now (FillCardGrids rebuilt them).</summary>
@@ -454,6 +457,7 @@ namespace WRLDZ.UI.Shell
 
             st.RefreshCards = () => FillCardGrids(st, resetScroll: false);
             FillCardGrids(st);
+            HallCzEditor(phase, st);   // P5: the editor's universe chrome (DeckCollectionScreen.Cosmos.cs)
         }
 
         /// <summary>The cartouche (deck name ▾) = the switcher: tap the name to rename, the Caret opens DeckDropdown.</summary>
@@ -497,6 +501,7 @@ namespace WRLDZ.UI.Shell
                     OpenDeckDropdownUp(phase, st, host);
                     HallPlaceDropdown(st, phase, cart);
                     HallStyleDropdown(st, cart);
+                    PopCzDropdown(st);   // P5: the universe look on the deck rows (DeckCollectionScreen.CosmosPopups.cs)
                 }
             }, () => OpenDeckContextMenu(phase, st, idx));
         }
@@ -708,6 +713,8 @@ namespace WRLDZ.UI.Shell
                         new Rect(r.x + (shot.x - el.x), shot.y, r.width + (shot.width - el.width), shot.height), h.Hall.StageRect);
                 }
             }
+
+            HallCzTabState(st);   // P5: the universe colours after the Stone's (DeckCollectionScreen.Cosmos.cs)
         }
 
         static void HallSectionChanged(State st) => HallTabState(st);
@@ -1170,6 +1177,7 @@ namespace WRLDZ.UI.Shell
             if (h.ChipsRow != null) HallQuickChips(h.ChipsRow, st);
             if (h.ActiveRow != null) HallActiveChips(h.ActiveRow, st);
             HallFilterBadges(st);
+            HallCzChips(st);   // P5: the rebuilt chips in the universe look (DeckCollectionScreen.Cosmos.cs)
         }
 
         /// <summary>A chip changed the query or a facet: the field shows it, the grids refill, the chip rows rebuild.</summary>
@@ -1372,6 +1380,7 @@ namespace WRLDZ.UI.Shell
             h.Box?.SetCards(FirstCards(st));
             HallFilterBadges(st);
             HallTabState(st);
+            PopCzPhase(st);   // P5: the universe look on MORE OPTIONS (DeckCollectionScreen.CosmosPopups.cs)
         }
 
         static void HallStatus(State st, string msg, bool ok)
@@ -1396,6 +1405,7 @@ namespace WRLDZ.UI.Shell
                 : sealedNow ? new Color(237 / 255f, 228 / 255f, 158 / 255f) : new Color(143 / 255f, 134 / 255f, 114 / 255f);
             if (h.Inscription != null)
                 h.Inscription.color = sealedNow ? new Color(232 / 255f, 200 / 255f, 114 / 255f) : new Color(201 / 255f, 168 / 255f, 106 / 255f);
+            HallCzStatus(st);   // P5: the status line's face follows its words (DeckCollectionScreen.Cosmos.cs)
         }
 
         static void HallTick(State st, double t)
@@ -1589,6 +1599,7 @@ namespace WRLDZ.UI.Shell
                 hall.DeckLabel(node, "Label", DeckHallSpec.At(DeckHallSpec.Slot(inSpec), new Rect(lr.x, inr.y, lr.width + 8, inr.height)), "IN THIS DECK", inr);
                 h.InspInDeck = hall.DeckLabel(node, "N", DeckHallSpec.Slot(idSpec), "0", inr);
             }
+            PopCzInspect(st);   // P5: the universe look on the inspect sheet and DRAW 5 (DeckCollectionScreen.CosmosPopups.cs)
         }
 
         static void ShowHallInspect(State st, int id)
@@ -1647,6 +1658,7 @@ namespace WRLDZ.UI.Shell
             HallSelectRing(st);
             var cell = st.PoolGrid != null ? st.PoolGrid.Find("C" + id) as RectTransform : null;
             if (cell != null) DeckFlight.Ripple(h.Hall, DeckFlight.StageRectOf(h.Hall, cell).center);
+            PopCzInspectShown(st);   // P5: the shown card's words in the universe faces (DeckCollectionScreen.CosmosPopups.cs)
         }
 
         static string TypeLine(CardDef d)
@@ -2032,6 +2044,7 @@ namespace WRLDZ.UI.Shell
 
                 if (id == St.SelectedId && St.Hall.InspectSheet != null && St.Hall.InspectSheet.IsOpen) Ring(c);
                 d.Painted = true;
+                HallCzPool(St, c);   // P5: the card tile's universe chrome (DeckCollectionScreen.Cosmos.cs)
             }
 
             /// <summary>The selection ring (chrome/cc_sel) around a collection card.</summary>
@@ -2040,6 +2053,7 @@ namespace WRLDZ.UI.Shell
                 if (c == null || c.Find("cc_sel") != null) return;
                 var spec = St.Hall.Spec;
                 AddChrome(c, "cc_sel", new Rect(0, 0, spec.GridCw, spec.GridCh), 0);
+                HallCzRing(St, c);   // P5: the ring as a lit gold outline (DeckCollectionScreen.Cosmos.cs)
             }
 
             void Slot(Transform c, bool xrow)
@@ -2060,6 +2074,7 @@ namespace WRLDZ.UI.Shell
                 var key = xrow ? "xrow_img" : "slot";
                 var el = spec.ChromeEl(key);
                 AddChrome(c, key, new Rect(0, 0, el.width > 0 ? el.width : 78, el.height > 0 ? el.height : 114), art != null ? art.GetSiblingIndex() : 1);
+                HallCzSlot(St, c, xrow);   // P5: the altar card's universe outline (DeckCollectionScreen.Cosmos.cs)
             }
 
             void Ghost(Transform c, bool plus, bool xrow)
@@ -2081,6 +2096,8 @@ namespace WRLDZ.UI.Shell
                         SheetDraw.Img(c, "Plus", spec.Sprite(p), new Rect(ps.x - pe.x, ps.y - pe.y, ps.width, ps.height), cell);
                     }
                 }
+
+                HallCzGhost(St, c, plus, xrow);   // P5: the empty slot's universe outline (DeckCollectionScreen.Cosmos.cs)
             }
 
             /// <summary>A chrome shot on a chip, its margins kept in the chip's own units (the chip is resized by the fits).</summary>

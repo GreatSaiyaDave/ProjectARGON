@@ -18,7 +18,7 @@ namespace WRLDZ.UI.MenuV6
     /// fixed copy, drawn from the page's own sprites (title_dom.mjs, dsf 2).
     /// <para>The clock is the page's raw clock; every formula below runs on the base clock (title.js origR).</para>
     /// </summary>
-    public sealed class TitleStage : MonoBehaviour
+    public sealed partial class TitleStage : MonoBehaviour
     {
         public const double GenEndRaw = 21.6, SkipBefore = 21.2, SettledRaw = 24.9;
 
@@ -213,6 +213,7 @@ namespace WRLDZ.UI.MenuV6
                 _sfx.volume = .45f;   // = WrldzAudio's SFX source
             }
 
+            CosmosApply();   // P5: the universe title over the built Stone, the Stone hidden last (TitleStage.Cosmos.cs)
             if (Video != null)
             {
                 Raw = 0;
@@ -722,8 +723,9 @@ namespace WRLDZ.UI.MenuV6
             if (_stageGroup != null) _stageGroup.alpha = 1f;
             if (Video != null)
             {
-                if (holdVideo && !Video.Failed && Video.HoldAndFade(VideoHandover))
+                if (holdVideo && !Video.Failed && Video.HoldAndFade(CosmosVideoFade))   // P5: 1.2 s in the universe (TitleStage.Cosmos.cs)
                 {
+                    CosmosHeldVideo(Video);   // P5: TOUCH can still clear it (TitleStage.Cosmos.cs)
                     Video = null;   // it fades and destroys itself (GenesisVideo.HoldAndFade)
                 }
                 else
@@ -735,6 +737,7 @@ namespace WRLDZ.UI.MenuV6
             }
 
             Raw = raw;
+            CosmosGoLive(raw);   // P5: the universe's clock starts with the live title (TitleStage.Cosmos.cs)
         }
 
         /// <summary>The video → live title handover (s of real time): the held last frame's fade-out.</summary>
@@ -745,6 +748,7 @@ namespace WRLDZ.UI.MenuV6
         {
             _frozen = true;
             _frozenRaw = raw;
+            CosmosFreeze(raw);   // P5: the universe's clock holds with it (TitleStage.Cosmos.cs)
             if (!_live && raw >= GenEndRaw) GoLive(raw);
             Raw = raw;
             Render();
@@ -754,6 +758,7 @@ namespace WRLDZ.UI.MenuV6
         {
             if (!_frozen) return;
             _frozen = false;
+            CosmosUnfreeze();   // P5: (TitleStage.Cosmos.cs)
             if (_live)
             {
                 _liveRaw0 = _frozenRaw;
@@ -794,7 +799,7 @@ namespace WRLDZ.UI.MenuV6
                 return;
             }
 
-            if (!_live) GoLive(Math.Max(raw, GenEndRaw));
+            if (!_live) GoLive(Math.Max(raw, GenEndRaw), Cosmos);   // P5: the universe fades the clip out, no cut (TitleStage.Cosmos.cs)
             _touched = true;
             _o.OnTouch?.Invoke();
         }
@@ -819,7 +824,7 @@ namespace WRLDZ.UI.MenuV6
                     if (!double.IsNaN(_skipAt))
                     {
                         var k = SkipK();
-                        if (k >= 1) GoLive(GenEndRaw);
+                        if (k >= CosmosSkipK) GoLive(GenEndRaw);   // P5: the universe cuts at the dip's peak (TitleStage.Cosmos.cs)
                     }
                     else if (Video.Ended || Raw >= GenEndRaw - 1e-3) GoLive(GenEndRaw, true);
                 }
@@ -847,6 +852,7 @@ namespace WRLDZ.UI.MenuV6
         void LateUpdate()
         {
             if (Stage != null && Root != null && Root.rect.size != _lastSize) Fit();
+            CosmosLate();   // P5: after the coroutines, one puzzle draws at TOUCH (TitleStage.Cosmos.cs)
         }
 
         Vector2 _lastSize;
@@ -879,7 +885,7 @@ namespace WRLDZ.UI.MenuV6
             {
                 foreach (var t in _tick) t(tb);
                 foreach (var t in _tickRaw) t(raw);
-                if (Tears != null) Tears.Render(raw);
+                if (Tears != null && !Cosmos) Tears.Render(raw);   // P5: hidden under the universe (TitleStage.Cosmos.cs)
             }
 
             // the chrome (anime_v61_title.js:182-190, title.js:482-488; schedules in title_<layout>.json)
@@ -895,6 +901,8 @@ namespace WRLDZ.UI.MenuV6
                 var k = SkipK();
                 SetA(_dip, k > 0 && k < 1 ? Math.Sin(k * Math.PI) * .9 : 0);
             }
+
+            CosmosRender(raw);   // P5: the universe's lines follow the chrome above (TitleStage.Cosmos.cs)
         }
 
         void PlayLock()

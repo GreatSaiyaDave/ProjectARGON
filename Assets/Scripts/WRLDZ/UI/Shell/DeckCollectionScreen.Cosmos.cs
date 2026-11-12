@@ -1,0 +1,1425 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using WRLDZ.UI.MenuV6;
+
+namespace WRLDZ.UI.Shell
+{
+    /// <summary>
+    /// P5 (owner 2026-11-12, asked whether the DECK hall should wear the same space look: "yes"): the deck hall's own chrome in
+    /// the universe look the menu, the sheets and the customizer wear. Q5b already put the hall in the universe's sky (DeckHall
+    /// builds CosmosSky + TeslaCracks instead of the stone room); this dresses what still showed the v6.3 stone shots: the
+    /// header (back chip, DECK, the cartouche, the status / inscription / credit lines, the Scale's figures, a gold glow under
+    /// the RelicBox), the tabs and the shape strip, glass slates behind the altar and the House of Life grid, the search band,
+    /// the quick and active chips, the count line, the card tiles' frames / badges / names / rings, the thumb band, SAVE and the
+    /// placeholder strip. Chamfered CosmosPlate glass (gold for the CTA and the owned badges), the anime display face for words
+    /// on buttons and tabs, the caption face for small type, Barlow Condensed figures for every line that holds a digit.
+    /// <para>The look is decided once per open (<see cref="HallState.Cosmos"/>: the universe is up and the hall built its sky);
+    /// with it off every hook returns at once and the stone hall is untouched. Nothing here changes a node name, a rect, a hit,
+    /// a word or card content (art, names, counts): the stone shot Images are switched off and the plates added beside them.
+    /// The hall is a stage-px tree already scaled to the canvas, so every size here is stage px (no CanvasK). The hall root is
+    /// never marked for the cosmos painters (they would grow plates over the board and the grid); the popups and the inspect
+    /// sheet are DeckCollectionScreen.CosmosPopups.cs.</para>
+    /// </summary>
+    public static partial class DeckCollectionScreen
+    {
+        // ------------------------------------------------------------------ the gate and the palette
+
+        /// <summary>P5: this hall wears the universe look (decided once per open in <see cref="HallCzPersistent"/>).</summary>
+        static bool HallCzOn(State st) => st?.Hall != null && st.Hall.Cosmos;
+
+        /// <summary>Small captions that only describe (CzKit's quiet cream).</summary>
+        static readonly Color HallCzQuiet = new(.80f, .76f, .69f, 1f);
+
+        /// <summary>A word that is not the current one (CosmosPaint's dead capsule word).</summary>
+        static readonly Color HallCzDead = new(.62f, .60f, .56f, 1f);
+
+        /// <summary>The light carnelian of the danger lettering (CosmosPaint.CarnelianBands' top band).</summary>
+        static readonly Color HallCzDangerInk = new(1f, .87f, .80f, 1f);
+
+        /// <summary>The Stone's status / inscription colours (HallStatusApply re-applies them every tick).</summary>
+        static readonly Color HallCzStoneSealed = new(237 / 255f, 228 / 255f, 158 / 255f, 1f);
+
+        static readonly Color HallCzStoneIdle = new(143 / 255f, 134 / 255f, 114 / 255f, 1f);
+        static readonly Color HallCzStoneInsSealed = new(232 / 255f, 200 / 255f, 114 / 255f, 1f);
+        static readonly Color HallCzStoneInsOpen = new(201 / 255f, 168 / 255f, 106 / 255f, 1f);
+
+        /// <summary>HubChrome.CornerTicks' arms (the L-brackets PaintPlate leaves on the board trays and the grid panel).</summary>
+        static readonly string[] HallCzTickArms =
+            { "TickTL_H", "TickTL_V", "TickTR_H", "TickTR_V", "TickBL_H", "TickBL_V", "TickBR_H", "TickBR_V" };
+
+        /// <summary>The glyphs the owner's display face (DFG SouGei) has no drawing for and the caption face has (the kit's
+        /// fc-query glyph table): a deck name holding one stays in the caption face.</summary>
+        static readonly char[] HallCzNoDisplay =
+        {
+            '·', '•', '—', '–', '‹', '›', '«', '»', '−', 'Đ', '€', '£',
+            '©', '®', '™'
+        };
+
+        static readonly HashSet<string> HallCzWarned = new();
+
+        /// <summary>A dress that failed leaves the stone part it was dressing (logged once per place; never breaks a hall hook).</summary>
+        static void HallCzWarn(string where, Exception ex)
+        {
+            if (HallCzWarned.Add(where)) Debug.LogWarning("[WRLDZ MenuV6] deck hall universe dress (" + where + ") skipped: " + ex.Message);
+        }
+
+        // ------------------------------------------------------------------ the persistent parts (HallBuildPersistent)
+
+        /// <summary>
+        /// P5: decides the look for this open and dresses the parts built once: the header, the box's glow, the Scale's figures,
+        /// the thumb band, SAVE and the placeholder strip. Runs before SafeArea wraps the portrait header / band, so every
+        /// added piece is a child of the node it dresses (or a BodyWell sibling in the same band) and moves with it.
+        /// </summary>
+        static void HallCzPersistent(State st)
+        {
+            var h = st?.Hall;
+            if (h?.Hall == null) return;
+            var hall = h.Hall;
+            // DeckHall.Universe, not a "Cosmos" node: a failed sky is destroyed only at the frame's end, under the stone room
+            h.Cosmos = CosmosPaint.UniverseOn && hall.Universe;
+            if (!h.Cosmos) return;
+            try { HallCzHeader(st); }
+            catch (Exception ex) { HallCzWarn("header", ex); }
+
+            try { HallCzLines(st); }
+            catch (Exception ex) { HallCzWarn("status lines", ex); }
+
+            try { HallCzBoxGlow(st); }
+            catch (Exception ex) { HallCzWarn("box glow", ex); }
+
+            try { HallCzScale(st); }
+            catch (Exception ex) { HallCzWarn("scale", ex); }
+
+            try { HallCzThumbBand(st); }
+            catch (Exception ex) { HallCzWarn("thumb band", ex); }
+
+            try { HallCzPlaceholder(st); }
+            catch (Exception ex) { HallCzWarn("placeholder", ex); }
+        }
+
+        /// <summary>The back chip (a gold-rimmed glass disc with a drawn ‹, the customizer's round chevrons), DECK in the display
+        /// face's gold bands, the sub-line in the caption face.</summary>
+        static void HallCzHeader(State st)
+        {
+            var hall = st.Hall.Hall;
+            var port = !st.Hall.Spec.Land;
+            var close = hall.Close;
+            if (close != null)
+            {
+                var t = close.transform;
+                // the hit is the page's chip Ø + 16 px: the disc sits on the chip itself
+                var round = t.Find("HallCz_Round") as RectTransform;
+                if (round == null)
+                {
+                    round = new GameObject("HallCz_Round", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+                    round.SetParent(t, false);
+                    round.SetAsFirstSibling();
+                    round.anchorMin = Vector2.zero;
+                    round.anchorMax = Vector2.one;
+                    round.offsetMin = new Vector2(8f, 8f);
+                    round.offsetMax = new Vector2(-8f, -8f);
+                    var disc = round.GetComponent<Image>();
+                    var gf = CosmosPaint.GlassFill;
+                    disc.sprite = CzKit.Circle();
+                    disc.color = new Color(gf.r, gf.g, gf.b, 1f);
+                    disc.raycastTarget = false;
+                    var ring = HallCzImage(round, "Ring", CzKit.Ring(), CosmosPaint.Rim);
+                    HallCzStretch(ring.rectTransform, -1f);
+                    var d = Mathf.Max(24f, ((RectTransform)t).rect.width - 16f);
+                    HallCzChevron(round, "Chevron", Vector2.zero, d * .30f, Mathf.Max(3f, d * .075f), 0f, AnimeType.WarmGold);
+                }
+
+                HallCzOff(t.Find("Chip"));
+                HallCzOff(t.Find("Glyph"));
+            }
+
+            var title = hall.Title;
+            if (title != null)
+            {
+                var px = Mathf.RoundToInt(Mathf.Min(CosmosPaint.HeadSize(port), title.rectTransform.rect.height + 2f));
+                TextFx.Spacing(title, 2f);
+                AnimeType.Title(title, px, AnimeType.KeyTitle, tracking: 2f);
+                title.resizeTextForBestFit = false;
+                AnimeFit.Attach(title, px, Mathf.RoundToInt(px * .6f));
+            }
+
+            var sub = hall.Subtitle;
+            if (sub != null)
+            {
+                var size = Mathf.Max(12, sub.fontSize);
+                HallCzCaption(sub, size, CosmosLetters.CapGold, port ? 2f : 1.6f);
+                AnimeFit.Attach(sub, size, Mathf.RoundToInt(size * .7f));
+            }
+        }
+
+        /// <summary>The box's status line, Sugoroku's inscription and its credit in the caption face (the credit in figures: it
+        /// holds a "·" and a "1"). The two header lines keep the colours HallStatusApply gives them every tick; a mesh effect
+        /// shows them in the universe palette, so the Stone's per-tick write stays a no-op.</summary>
+        static void HallCzLines(State st)
+        {
+            var h = st.Hall;
+            var spec = h.Spec;
+            var body = h.Hall.BodyWell;
+            var s = st.Status;
+            if (s != null)
+            {
+                var was = s.color;
+                var size = Mathf.Max(12, s.fontSize);
+                // the recolour runs before the keyline Sub adds (mesh effects run in component order)
+                UiFoundation.GetOrAdd<HallCzRecolor>(s.gameObject).Map = HallCzStatusInk;
+                HallCzCaption(s, size, was, 1f);
+                s.horizontalOverflow = HorizontalWrapMode.Overflow;
+                var face = UiFoundation.GetOrAdd<HallCzStatusFace>(s.gameObject);
+                face.Words = AnimeType.Caption(out _);
+                face.Figures = CzKit.Caps;
+                face.Follow(s, false);
+                DuelTextFit.Attach(s, size, Mathf.RoundToInt(size * .7f), tracking: 1f);
+            }
+
+            var ins = h.Inscription;
+            if (ins != null)
+            {
+                var was = ins.color;
+                var slot = DeckHallSpec.Slot(spec.TextSpec("rest", null, "span.ins"));
+                var size = Mathf.Max(11, ins.fontSize);
+                UiFoundation.GetOrAdd<HallCzRecolor>(ins.gameObject).Map = HallCzInscriptionInk;
+                HallCzCaption(ins, size, was, 0f);   // a wrapped block: no tracking (TextFx.Apply's own rule)
+                // two lines at the page's line pitch, the longer one inside the column (TextFx.Apply's own rule, new face)
+                if (slot != null && slot.LineHeight > 0f && ins.font != null && ins.font.lineHeight > 0 && ins.font.fontSize > 0)
+                {
+                    var natural = ins.font.lineHeight * ins.fontSize / (float)ins.font.fontSize;
+                    if (natural > 0f) ins.lineSpacing = Mathf.Clamp(slot.LineHeight / natural, .5f, 2f);
+                }
+
+                TextFx.FitWidth(ins, ins.rectTransform.rect.width, Mathf.RoundToInt(size * .75f));
+            }
+
+            var byNode = body != null ? body.Find("InscriptionBy") : null;
+            if (byNode != null && byNode.TryGetComponent(out Text credit))
+            {
+                HallCzCaption(credit, Mathf.Max(11, credit.fontSize), new Color(HallCzQuiet.r, HallCzQuiet.g, HallCzQuiet.b, .85f), .6f);
+                CzKit.FigureFace(credit);
+                TextFx.FitWidth(credit, credit.rectTransform.rect.width, 10);
+            }
+        }
+
+        /// <summary>The status line's colour in the universe: a refusal carnelian, the sealed box warm gold, the open box's
+        /// resting line quiet cream; a done message keeps its green.</summary>
+        static Color HallCzStatusInk(Color c)
+        {
+            if (HallCzNear(c, HallRubric)) return CosmosPaint.Carnelian;
+            if (HallCzNear(c, HallCzStoneSealed)) return AnimeType.WarmGold;
+            if (HallCzNear(c, HallCzStoneIdle)) return HallCzQuiet;
+            return c;
+        }
+
+        /// <summary>Sugoroku's lines: cap gold while the box is open, warm gold once it is sealed.</summary>
+        static Color HallCzInscriptionInk(Color c)
+        {
+            if (HallCzNear(c, HallCzStoneInsSealed)) return AnimeType.WarmGold;
+            if (HallCzNear(c, HallCzStoneInsOpen)) return CosmosLetters.CapGold;
+            return c;
+        }
+
+        /// <summary>P5: after HallStatusApply (every tick): the status line takes the figures face while its words hold a digit
+        /// ("Main 39/40 …"), the caption face otherwise; its fitter fits again in the new face.</summary>
+        static void HallCzStatus(State st)
+        {
+            if (!HallCzOn(st) || st.Status == null || !st.Status.TryGetComponent(out HallCzStatusFace face)) return;
+            try { face.Follow(st.Status, true); }
+            catch (Exception ex) { HallCzWarn("status face", ex); }
+        }
+
+        /// <summary>The RelicBox kept as it is, a soft gold glow pooled under it (the Puzzle box sits in the sky now, not on
+        /// the stone header).</summary>
+        static void HallCzBoxGlow(State st)
+        {
+            var h = st.Hall;
+            var body = h.Hall.BodyWell;
+            var br = RJ.R(h.Spec.D("box"), "rect");
+            if (body == null || br.width <= 0f || body.Find("HallCz_BoxGlow") != null) return;
+            // a pool under the box's base (it fades out above the tab row)
+            var r = new Rect(br.center.x - br.width * .8f, br.yMax - br.height * .4f, br.width * 1.6f, br.height * .5f);
+            var glow = SheetDraw.Img(body, "HallCz_BoxGlow", CzKit.Soft(), r, h.Hall.StageRect);
+            if (glow == null) return;
+            var g = AnimeType.WarmGold;
+            glow.color = new Color(g.r, g.g, g.b, .30f);
+            // under the box (the rig or its stills), never over it
+            for (var i = 0; i < body.childCount; i++)
+            {
+                var c = body.GetChild(i);
+                if (c.name != "RelicBox" && c.name != "RelicBoxStills") continue;
+                glow.transform.SetSiblingIndex(c.GetSiblingIndex());
+                break;
+            }
+        }
+
+        /// <summary>The Scale of Ma'at's rig and colours as they are (red short of 40 / over 60, green when legal); its count,
+        /// "/ 40" and the legality line in Barlow Condensed figures with the ink keyline.</summary>
+        static void HallCzScale(State st)
+        {
+            var body = st.Hall.Hall.BodyWell;
+            if (body == null) return;
+            // the odometer's numbers keep the drop MaatScale fades by legality: the keyline is only added to them. Added after
+            // the drop it rings the drop's copy too: the outlined silhouette offset 3 px down, the shape AnimeType.Title's
+            // keyline + drop draws, and it fades out with the drop once the deck is legal
+            foreach (var path in new[] { "Count/Roll/Old", "Count/Roll/New" })
+            {
+                var t = body.Find(path);
+                if (t != null && t.TryGetComponent(out Text n)) HallCzKeyline(n, 2.6f);
+            }
+
+            var of = body.Find("Of");
+            if (of != null && of.TryGetComponent(out Text ofT)) HallCzFigures(ofT, ofT.color, -1f, 2f, true);
+            foreach (var name in new[] { "StatusBad", "StatusOk" })
+            {
+                var t = body.Find(name);
+                if (t != null && t.TryGetComponent(out Text line)) HallCzFigures(line, line.color, -1f, 1.4f, true);
+            }
+        }
+
+        /// <summary>The thumb band: glass capsules on the existing hits (icons kept, words in the display face, FILTER's count
+        /// on a small gold badge), ⋯ drawn as three dots (no face here draws U+22EF), SAVE the gold CTA with ink lettering
+        /// (its press lights the plate; HallTick's scale anim and SaveFace / SavePress stay as they are).</summary>
+        static void HallCzThumbBand(State st)
+        {
+            var h = st.Hall;
+            var body = h.Hall.BodyWell;
+            if (body == null) return;
+            var port = !h.Spec.Land;
+            var tbSlot = h.Spec.Text("rest", "SORT", "div.tbar", "span.tb");
+            var size = Mathf.RoundToInt((tbSlot != null ? tbSlot.Size : port ? 20f : 16f) * 1.2f);
+            for (var i = 0; i < body.childCount; i++)
+            {
+                var k = body.GetChild(i);
+                if (!k.name.StartsWith("Tb_", StringComparison.Ordinal) || !k.TryGetComponent(out Button _)) continue;
+                HallCzCapsule(k, port ? 16f : 14f, false);
+                var lab = k.Find("Label");
+                var t = lab != null ? lab.GetComponent<Text>() : null;
+                if (k.name == "Tb_⋯")
+                {
+                    HallCzDots(k, port ? 8f : 6f, port ? 14f : 11f);
+                    if (t != null) t.enabled = false;   // the words stay (hidden): the dots are the glyph
+                }
+                else HallCzWord(t, size, AnimeType.Cream, 1.2f, 2f);
+
+                var badge = k.Find("Badge");
+                if (badge != null) HallCzGoldBadge(badge, port ? 15 : 13);
+            }
+
+            var save = body.Find("Save");
+            if (save != null && save.TryGetComponent(out Button _))
+            {
+                var plate = HallCzPlate(save, "HallCz_Plate", CosmosPlate.Style.Gold, port ? 18f : 14f, 2f);
+                var press = UiFoundation.GetOrAdd<HallCzPress>(save.gameObject);
+                press.Plate = plate;
+                press.Press = h.SavePress;
+                // the stone plate and its press shot go dark; HallTick still drives them (SetA) and scales the button
+                HallCzOff(h.SaveFace);
+                HallCzOff(h.SavePress);
+                var lab = save.Find("Label");
+                if (lab != null && lab.TryGetComponent(out Text t))
+                    HallCzInk(t, CosmosPaint.CapsuleSize(port), 1.6f);
+            }
+        }
+
+        /// <summary>The placeholder strip: a glass strip, the same words in the caption face, its ◇ drawn (no face here has
+        /// U+25C7: the menu's strip does the same, MenuV6Stage.BuildPlaceholder).</summary>
+        static void HallCzPlaceholder(State st)
+        {
+            var hall = st.Hall.Hall;
+            var body = hall.BodyWell;
+            var strip = body != null ? body.Find("Placeholder") : null;
+            if (strip == null) return;
+            HallCzPlate(strip, "HallCz_Plate", CosmosPlate.Style.Glass, 6f, 1.4f);
+            HallCzOff(strip);
+            var tt = body.Find("PlaceholderText");
+            if (tt == null || !tt.TryGetComponent(out Text t)) return;
+            var ph = st.Hall.Spec.D("ph5");
+            var r = RJ.R(ph, "rect");
+            var lines = RJ.L(ph, "lines");
+            var lr = lines != null && lines.Count > 0 ? DeckHallSpec.RectOf(lines[0]) : r;
+            var size = Mathf.Max(10, t.fontSize);
+            t.text = (t.text ?? "").TrimStart('◇', ' ');
+            // landscape: the 60 caps sit in a ~420 px column, and Marcellus SC is wider than the stone's Cairo: light tracking
+            // keeps the line at the stone's 11 px (measured: 376 px at .4, 424 px at 1.2); portrait has the room for 1.2
+            var track = st.Hall.Spec.Land ? .4f : 1.2f;
+            HallCzCaption(t, size, new Color(HallCzQuiet.r, HallCzQuiet.g, HallCzQuiet.b, .8f), track);
+            var dsz = Mathf.Round(size * .8f);
+            var dia = new Rect(lr.x, lr.center.y - dsz * .5f, dsz, dsz);
+            var tr = new Rect(dia.xMax + 6f, lr.y, Mathf.Max(20f, r.xMax - dia.xMax - 12f), lr.height);
+            MenuV6Layout.Place(t.rectTransform, tr, hall.StageRect);
+            AnimeFit.Attach(t, size, Mathf.Max(10, Mathf.RoundToInt(size * .7f)));
+            if (strip.Find("HallCz_Mark") != null || !(strip is RectTransform sr)) return;
+            var mark = new GameObject("HallCz_Mark", typeof(RectTransform), typeof(HollowDiamond)).GetComponent<HollowDiamond>();
+            mark.transform.SetParent(sr, false);
+            mark.color = t.color;
+            mark.raycastTarget = false;
+            mark.Stroke = Mathf.Max(1f, size / 11f);
+            MenuV6Layout.Place(mark.rectTransform, dia, r);
+        }
+
+        // ------------------------------------------------------------------ the editor (BuildHallEditor, every rebuild)
+
+        /// <summary>
+        /// P5: the rebuilt editor's chrome: the glass slates behind the altar and the grid (the stone L-brackets the legacy
+        /// painters leave on the trays and the grid panel hidden), the cartouche, the tabs, the shape strip, the shared row's
+        /// titles, the search band, the chips, COLLECTION and the count line. Runs after FillCardGrids, so the counts and
+        /// lines already hold their words.
+        /// </summary>
+        static void HallCzEditor(RectTransform phase, State st)
+        {
+            if (!HallCzOn(st) || phase == null) return;
+            try { HallCzSlabs(phase, st); }
+            catch (Exception ex) { HallCzWarn("slabs", ex); }
+
+            try { HallCzCartouche(phase, st); }
+            catch (Exception ex) { HallCzWarn("cartouche", ex); }
+
+            try { HallCzTabs(st); }
+            catch (Exception ex) { HallCzWarn("tabs", ex); }
+
+            try { HallCzShape(phase, st); }
+            catch (Exception ex) { HallCzWarn("shape strip", ex); }
+
+            try { HallCzSearch(phase, st); }
+            catch (Exception ex) { HallCzWarn("search band", ex); }
+
+            try { HallCzCollection(phase, st); }
+            catch (Exception ex) { HallCzWarn("collection", ex); }
+
+            HallCzChips(st);
+            HallCzTabState(st);
+        }
+
+        /// <summary>The altar (MAIN 10 × 4 with the shape strip in its head, and the EXTRA / SIDE row) and the House of Life
+        /// (the grid, with COLLECTION) on chamfered glass slates at their own rects: the stone room that carried the slab, the
+        /// wells and the niches is not drawn in the universe.</summary>
+        static void HallCzSlabs(RectTransform phase, State st)
+        {
+            var h = st.Hall;
+            var spec = h.Spec;
+            var stage = h.Hall.StageRect;
+            var srch = spec.El("srch");
+            var board = phase.Find("ConstructionBoard") as RectTransform;
+            if (board != null)
+            {
+                var b = HallCzStageOf(board, stage);
+                var r = Rect.MinMaxRect(b.xMin - 12f, b.yMin - 14f, b.xMax + 12f, b.yMax + 14f);
+                // portrait: the search band starts right under the shared row
+                if (srch.width > 0f && srch.y > b.yMin && srch.xMin < r.xMax && srch.xMax > r.xMin)
+                    r.yMax = Mathf.Min(r.yMax, srch.y - 4f);
+                HallCzSlab(phase, "HallCz_Altar", r, stage);
+            }
+
+            var panel = st.PoolScroll != null ? st.PoolScroll.transform as RectTransform : null;
+            if (panel != null)
+            {
+                var g = HallCzStageOf(panel, stage);
+                var hol = spec.El("hol");
+                var act = spec.El("act");
+                var top = g.yMin;
+                if (hol.height > 0f) top = Mathf.Min(top, hol.y - 10f);
+                if (act.height > 0f && act.yMax < g.yMin) top = Mathf.Max(top, act.yMax + 4f);
+                HallCzSlab(phase, "HallCz_House", Rect.MinMaxRect(g.xMin, top, g.xMax, g.yMax), stage);
+            }
+
+            // the trays' and the grid panel's leftover L-brackets (their faces are already clear), and the 1 % white hit fills of
+            // the scroll wells, which read as grey films over the glass in the linear colour space (CosmosHitArea draws them
+            // clear; they keep their quads and their raycasts)
+            foreach (var t in new Transform[] { st.MainTray, st.ExtraTray, st.SideTray, panel })
+                HallCzHideTicks(t);
+            foreach (var slots in new Transform[] { st.MainSlots, st.ExtraSlots, st.SideSlots })
+                if (slots != null && slots.parent != null && slots.parent.TryGetComponent(out Image _))
+                    UiFoundation.GetOrAdd<CosmosHitArea>(slots.parent.gameObject);
+            var vp = st.PoolScroll != null ? st.PoolScroll.viewport : null;
+            if (vp != null && vp.TryGetComponent(out Image _)) UiFoundation.GetOrAdd<CosmosHitArea>(vp.gameObject);
+        }
+
+        /// <summary>The deck name's cartouche: a glass plate with the cartouche's gold tie kept at its end, the name in the display
+        /// face (cream, fitted), the ▾ caret drawn in gold. Rename / switch / hold stay on NameHit and Caret.</summary>
+        static void HallCzCartouche(RectTransform phase, State st)
+        {
+            var h = st.Hall;
+            var spec = h.Spec;
+            var host = phase.Find("DeckSwitcher") as RectTransform;
+            if (host == null) return;
+            var cart = spec.El("cart");
+            HallCzPlate(host, "HallCz_Plate", CosmosPlate.Style.Glass, 14f, 2f);
+            HallCzOff(host.Find("Plate"));
+            if (host.Find("HallCz_Tie") == null)
+            {
+                // the cartouche's tie (the shot's gold bar after the oval) as a gold rule just past the plate
+                var rim = CosmosPaint.Rim;
+                var tie = HallCzImage(host, "HallCz_Tie", UiFoundation.WhiteSprite(), new Color(rim.r, rim.g, rim.b, .85f));
+                MenuV6Layout.Place(tie.rectTransform, new Rect(cart.xMax + 5f, cart.y + cart.height * .16f, 3f, cart.height * .68f), cart);
+            }
+
+            var nameT = host.Find("NameHit/Name");
+            if (nameT != null && nameT.TryGetComponent(out Text name))
+            {
+                var slot = spec.Text("rest", null, "span.cart");
+                var size = Mathf.RoundToInt(slot != null ? slot.Size : name.fontSize);
+                // a deck name is the player's own: a glyph the display face lacks ("·", "—") keeps the name in the caption face
+                // (decided from the kit's glyph table: Font.HasCharacter on a dynamic font also answers for the OS fallback)
+                // and the clone's display face (slanted Barlow Condensed 700) draws all of them
+                var disp = AnimeType.Display(out var local);
+                if (disp != null && (!local || (name.text ?? "").IndexOfAny(HallCzNoDisplay) < 0))
+                    HallCzWord(name, size, AnimeType.Cream, .8f, 2f, upper: false);
+                else
+                {
+                    HallCzCaption(name, size, AnimeType.Cream, .6f);
+                    CzKit.FigureFace(name);
+                    AnimeFit.Attach(name, size, Mathf.RoundToInt(size * .6f));
+                }
+            }
+
+            var caret = host.Find("Caret");
+            if (caret != null && caret.Find("HallCz_Caret") == null)
+            {
+                var glyph = caret.Find("Glyph") as RectTransform;
+                var at = Vector2.zero;
+                if (glyph != null)
+                {
+                    var cr = ((RectTransform)caret).rect;
+                    // the glyph's centre in the caret hit's own space (both are anchor-placed, pivot centre)
+                    at = new Vector2((glyph.anchorMin.x + glyph.anchorMax.x) * .5f * cr.width - cr.width * .5f,
+                        (glyph.anchorMin.y + glyph.anchorMax.y) * .5f * cr.height - cr.height * .5f);
+                }
+
+                var len = spec.Land ? 9f : 10.5f;
+                HallCzChevron(caret, "HallCz_Caret", at, len, len * .28f, 90f, AnimeType.WarmGold);
+                HallCzOff(glyph);
+            }
+        }
+
+        /// <summary>The tabs: words in the display face (cream on, muted off), counts in Barlow figures, the active underline a
+        /// gold rule. The tab rects stay (the P6 gap test); each count follows its word's new width.</summary>
+        static void HallCzTabs(State st)
+        {
+            var h = st.Hall;
+            var port = !h.Spec.Land;
+            var onSlot = h.Spec.Text("rest", null, "div.tabs", "span.on");
+            var size = Mathf.RoundToInt((onSlot != null ? onSlot.Size : port ? 24f : 19f) * 1.12f);
+            var track = port ? 1.6f : 1.2f;
+            for (var i = 0; i < h.Tabs.Count; i++)
+            {
+                var (t, _) = h.Tabs[i];
+                if (t == null) continue;
+                HallCzWord(t, size, HallCzDead, track, 2f);
+                var num = i < h.TabCounts.Count ? h.TabCounts[i] : null;
+                if (num == null || i >= h.TabRects.Count) continue;
+                HallCzFigures(num, num.color, -1f, 1.4f, false);
+                // the count follows the word (HallTabs placed it after the stone face's width)
+                var r = h.TabRects[i];
+                var wr = HallCzStageOf(t.rectTransform, r);
+                var nr = HallCzStageOf(num.rectTransform, r);
+                var ls = t.GetComponent<LetterSpacingEffect>();
+                var w = t.preferredWidth + (ls != null ? ls.Spacing * (t.text ?? "").Length : 0f) + t.fontSize * .12f;
+                MenuV6Layout.Place(num.rectTransform, new Rect(wr.x + w + 6f, nr.y, nr.width, nr.height), r);
+            }
+
+            if (h.TabOn != null && h.TabOn.transform.Find("HallCz_Rule") == null)
+            {
+                var rule = HallCzImage(h.TabOn.transform, "HallCz_Rule", UiFoundation.WhiteSprite(), CosmosPaint.RimLit);
+                var rt = rule.rectTransform;
+                rt.anchorMin = new Vector2(0f, .5f);
+                rt.anchorMax = new Vector2(1f, .5f);
+                rt.sizeDelta = new Vector2(-3f, 3f);
+                rt.anchoredPosition = Vector2.zero;
+                h.TabOn.enabled = false;   // HallTabState keeps placing it under the active tab: the rule rides along
+            }
+        }
+
+        /// <summary>P5: after HallTabState (a section, a count or a rebuild changed): the tab words cream on / muted off, the
+        /// counts warm gold on / quiet off, the shared row's titles quiet cream (carnelian over their caps). Not per frame.</summary>
+        static void HallCzTabState(State st)
+        {
+            if (!HallCzOn(st)) return;
+            try
+            {
+                var h = st.Hall;
+                for (var i = 0; i < h.Tabs.Count; i++)
+                {
+                    var (t, section) = h.Tabs[i];
+                    var active = section >= 0 && (int)st.Section == section;
+                    if (t != null) t.color = active ? AnimeType.Cream : HallCzDead;
+                    var num = i < h.TabCounts.Count ? h.TabCounts[i] : null;
+                    if (num != null) num.color = active ? AnimeType.WarmGold : HallCzQuiet;
+                }
+
+                foreach (var lab in new[] { st.ExtraCountLab, st.SideCountLab })
+                {
+                    if (lab == null) continue;
+                    if (HallCzNear(lab.color, HallDangerInk)) lab.color = CosmosPaint.Carnelian;
+                    else if (HallCzNear(lab.color, HallLabelInk)) lab.color = HallCzQuiet;
+                }
+            }
+            catch (Exception ex) { HallCzWarn("tab state", ex); }
+        }
+
+        /// <summary>The shape strip: MONSTER n · SPELL n · TRAP n in the caption face with display figures, the three colour keys
+        /// as small chamfered marks in their own card-frame hues, the level curve's bars as gold plates; the shared row's
+        /// "EXTRA n/15" titles in Barlow figures.</summary>
+        static void HallCzShape(RectTransform phase, State st)
+        {
+            var h = st.Hall;
+            var spec = h.Spec;
+            var port = !spec.Land;
+            foreach (var t in h.ShapeTexts)
+            {
+                if (t == null) continue;
+                var size = Mathf.Max(11, t.fontSize);
+                HallCzCaption(t, size, HallCzQuiet, port ? 2f : 1.5f, figures: true);
+            }
+
+            var keys = new[] { "shape_mo", "shape_sp", "shape_tr" };
+            for (var i = 0; i < keys.Length; i++)
+            {
+                var sq = phase.Find("Shape" + i);
+                if (sq == null || !sq.TryGetComponent(out Image img) || sq.Find("HallCz_Key") != null) continue;
+                var go = new GameObject("HallCz_Key", typeof(RectTransform), typeof(HallCzKey));
+                go.transform.SetParent(sq, false);
+                var key = go.GetComponent<HallCzKey>();
+                key.Source = img.sprite;
+                key.Chamfer = 3f;
+                key.raycastTarget = false;
+                HallCzOnElement(key.rectTransform, spec, keys[i]);
+                img.enabled = false;
+            }
+
+            foreach (var bar in h.CurveBars)
+            {
+                if (bar == null || bar.transform.Find("HallCz_Plate") != null) continue;
+                var p = HallCzPlate(bar.transform, "HallCz_Plate", CosmosPlate.Style.Gold, 2f, .8f);
+                p.Lit = true;   // a lit gold bar: the dark gold rim would swallow a 9 px bar
+                HallCzOnElement(p.rectTransform, spec, "curve_bar");
+                bar.enabled = false;
+            }
+
+            foreach (var lab in new[] { st.ExtraCountLab, st.SideCountLab })
+            {
+                if (lab == null) continue;
+                var was = lab.color;
+                HallCzCaption(lab, Mathf.Max(11, lab.fontSize), was, port ? 2.4f : 2f);
+                CzKit.FigureFace(lab);
+            }
+        }
+
+        /// <summary>The search band: a glass plate lit while the field has focus (the srch_focus shot's job), the Thoth ibis
+        /// kept, the placeholder and the typed query in the caption face (typed: no mesh effects, figures in Barlow so the
+        /// caret keeps its glyphs), the NAME / TEXT scope a glass pill with a gold segment under the active word, FILTER /
+        /// SORT (landscape) glass capsules with FILTER's count on a gold badge.</summary>
+        static void HallCzSearch(RectTransform phase, State st)
+        {
+            var h = st.Hall;
+            var spec = h.Spec;
+            var stage = h.Hall.StageRect;
+            var port = !spec.Land;
+            var srch = spec.El("srch");
+            if (srch.width > 0f && phase.Find("HallCz_Search") == null)
+            {
+                // where the stone plate sat (else under the ibis and the field: never over the words)
+                var under = h.SearchPlate != null ? h.SearchPlate.transform : phase.Find("Ibis");
+                if (under == null) under = phase.Find("Search");
+                var at = under != null ? under.GetSiblingIndex() : -1;
+                var plate = HallCzPlateAt(phase, "HallCz_Search", srch, stage, CosmosPlate.Style.Glass, port ? 16f : 14f, 2f, at);
+                HallCzOff(h.SearchPlate);
+                HallCzOff(h.SearchFocus);
+                var focus = plate.gameObject.AddComponent<HallCzFocus>();
+                focus.Field = h.Field;
+                focus.Plate = plate;
+                focus.Typed = h.Field != null ? h.Field.textComponent : null;
+                focus.Shown = h.Mirror;
+                focus.Words = AnimeType.Caption(out _);
+                focus.Figures = TextFx.FontFor("Barlow Condensed", 600, out _);
+            }
+
+            if (h.Field != null)
+            {
+                // the field's own (invisible) glyphs and the mirror over them share one face and no mesh effect, so the caret
+                // lands on the shown letters
+                foreach (var t in new[] { h.Field.textComponent, h.Mirror })
+                {
+                    if (t == null) continue;
+                    HallCzBare(t);
+                    t.font = AnimeType.Caption(out _);
+                    t.fontStyle = FontStyle.Normal;
+                }
+
+                if (h.Mirror != null) h.Mirror.color = AnimeType.SubCream;
+                if (h.Field.placeholder is Text ph)
+                    HallCzCaption(ph, Mathf.Max(12, ph.fontSize), new Color(HallCzQuiet.r, HallCzQuiet.g, HallCzQuiet.b, .7f), .6f);
+                h.Field.caretColor = AnimeType.WarmGold;
+                h.Field.ForceLabelUpdate();
+            }
+
+            // NAME | TEXT
+            var scope = spec.El("scope");
+            var scopePlate = phase.Find("ScopePlate");
+            if (scope.width > 0f && scopePlate != null && phase.Find("HallCz_Scope") == null)
+            {
+                var nameSpec = spec.TextSpec("rest", "NAME", "span.scope");
+                var textSpec = spec.TextSpec("rest", "TEXT", "span.scope");
+                var on = RJ.R(h.Scope == 2 ? textSpec : nameSpec, "rect");
+                HallCzPlateAt(phase, "HallCz_Scope", scope, stage, CosmosPlate.Style.Glass, port ? 12f : 10f, 2f,
+                    scopePlate.GetSiblingIndex());
+                var onImg = phase.Find("ScopeOn");
+                if (on.width > 0f)
+                {
+                    var seg = new Rect(on.x + 4f, on.y + 5f, on.width - 8f, on.height - 10f);
+                    HallCzPlateAt(phase, "HallCz_ScopeOn", seg, stage, CosmosPlate.Style.Gold, 8f, 1.4f,
+                        onImg != null ? onImg.GetSiblingIndex() : -1);
+                }
+
+                HallCzOff(scopePlate);
+                HallCzOff(onImg);
+                var slot = DeckHallSpec.Slot(nameSpec);
+                var size = Mathf.RoundToInt((slot != null ? slot.Size : port ? 17f : 14f) * 1.15f);
+                foreach (var (node, which) in new[] { ("ScopeName", 1), ("ScopeText", 2) })
+                {
+                    var tt = phase.Find(node);
+                    if (tt == null || !tt.TryGetComponent(out Text t)) continue;
+                    if (which == h.Scope) HallCzInk(t, size, 1f);
+                    else HallCzWord(t, size, HallCzQuiet, 1f, 1.6f);
+                }
+            }
+
+            // FILTER / SORT on the band (landscape only: the portrait page keeps them in the thumb band)
+            foreach (var own in new[] { "Band_FILTER", "Band_SORT" })
+            {
+                var b = phase.Find(own);
+                if (b == null) continue;
+                HallCzCapsule(b, 12f, false);
+                var lab = b.Find("Label");
+                var bs = spec.Text("rest", "SORT", "div.srch", "span.fbtn");
+                if (lab != null && lab.TryGetComponent(out Text t))
+                    HallCzWord(t, Mathf.RoundToInt((bs != null ? bs.Size : 15f) * 1.2f), AnimeType.Cream, 1.2f, 2f);
+                var badge = b.Find("Badge");
+                if (badge != null) HallCzGoldBadge(badge, 13);
+            }
+        }
+
+        /// <summary>COLLECTION as a gold caption cap with a short gold rule, its "· n cards" and the match line in Barlow
+        /// figures (both hold a "·" and digits: the display face has no dot, the caption face draws 1 / 0 as I / O).</summary>
+        static void HallCzCollection(RectTransform phase, State st)
+        {
+            var h = st.Hall;
+            var stage = h.Hall.StageRect;
+            var port = !h.Spec.Land;
+            var head = phase.Find("CollectionHead");
+            if (head != null && head.TryGetComponent(out Text ht))
+            {
+                var track = port ? 3.6f : 3f;
+                HallCzCaption(ht, port ? 23 : 18, CosmosLetters.CapGold, track);
+                var hr = HallCzStageOf(ht.rectTransform, stage);
+                var w = ht.preferredWidth + track * (ht.text ?? "").Length;
+                if (phase.Find("HallCz_HeadRule") == null)
+                {
+                    var rim = CosmosPaint.Rim;
+                    var rule = HallCzImage(phase, "HallCz_HeadRule", UiFoundation.WhiteSprite(), new Color(rim.r, rim.g, rim.b, .75f));
+                    MenuV6Layout.Place(rule.rectTransform, new Rect(hr.x, hr.yMax - 1f, Mathf.Max(60f, w - track), 2f), stage);
+                    rule.transform.SetSiblingIndex(head.GetSiblingIndex() + 1);
+                }
+
+                if (h.CollectionCount != null)
+                {
+                    HallCzFigures(h.CollectionCount, HallCzQuiet, 1f, 1f, false);
+                    var cr = HallCzStageOf(h.CollectionCount.rectTransform, stage);
+                    MenuV6Layout.Place(h.CollectionCount.rectTransform, new Rect(hr.x + w + 10f, cr.y, cr.width, cr.height), stage);
+                }
+            }
+            else if (h.CollectionCount != null) HallCzFigures(h.CollectionCount, HallCzQuiet, 1f, 1f, false);
+
+            if (h.MatchCount != null) HallCzFigures(h.MatchCount, AnimeType.Cream, -1f, 1.4f, false);
+            if (h.MatchRest != null) HallCzFigures(h.MatchRest, HallCzQuiet, -1f, 1f, false);
+        }
+
+        // ------------------------------------------------------------------ the chips (rebuilt on every query)
+
+        /// <summary>P5: the quick chips (glass, lit when on instead of the teal shot), the active chips (glass; EXCLUDE in the
+        /// danger look; their ✕ drawn) and CLEAR ALL as real words (its shot has the words baked in). Called after the editor
+        /// builds them and after every HallRefreshChips.</summary>
+        static void HallCzChips(State st)
+        {
+            if (!HallCzOn(st)) return;
+            try
+            {
+                var h = st.Hall;
+                var spec = h.Spec;
+                var port = !spec.Land;
+                if (h.ChipsRow != null)
+                {
+                    var slot = spec.Text("rest", "MONSTER", "div.chips");
+                    var size = Mathf.RoundToInt((slot != null ? slot.Size : port ? 19f : 15f) * 1.2f);
+                    for (var i = 0; i < h.ChipsRow.childCount; i++)
+                    {
+                        var b = h.ChipsRow.GetChild(i);
+                        if (!b.name.StartsWith("Chip_", StringComparison.Ordinal)) continue;
+                        var idx = Array.FindIndex(HallChipMap, m => "Chip_" + m.lab == b.name);
+                        var on = idx >= 0 && ChipOn(st, idx);
+                        HallCzCapsule(b, port ? 12f : 10f, on);
+                        var lab = b.Find("Label");
+                        if (lab != null && lab.TryGetComponent(out Text t))
+                            HallCzWord(t, size, on ? AnimeType.Cream : HallCzQuiet, 1f, 1.8f);
+                    }
+                }
+
+                if (h.ActiveRow == null) return;
+                var exSprite = spec.ChromeSprite("ac_ex");
+                var acSlot = spec.Text("rest", "ERA", "div.act", "span.ac");
+                var acSize = Mathf.RoundToInt(acSlot != null ? acSlot.Size : port ? 19f : 15f);
+                for (var i = 0; i < h.ActiveRow.childCount; i++)
+                {
+                    var b = h.ActiveRow.GetChild(i);
+                    if (b.name == "ClearAll")
+                    {
+                        HallCzClearAll(b, st);
+                        continue;
+                    }
+
+                    if (!b.name.StartsWith("Active_", StringComparison.Ordinal)) continue;
+                    var plateT = b.Find("Plate");
+                    var lab = b.Find("Label");
+                    var t = lab != null ? lab.GetComponent<Text>() : null;
+                    var exclude = plateT != null && plateT.TryGetComponent(out Image pi) && exSprite != null && pi.sprite == exSprite ||
+                                  t != null && (t.text ?? "").StartsWith("EXCLUDE ", StringComparison.Ordinal);
+                    var plate = HallCzPlate(b, "HallCz_Plate", exclude ? CosmosPlate.Style.Danger : CosmosPlate.Style.Glass, port ? 12f : 10f, 1.6f);
+                    var hover = UiFoundation.GetOrAdd<CosmosPlateHover>(b.gameObject);
+                    hover.Plate = plate;
+                    hover.Rest(false);
+                    HallCzOff(plateT);
+                    var ink = exclude ? HallCzDangerInk : AnimeType.WarmGold;
+                    if (t != null)
+                    {
+                        HallCzCaption(t, acSize, ink, 1.2f);
+                        CzKit.FigureFace(t);
+                        AnimeFit.Attach(t, acSize, Mathf.RoundToInt(acSize * .7f));
+                    }
+
+                    var x = b.Find("X");
+                    if (x != null && x.Find("HallCz_X") == null)
+                    {
+                        var xr = ((RectTransform)x).rect;
+                        var len = Mathf.Max(8f, Mathf.Min(xr.width, xr.height) * 1.25f);
+                        HallCzCross(x, "HallCz_X", len, port ? 2.2f : 1.8f, 45f, exclude ? HallCzDangerInk : AnimeType.Cream);
+                        HallCzOff(x);
+                    }
+                }
+            }
+            catch (Exception ex) { HallCzWarn("chips", ex); }
+        }
+
+        /// <summary>CLEAR ALL: the same words as a Text (caption face, warm gold, the shot's underline as a thin gold rule).</summary>
+        static void HallCzClearAll(Transform b, State st)
+        {
+            if (b.Find("Label") != null) return;
+            var slot = st.Hall.Spec.Text("rest", "CLEAR ALL", "span.clr");
+            var size = Mathf.RoundToInt(slot != null ? slot.Size : st.Hall.Spec.Land ? 14f : 18f);
+            var go = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            go.transform.SetParent(b, false);
+            var t = go.GetComponent<Text>();
+            HallCzStretch(t.rectTransform, 0f);
+            t.font = AnimeType.Caption(out _);
+            t.fontSize = size;
+            t.text = "CLEAR ALL";
+            t.alignment = TextAnchor.MiddleCenter;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            t.supportRichText = false;
+            HallCzCaption(t, size, AnimeType.WarmGold, 1.2f);
+            AnimeFit.Attach(t, size, Mathf.RoundToInt(size * .7f));
+            var rim = CosmosPaint.Rim;
+            var rule = HallCzImage(b, "HallCz_Underline", UiFoundation.WhiteSprite(), new Color(rim.r, rim.g, rim.b, .6f));
+            var rt = rule.rectTransform;
+            rt.anchorMin = new Vector2(.1f, 0f);
+            rt.anchorMax = new Vector2(.9f, 0f);
+            rt.pivot = new Vector2(.5f, 0f);
+            rt.sizeDelta = new Vector2(0f, 1.5f);
+            rt.anchoredPosition = new Vector2(0f, 2f);
+            HallCzOff(b.Find("Glyph"));   // the shot's baked words
+        }
+
+        // ------------------------------------------------------------------ the card tiles (HallDecorator)
+
+        /// <summary>P5: a collection card's chrome after HallDecorator.Pool: no stone niche (the grid's slate is the House of
+        /// Life), a thin gold rim for cc_frame, the own badge gold (glass for ×0), MAX lit glass, LIMIT gold, forbidden in the
+        /// danger look under its hatch, the name in the caption face (Barlow when it holds a digit). The art "A", the pips,
+        /// the veil, the taps and drags are the chip's own.</summary>
+        static void HallCzPool(State st, Transform c)
+        {
+            if (!HallCzOn(st) || c == null) return;
+            try
+            {
+                var spec = st.Hall.Spec;
+                var niche = c.Find("Niche");
+                if (niche != null) niche.gameObject.SetActive(false);
+                for (var i = 0; i < c.childCount; i++)
+                {
+                    var k = c.GetChild(i);
+                    switch (k.name)
+                    {
+                        case "cc_frame":
+                            HallCzOnShot(k, "HallCz_Frame", CosmosPlate.Style.Glass, 6f, 1.2f, true, 1f, 2f);
+                            break;
+                        case "Own":
+                        {
+                            var n = k.Find("N");
+                            var t = n != null ? n.GetComponent<Text>() : null;
+                            var unowned = t != null && t.text == "×0";
+                            HallCzBadge(k, unowned ? CosmosPlate.Style.Glass : CosmosPlate.Style.Gold, false);
+                            break;
+                        }
+                        case "Badge":
+                        {
+                            var n = k.Find("T");
+                            var t = n != null ? n.GetComponent<Text>() : null;
+                            var limit = t != null && (t.text ?? "").StartsWith("LIMIT", StringComparison.Ordinal);
+                            HallCzBadge(k, limit ? CosmosPlate.Style.Gold : CosmosPlate.Style.Glass, !limit);
+                            if (t != null)
+                            {
+                                HallCzFigures(t, limit ? AnimeType.Ink : AnimeType.WarmGold, -1f, 0f, false);
+                                t.fontSize = Mathf.Max(t.fontSize, spec.Land ? 13 : 16);
+                            }
+
+                            break;
+                        }
+                        case "Name":
+                            if (k.TryGetComponent(out Text name)) HallCzCardName(st, c, name);
+                            break;
+                    }
+                }
+
+                var forb = c.Find("cc_forb");
+                if (forb != null && c.Find("HallCz_Forb") == null)
+                {
+                    var p = HallCzPlate(c, "HallCz_Forb", CosmosPlate.Style.Danger, 6f, 1.6f, alpha: .55f, first: false);
+                    p.transform.SetSiblingIndex(forb.GetSiblingIndex());   // the danger veil under the hatch: still struck
+                }
+            }
+            catch (Exception ex) { HallCzWarn("collection card", ex); }
+        }
+
+        /// <summary>A card's name under its tile, fitted again in the caption face (the stone fitted and cut it in Cairo) by the
+        /// stone's own rule (HallDecorator.Pool): the same name, shrunk toward the card's width + 8 but never under 12 px, then
+        /// ellipsized past width + 10; a name over 23 characters keeps the page's .lg tracking. Unlike the stone, a long name
+        /// may shrink below the .lg size in portrait (20 px there: Marcellus SC is wider than Cairo, and an ellipsis at 20
+        /// would cut names the stone showed whole). Size and tracking are set from the slot before every fit, so the fit
+        /// never compounds.</summary>
+        static void HallCzCardName(State st, Transform c, Text t)
+        {
+            var spec = st.Hall.Spec;
+            var full = st.Db?.Get(HallCzIdOf(c))?.name;
+            if (!string.IsNullOrEmpty(full)) t.text = full;
+            var slot = spec.Text("rest", null, "div.cc", "span.nm");
+            var lg = spec.Text("rest", null, "div.cc", "span.nm.lg");
+            var size = Mathf.RoundToInt(slot != null ? slot.Size : t.fontSize);
+            var track = (t.text ?? "").Length > 23 && lg != null ? lg.LetterSpacing : 0f;
+            HallCzCaption(t, size, HallCzQuiet, track);
+            CzKit.FigureFace(t);
+            var w = spec.Grid.Count > 0 ? spec.Grid[0].width : spec.GridCw;
+            TextFx.FitWidth(t, w + 8f, 12);
+            while (HallCzLineWidth(t) > w + 10f && t.text.Length > 4)
+                t.text = t.text.Substring(0, t.text.Length - 2).TrimEnd() + "…";
+        }
+
+        /// <summary>A one-line Text's drawn width with its letter spacing (TextFx.FitWidth's own measure).</summary>
+        static float HallCzLineWidth(Text t)
+        {
+            var ls = t.GetComponent<LetterSpacingEffect>();
+            return t.preferredWidth + (ls != null ? ls.Spacing * (t.text ?? "").Length : 0f);
+        }
+
+        /// <summary>P5: the selection ring (cc_sel) as a lit gold-rimmed outline round the card (HallSelectRing still shows /
+        /// hides the cc_sel node it rides on).</summary>
+        static void HallCzRing(State st, Transform c)
+        {
+            if (!HallCzOn(st) || c == null) return;
+            try
+            {
+                var p = HallCzOnShot(c.Find("cc_sel"), "HallCz_Ring", CosmosPlate.Style.Glass, 10f, 2.4f, true, 1f, 6f);
+                if (p != null) p.Lit = true;
+            }
+            catch (Exception ex) { HallCzWarn("selection ring", ex); }
+        }
+
+        /// <summary>P5: an altar card (MAIN, or the shared row's) in a thin gold-rimmed outline instead of the stone ring.</summary>
+        static void HallCzSlot(State st, Transform c, bool xrow)
+        {
+            if (!HallCzOn(st) || c == null) return;
+            try { HallCzOnShot(c.Find(xrow ? "xrow_img" : "slot"), "HallCz_Frame", CosmosPlate.Style.Glass, 4f, 1.2f, true, 1f, 1.5f); }
+            catch (Exception ex) { HallCzWarn("altar card", ex); }
+        }
+
+        /// <summary>P5: an empty altar slot as a faint glass outline (the dashed shots' job); the first empty MAIN slot's "+"
+        /// drawn in gold.</summary>
+        static void HallCzGhost(State st, Transform c, bool plus, bool xrow)
+        {
+            if (!HallCzOn(st) || c == null) return;
+            try
+            {
+                HallCzOnShot(c.Find(xrow ? "xrow_side" : "slot_empty"), "HallCz_Frame", CosmosPlate.Style.Glass, 5f, 1.2f, true, .5f, 0f);
+                if (!plus || c.Find("HallCz_Plus") != null) return;
+                var len = st.Hall.Spec.Land ? 18f : 22f;
+                HallCzCross(c, "HallCz_Plus", len, st.Hall.Spec.Land ? 2.4f : 2.8f, 0f, CosmosPaint.Rim);
+                HallCzOff(c.Find("Plus"));
+            }
+            catch (Exception ex) { HallCzWarn("empty slot", ex); }
+        }
+
+        // ------------------------------------------------------------------ plates and drawn glyphs
+
+        /// <summary>A CosmosPlate child stretched over <paramref name="host"/> (no raycast, out of layout); a re-call restyles
+        /// the same plate. Chamfer and rim in stage px.</summary>
+        static CosmosPlate HallCzPlate(Transform host, string name, CosmosPlate.Style look, float chamfer, float rim,
+            bool rimOnly = false, float alpha = 1f, bool first = true)
+        {
+            if (host == null) return null;
+            var t = host.Find(name);
+            CosmosPlate p = null;
+            if (t != null) t.TryGetComponent(out p);
+            if (p == null)
+            {
+                var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate), typeof(LayoutElement));
+                go.transform.SetParent(host, false);
+                go.GetComponent<LayoutElement>().ignoreLayout = true;
+                p = go.GetComponent<CosmosPlate>();
+                p.raycastTarget = false;
+                HallCzStretch(p.rectTransform, 0f);
+                if (first) go.transform.SetAsFirstSibling();
+            }
+
+            p.Look = look;
+            p.Chamfer = chamfer;
+            p.RimPx = rim;
+            p.RimOnly = rimOnly;
+            p.color = new Color(1f, 1f, 1f, alpha);
+            p.SetVerticesDirty();
+            return p;
+        }
+
+        /// <summary>A CosmosPlate node at stage rect <paramref name="r"/> under <paramref name="parent"/> (covering
+        /// <paramref name="parentRect"/>), at sibling <paramref name="sibling"/> (−1: last).</summary>
+        static CosmosPlate HallCzPlateAt(Transform parent, string name, Rect r, Rect parentRect, CosmosPlate.Style look, float chamfer,
+            float rim, int sibling)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
+            go.transform.SetParent(parent, false);
+            var p = go.GetComponent<CosmosPlate>();
+            p.raycastTarget = false;
+            p.Look = look;
+            p.Chamfer = chamfer;
+            p.RimPx = rim;
+            MenuV6Layout.Place(p.rectTransform, r, parentRect);
+            if (sibling >= 0 && sibling < parent.childCount) go.transform.SetSiblingIndex(sibling);
+            return p;
+        }
+
+        /// <summary>A chamfered glass slate at a stage rect, behind everything the editor built.</summary>
+        static void HallCzSlab(RectTransform phase, string name, Rect r, Rect stage)
+        {
+            if (r.width <= 0f || r.height <= 0f || phase.Find(name) != null) return;
+            var p = HallCzPlateAt(phase, name, r, stage, CosmosPlate.Style.Glass, 26f, 2.2f, 0);
+            p.transform.SetAsFirstSibling();
+        }
+
+        /// <summary>A capsule on a hall button: its stone "Plate" shot off, a glass (lit when on) plate under the words, lit
+        /// under the pointer too.</summary>
+        static void HallCzCapsule(Transform b, float chamfer, bool on)
+        {
+            var plate = HallCzPlate(b, "HallCz_Plate", CosmosPlate.Style.Glass, chamfer, 2f);
+            var hover = UiFoundation.GetOrAdd<CosmosPlateHover>(b.gameObject);
+            hover.Plate = plate;
+            hover.Rest(on);
+            HallCzOff(b.Find("Plate"));
+        }
+
+        /// <summary>A small count badge on gold (FILTER's active count): its shot off, the number in Barlow ink.</summary>
+        static void HallCzGoldBadge(Transform badge, int minSize)
+        {
+            HallCzBadge(badge, CosmosPlate.Style.Gold, false);
+            var n = badge.Find("N");
+            if (n == null || !n.TryGetComponent(out Text t)) return;
+            HallCzFigures(t, AnimeType.Ink, -1f, 0f, false);
+            t.fontSize = Mathf.Max(t.fontSize, minSize);
+        }
+
+        /// <summary>A badge node's stone "Plate" shot off and a small chamfered plate in its place (its text untouched).</summary>
+        static void HallCzBadge(Transform node, CosmosPlate.Style look, bool lit)
+        {
+            var r = ((RectTransform)node).rect;
+            var p = HallCzPlate(node, "HallCz_Plate", look, Mathf.Clamp(Mathf.Min(r.width, r.height) * .25f, 2f, 6f), 1.2f);
+            p.Lit = lit;
+            HallCzOff(node.Find("Plate"));
+        }
+
+        /// <summary>A plate on a chip's chrome shot (the shot's Image switched off), at the card's own rect grown by
+        /// <paramref name="outset"/>: the shot's margins are read back from its offsets (AddChrome keeps them in the chip's
+        /// units, the shared row's .7 included).</summary>
+        static CosmosPlate HallCzOnShot(Transform shot, string name, CosmosPlate.Style look, float chamfer, float rim, bool rimOnly,
+            float alpha, float outset)
+        {
+            if (shot == null) return null;
+            var srt = (RectTransform)shot;
+            var p = HallCzPlate(shot, name, look, chamfer, rim, rimOnly, alpha);
+            var rt = p.rectTransform;
+            rt.offsetMin = new Vector2(-srt.offsetMin.x - outset, -srt.offsetMin.y - outset);
+            rt.offsetMax = new Vector2(-srt.offsetMax.x + outset, -srt.offsetMax.y + outset);
+            HallCzOff(shot);
+            return p;
+        }
+
+        /// <summary>A child of a node placed at a chrome shot's rect, inset back to the shot's element (the shot's own glow
+        /// margins: deck_&lt;layout&gt;.json chrome elRect vs shotRect).</summary>
+        static void HallCzOnElement(RectTransform child, DeckHallSpec spec, string key)
+        {
+            var c = spec.Chrome(key);
+            var el = RJ.R(c, "elRect");
+            var shot = RJ.R(c, "shotRect");
+            child.anchorMin = Vector2.zero;
+            child.anchorMax = Vector2.one;
+            if (el.width <= 0f || shot.width <= 0f)
+            {
+                child.offsetMin = child.offsetMax = Vector2.zero;
+                return;
+            }
+
+            child.offsetMin = new Vector2(el.x - shot.x, shot.yMax - el.yMax);
+            child.offsetMax = new Vector2(-(shot.xMax - el.xMax), -(el.y - shot.y));
+        }
+
+        /// <summary>The L-corner arms HubChrome.CornerTicks left on a face the hall made clear.</summary>
+        static void HallCzHideTicks(Transform t)
+        {
+            if (t == null) return;
+            foreach (var n in HallCzTickArms)
+            {
+                var a = t.Find(n);
+                if (a != null) a.gameObject.SetActive(false);
+            }
+        }
+
+        /// <summary>A stone shot / glyph switched off (its node, rect and the fields that drive it stay).</summary>
+        static void HallCzOff(Component c)
+        {
+            if (c == null) return;
+            if (c is Graphic g) g.enabled = false;
+            else if (c.TryGetComponent(out Graphic gg)) gg.enabled = false;
+        }
+
+        static Image HallCzImage(Transform parent, string name, Sprite sprite, Color color)
+        {
+            var img = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            img.transform.SetParent(parent, false);
+            img.sprite = sprite;
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        static void HallCzStretch(RectTransform rt, float inset)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(inset, inset);
+            rt.offsetMax = new Vector2(-inset, -inset);
+        }
+
+        /// <summary>A bar (a stroke of a drawn glyph): white sprite, centred at <paramref name="pos"/>, turned by
+        /// <paramref name="deg"/>, with the ink drop the customizer's chevrons wear.</summary>
+        static Image HallCzBar(Transform parent, string name, Color c, Vector2 size, Vector2 pos, float deg)
+        {
+            var bar = HallCzImage(parent, name, UiFoundation.WhiteSprite(), c);
+            var rt = bar.rectTransform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, .5f);
+            rt.sizeDelta = size;
+            rt.anchoredPosition = pos;
+            rt.localEulerAngles = new Vector3(0f, 0f, deg);
+            var drop = bar.gameObject.AddComponent<Shadow>();
+            drop.effectColor = new Color(AnimeType.Ink.r, AnimeType.Ink.g, AnimeType.Ink.b, .9f);
+            drop.effectDistance = new Vector2(1f, -1.2f);
+            return bar;
+        }
+
+        static RectTransform HallCzGlyphNode(Transform parent, string name, Vector2 centre, float size, float deg)
+        {
+            var node = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            node.SetParent(parent, false);
+            node.anchorMin = node.anchorMax = node.pivot = new Vector2(.5f, .5f);
+            node.sizeDelta = new Vector2(size, size);
+            node.anchoredPosition = centre;
+            node.localEulerAngles = new Vector3(0f, 0f, deg);
+            return node;
+        }
+
+        /// <summary>A chevron drawn from two bars (CzKit's: no face draws ‹ › ▾ boldly enough, the display face has none):
+        /// pointing left at 0°, down at 90°.</summary>
+        static void HallCzChevron(Transform parent, string name, Vector2 centre, float len, float th, float deg, Color c)
+        {
+            var node = HallCzGlyphNode(parent, name, centre, len, deg);
+            var k = Mathf.Cos(45f * Mathf.Deg2Rad) * len * .5f;
+            var tip = new Vector2(-len * .32f, 0f);
+            HallCzBar(node, "Up", c, new Vector2(len + th * .5f, th), tip + new Vector2(k, k), 45f);
+            HallCzBar(node, "Down", c, new Vector2(len + th * .5f, th), tip + new Vector2(k, -k), -45f);
+        }
+
+        /// <summary>Two crossing bars: "+" at 0°, "✕" at 45° (no face here draws U+2715).</summary>
+        static void HallCzCross(Transform parent, string name, float len, float th, float deg, Color c)
+        {
+            var node = HallCzGlyphNode(parent, name, Vector2.zero, len, deg);
+            HallCzBar(node, "A", c, new Vector2(len, th), Vector2.zero, 0f);
+            HallCzBar(node, "B", c, new Vector2(len, th), Vector2.zero, 90f);
+        }
+
+        /// <summary>⋯ as three cream dots centred on the button.</summary>
+        static void HallCzDots(Transform b, float d, float step)
+        {
+            if (b.Find("HallCz_Dots") != null) return;
+            var node = HallCzGlyphNode(b, "HallCz_Dots", Vector2.zero, step * 3f, 0f);
+            for (var i = 0; i < 3; i++)
+            {
+                var dot = HallCzImage(node, "Dot" + i, CzKit.Circle(), AnimeType.Cream);
+                var rt = dot.rectTransform;
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, .5f);
+                rt.sizeDelta = new Vector2(d, d);
+                rt.anchoredPosition = new Vector2((i - 1) * step, 0f);
+            }
+        }
+
+        // ------------------------------------------------------------------ lettering
+
+        /// <summary>A word on a button / tab in the display face: flat (no bands) in <paramref name="color"/>, the ink keyline,
+        /// fitted to its rect from <paramref name="size"/>.</summary>
+        static void HallCzWord(Text t, int size, Color color, float tracking, float key, bool upper = true)
+        {
+            if (t == null) return;
+            TextFx.Spacing(t, tracking);   // Title only sets the tracking of a spacing effect the Text already has
+            AnimeType.Title(t, size, key, tracking: tracking, upper: upper, noBands: true);
+            t.color = color;
+            t.resizeTextForBestFit = false;
+            AnimeFit.Attach(t, size, Mathf.Max(9, Mathf.RoundToInt(size * .6f)));
+        }
+
+        /// <summary>Ink words on a gold plate (the universe's CTA lettering: SAVE, the active scope word).</summary>
+        static void HallCzInk(Text t, int size, float tracking)
+        {
+            if (t == null) return;
+            TextFx.Spacing(t, tracking);
+            AnimeType.Title(t, size, 1.4f, CosmosPaint.InkBands, tracking: tracking, keyline: AnimeType.Cream);
+            t.resizeTextForBestFit = false;
+            AnimeFit.Attach(t, size, Mathf.Max(9, Mathf.RoundToInt(size * .6f)));
+        }
+
+        /// <summary>Small type in the caption face (Marcellus SC) at <paramref name="size"/>, in <paramref name="color"/>, a
+        /// keyline thinned for small sizes; with <paramref name="figures"/> its digits draw in the display face whenever its
+        /// words change (SubFigures). An earlier title's bands / slant go.</summary>
+        static void HallCzCaption(Text t, int size, Color color, float tracking, bool figures = false)
+        {
+            if (t == null) return;
+            foreach (var e in t.GetComponents<BaseMeshEffect>())
+                if (e is AnimeSlant || e is BandFaceEffect)
+                    UnityEngine.Object.DestroyImmediate(e);
+            if (tracking != 0f) TextFx.Spacing(t, tracking);   // before the keyline Sub adds (component order)
+            AnimeType.Sub(t, size, figures);
+            if (t.TryGetComponent(out LetterSpacingEffect ls)) ls.Spacing = tracking;
+            if (t.TryGetComponent(out InkKeyline key))
+                key.Set(AnimeType.Ink, Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, size / 18f)));
+            t.color = color;
+            t.resizeTextForBestFit = false;
+        }
+
+        /// <summary>A line that always holds digits (counts, the match line, badges, the Scale) in Barlow Condensed 700: real
+        /// figures and the middle dot. <paramref name="tracking"/> &lt; 0 keeps the Text's own; a <paramref name="key"/> of 0
+        /// draws no keyline (ink words on gold); <paramref name="drop"/> adds the display lettering's hard drop.</summary>
+        static void HallCzFigures(Text t, Color color, float tracking, float key, bool drop)
+        {
+            if (t == null) return;
+            SubFigures.Drop(t);
+            TextFx.StripLegacyEffects(t);
+            foreach (var e in t.GetComponents<BaseMeshEffect>())
+                if (e is AnimeSlant || e is BandFaceEffect || e is InkKeyline)
+                    UnityEngine.Object.DestroyImmediate(e);
+            if (tracking >= 0f) TextFx.Spacing(t, tracking);
+            t.font = CzKit.Caps;
+            t.fontStyle = FontStyle.Normal;
+            if (key > 0f) t.gameObject.AddComponent<InkKeyline>().Set(AnimeType.Ink, key);
+            if (drop)
+            {
+                var sh = t.gameObject.AddComponent<Shadow>();
+                sh.effectColor = new Color(0f, 0f, 0f, .85f);
+                sh.effectDistance = new Vector2(key * .6f, -key * 1.3f);
+                sh.useGraphicAlpha = true;
+            }
+
+            t.color = color;
+            t.resizeTextForBestFit = false;
+        }
+
+        /// <summary>The ink keyline on a Text whose other effects a rig drives (the Scale's odometer and its legality drop).</summary>
+        static void HallCzKeyline(Text t, float px)
+        {
+            if (t == null) return;
+            if (!t.TryGetComponent(out InkKeyline key)) key = t.gameObject.AddComponent<InkKeyline>();
+            key.Set(AnimeType.Ink, px);
+        }
+
+        /// <summary>A Text left with no mesh effect at all (an input's glyphs: spacing or slant would move them off its caret).</summary>
+        static void HallCzBare(Text t)
+        {
+            SubFigures.Drop(t);
+            TextFx.StripLegacyEffects(t);
+            foreach (var e in t.GetComponents<BaseMeshEffect>())
+                if (e != null)
+                    UnityEngine.Object.DestroyImmediate(e);
+        }
+
+        static bool HallCzHasDigit(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            foreach (var ch in s)
+                if (ch >= '0' && ch <= '9')
+                    return true;
+            return false;
+        }
+
+        static bool HallCzNear(Color a, Color b) =>
+            Mathf.Abs(a.r - b.r) < .01f && Mathf.Abs(a.g - b.g) < .01f && Mathf.Abs(a.b - b.b) < .01f;
+
+        /// <summary>A RectTransform's stage rect from its anchors and offsets in a parent covering <paramref name="parent"/>
+        /// (the hall places by anchors: MenuV6Layout.Place).</summary>
+        static Rect HallCzStageOf(RectTransform rt, Rect parent)
+        {
+            if (rt == null) return Rect.zero;
+            var x0 = parent.x + rt.anchorMin.x * parent.width + rt.offsetMin.x;
+            var x1 = parent.x + rt.anchorMax.x * parent.width + rt.offsetMax.x;
+            var y0 = parent.y + (1f - rt.anchorMax.y) * parent.height - rt.offsetMax.y;
+            var y1 = parent.y + (1f - rt.anchorMin.y) * parent.height - rt.offsetMin.y;
+            return Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+
+        /// <summary>The card id of a chip ("C" + id).</summary>
+        static int HallCzIdOf(Transform c)
+        {
+            var n = c != null ? c.name : "";
+            return n.Length > 1 && n[0] == 'C' && int.TryParse(n.Substring(1), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var id)
+                ? id
+                : 0;
+        }
+
+        // ------------------------------------------------------------------ small live parts
+
+        /// <summary>The search plate lit while the field has focus; the typed query's face (the field's own glyphs and the
+        /// mirror together) Barlow while it holds a digit, the caption face otherwise.</summary>
+        sealed class HallCzFocus : MonoBehaviour
+        {
+            public InputField Field;
+            public CosmosPlate Plate;
+            public Text Typed, Shown;
+            public Font Words, Figures;
+            string _seen;
+
+            void LateUpdate()
+            {
+                if (Field == null) return;
+                if (Plate != null) Plate.Lit = Field.isFocused;
+                var q = Field.text ?? "";
+                if (q == _seen) return;
+                _seen = q;
+                var f = HallCzHasDigit(q) ? Figures : Words;
+                if (f == null) return;
+                if (Typed != null && Typed.font != f) Typed.font = f;
+                if (Shown != null && Shown.font != f) Shown.font = f;
+            }
+        }
+
+        /// <summary>The status line's face follows its words: Barlow figures while they hold a digit, the caption face otherwise
+        /// (CzKit's FigureFace rule for one-liners with a dot). The two faces are resolved once, when the line is dressed:
+        /// <see cref="Follow"/> runs on every hall tick (HallStatusApply) and MenuV6Art.Font builds its cache key per call.</summary>
+        sealed class HallCzStatusFace : MonoBehaviour
+        {
+            public Font Words, Figures;
+
+            /// <summary>The face for the current words; <paramref name="refit"/> fits the line again after a change of face.</summary>
+            public void Follow(Text t, bool refit)
+            {
+                if (t == null) return;
+                var want = HallCzHasDigit(t.text) ? Figures : Words;
+                if (want == null || t.font == want) return;
+                t.font = want;
+                if (refit && t.TryGetComponent(out DuelTextFit fit)) fit.Refit();
+            }
+        }
+
+        /// <summary>SAVE's gold plate lit while its press shows (HallTick drives the stone "Pressed" shot's alpha, now hidden).</summary>
+        sealed class HallCzPress : MonoBehaviour
+        {
+            public Image Press;
+            public CosmosPlate Plate;
+
+            void LateUpdate()
+            {
+                if (Plate != null) Plate.Lit = Press != null && Press.color.a > .08f;
+            }
+        }
+
+        /// <summary>The header lines' universe colours, mapped from the colour the Stone sets (a no-op write while it stands)
+        /// as the mesh is built; runs before the keyline, which keeps its own ink.</summary>
+        [DisallowMultipleComponent]
+        sealed class HallCzRecolor : BaseMeshEffect
+        {
+            public Func<Color, Color> Map;
+
+            public override void ModifyMesh(VertexHelper vh)
+            {
+                if (!IsActive() || Map == null || graphic == null) return;
+                var to = Map(graphic.color);
+                var v = new UIVertex();
+                for (var i = 0; i < vh.currentVertCount; i++)
+                {
+                    vh.PopulateUIVertex(ref v, i);
+                    v.color = new Color(to.r, to.g, to.b, v.color.a / 255f);
+                    vh.SetUIVertex(v, i);
+                }
+            }
+        }
+
+        /// <summary>A shape strip colour key as a small chamfered mark in its own hue: the shot sprite's flat fill sampled at its
+        /// centre (the card-frame colour the page drew), so no colour is retyped here.</summary>
+        sealed class HallCzKey : MaskableGraphic
+        {
+            public Sprite Source;
+            public float Chamfer = 3f;
+
+            public override Texture mainTexture => Source != null ? Source.texture : s_WhiteTexture;
+
+            protected override void OnPopulateMesh(VertexHelper vh)
+            {
+                vh.Clear();
+                var r = rectTransform.rect;
+                if (r.width < 1f || r.height < 1f) return;
+                var uv = new Vector2(.5f, .5f);
+                if (Source != null)
+                {
+                    var o = UnityEngine.Sprites.DataUtility.GetOuterUV(Source);
+                    uv = new Vector2((o.x + o.z) * .5f, (o.y + o.w) * .5f);
+                }
+
+                var c = Mathf.Min(Chamfer, Mathf.Min(r.width, r.height) * .3f);
+                var col = (Color32)color;
+                vh.AddVert(r.center, col, uv);
+                var pts = new[]
+                {
+                    new Vector2(r.xMin + c, r.yMin), new Vector2(r.xMax - c, r.yMin), new Vector2(r.xMax, r.yMin + c),
+                    new Vector2(r.xMax, r.yMax - c), new Vector2(r.xMax - c, r.yMax), new Vector2(r.xMin + c, r.yMax),
+                    new Vector2(r.xMin, r.yMax - c), new Vector2(r.xMin, r.yMin + c)
+                };
+                foreach (var p in pts) vh.AddVert(p, col, uv);
+                for (var i = 0; i < pts.Length; i++) vh.AddTriangle(0, 1 + i, 1 + (i + 1) % pts.Length);
+            }
+        }
+    }
+}

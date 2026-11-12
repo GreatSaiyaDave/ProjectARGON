@@ -42,6 +42,9 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>P5: the hall's safe-area bands (portrait: the header, the thumb band).</summary>
         public SafeArea Safe { get; internal set; }
 
+        /// <summary>P5: the hall stands in the universe's sky (BuildCosmos succeeded; false on the stone hall and on its fallback).</summary>
+        public bool Universe { get; private set; }
+
         /// <summary>Menu seconds at the open; <see cref="Now"/> is the hall's own time since then.</summary>
         public double T0 { get; private set; }
 
@@ -164,6 +167,7 @@ namespace WRLDZ.UI.MenuV6
                 CosmosSky.Build(Stage, stageRect, lay);
                 var sh = CosmosShaders.Get(TeslaCracks.ShaderName);
                 if (sh != null) TeslaCracks.Create(Stage, sh, stageRect, lay, !WrldzTheme.BatterySaver);
+                Universe = true;   // P5: only the success path (the fallback's Destroy of "Cosmos" waits for the frame's end)
                 return true;
             }
             catch (Exception ex)

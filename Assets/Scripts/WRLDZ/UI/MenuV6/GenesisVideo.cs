@@ -89,7 +89,7 @@ namespace WRLDZ.UI.MenuV6
 
         public void Fit(float k) => transform.localScale = new Vector3(k, k, 1f);
 
-        float _fadeT0 = float.NaN, _fadeDur;
+        float _fadeT0 = float.NaN, _fadeDur, _fadeFrom = 1f;
 
         /// <summary>P3: keep the last decoded frame on screen and fade it out over <paramref name="dur"/> s of real time, then
         /// destroy this object (TitleStage's video → live handover: the decoder's shadow loss eases out instead of
@@ -103,13 +103,30 @@ namespace WRLDZ.UI.MenuV6
             return true;
         }
 
+        /// <summary>P5: a running <see cref="HoldAndFade"/> finishes within <paramref name="dur"/> s from the alpha it has
+        /// reached (the universe title's TOUCH: the held frame clears before the flash's glow rises over it).</summary>
+        public void FadeOutWithin(float dur)
+        {
+            if (float.IsNaN(_fadeT0) || _img == null) return;
+            var a = _img.color.a;
+            if (dur <= 0f || a <= 0f)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            _fadeFrom = a;
+            _fadeT0 = Time.unscaledTime;
+            _fadeDur = dur;
+        }
+
         void Update()
         {
             if (_vp == null) return;
             if (!float.IsNaN(_fadeT0))
             {
                 var k = (float)MenuV6Math.InOut((Time.unscaledTime - _fadeT0) / _fadeDur);
-                if (_img != null) _img.color = new Color(1f, 1f, 1f, 1f - k);
+                if (_img != null) _img.color = new Color(1f, 1f, 1f, _fadeFrom * (1f - k));
                 if (k >= 1f) Destroy(gameObject);
                 return;
             }

@@ -1024,6 +1024,7 @@ namespace WRLDZ.UI.Shell
             host.transform.SetParent(phase, false);
             FloatingPanel.Place(host.GetComponent<RectTransform>(), 0f, 0f, 1f, 1f);
             st.DeckMenuHost = host;
+            PopCzPopup(st, host);   // P5: universe look (DeckCollectionScreen.CosmosPopups.cs)
 
             var dim = new GameObject("Dim", typeof(RectTransform), typeof(Image), typeof(Button));
             dim.transform.SetParent(host.transform, false);
@@ -1097,6 +1098,7 @@ namespace WRLDZ.UI.Shell
             host.transform.SetParent(phase, false);
             FloatingPanel.Place(host.GetComponent<RectTransform>(), 0f, 0f, 1f, 1f);
             st.DeckRenameHost = host;
+            PopCzPopup(st, host);   // P5: universe look (DeckCollectionScreen.CosmosPopups.cs)
 
             var dim = new GameObject("Dim", typeof(RectTransform), typeof(Image), typeof(Button));
             dim.transform.SetParent(host.transform, false);
@@ -1200,6 +1202,7 @@ namespace WRLDZ.UI.Shell
             host.transform.SetParent(phase, false);
             FloatingPanel.Place(host.GetComponent<RectTransform>(), 0f, 0f, 1f, 1f);
             st.DeckRenameHost = host;
+            PopCzPopup(st, host);   // P5: universe look (DeckCollectionScreen.CosmosPopups.cs)
 
             var dim = new GameObject("Dim", typeof(RectTransform), typeof(Image), typeof(Button));
             dim.transform.SetParent(host.transform, false);
@@ -2557,6 +2560,7 @@ namespace WRLDZ.UI.Shell
             var sheet = new GameObject("FilterTray", typeof(RectTransform), typeof(Image));
             sheet.transform.SetParent(phase, false);
             FloatingPanel.Place(sheet.GetComponent<RectTransform>(), 0.03f, 0.06f, 0.97f, ChromeToolY0 - 0.010f);
+            PopCzPopup(st, sheet);   // P5: universe look (DeckCollectionScreen.CosmosPopups.cs)
             var sImg = sheet.GetComponent<Image>();
             HubChrome.PaintPlate(sImg, DuelystUi.Cyan);
             sImg.raycastTarget = true;
@@ -3416,6 +3420,7 @@ namespace WRLDZ.UI.Shell
 
             var dim = new GameObject("LeaveGuard", typeof(RectTransform), typeof(Image), typeof(Button));
             dim.transform.SetParent(host, false);
+            PopCzPopup(st, dim);   // P5: universe look (DeckCollectionScreen.CosmosPopups.cs)
             FloatingPanel.Stretch(dim.GetComponent<RectTransform>());
             var dimImg = dim.GetComponent<Image>();
             dimImg.sprite = UiFoundation.WhiteSprite();

@@ -33,7 +33,7 @@ namespace WRLDZ.UI
     /// FlowChrome primitive inherits it through <see cref="FlowChrome.BeginStep"/>, so a step only
     /// names a state where it deliberately breaks the arc.
     /// </summary>
-    public class BootFlowUI : MonoBehaviour
+    public partial class BootFlowUI : MonoBehaviour
     {
         public const int MinAge = 13;
 
@@ -132,6 +132,7 @@ namespace WRLDZ.UI
             var why = TitleStage.WhyNot(_titleKind);
             _v6Title = why == null;
             if (!_v6Title) Debug.Log("[WRLDZ] Boot: legacy cascade (" + why + ").");
+            BootCzGate();   // P5: this build's look, the universe or the stone (BootFlowUI.Cosmos.cs)
 
             // Genesis is a coroutine cinematic (legacy) / a video (v6), and neither ticks in edit mode: an editor preview
             // or smoke build builds the v6 title's settled idle statically (D9), or the legacy Splash.
@@ -153,6 +154,7 @@ namespace WRLDZ.UI
         {
             var scaler = _canvas != null ? _canvas.GetComponent<CanvasScaler>() : null;
             if (scaler == null) return;
+            if (BootCzScaler(scaler)) return;   // P5: the universe keeps the title's aspect plan on every step (BootFlowUI.Cosmos.cs)
             if (IsV6TitleStep(step)) UiTheme.ApplyForAspect(scaler, MenuAspect.Surface);
             else UiTheme.ApplyPortraitPhone(scaler);
         }
@@ -160,6 +162,7 @@ namespace WRLDZ.UI
         /// <summary>The FlowChrome dressing (tentacles, rails, the ambient motes) is not in the v6.3 title.</summary>
         void ShowBootDressing(bool on)
         {
+            if (BootCzDressing(on)) return;   // P5: no stone dressing in the universe (BootFlowUI.Cosmos.cs)
             var dress = _panelHost != null ? _panelHost.transform.Find("BootDressing") : null;
             if (dress != null) dress.gameObject.SetActive(on);
             var field = _canvas != null ? _canvas.Find("EmberField") : null;
@@ -195,6 +198,7 @@ namespace WRLDZ.UI
                 Debug.LogError("[WRLDZ] Boot title v6 failed; showing the legacy cascade. " + ex);
                 _title = null;
                 _v6Title = false;
+                BootCzOff();   // P5: the legacy cascade is stone (BootFlowUI.Cosmos.cs)
                 ShowBootDressing(true);   // the legacy steps wear the FlowChrome dressing the v6 title hid
                 Go(step);
             }
@@ -264,6 +268,7 @@ namespace WRLDZ.UI
             _step = Step.Done;
             try { WrldzAudio.PlayMillenniumEye(); }
             catch { /* audio optional */ }
+            if (_title != null && _title.CosmosHandoff(() => { DuelDiskMenuUI.DisassembleFromMap = true; MenuEntry.SetColdOpen(); session.GoMainMenu(); })) return true;   // P5: the universe title's puzzle flashes into the menu's (TitleStage.Cosmos.cs)
             if (_title != null) _title.Leave();
             MenuEntry.KeepTitle(_canvas.gameObject, _title);
             session.GoMainMenu();
@@ -312,6 +317,7 @@ namespace WRLDZ.UI
             _stepHost = new GameObject("Step", typeof(RectTransform));
             _stepHost.transform.SetParent(_panelHost.transform, false);
             FlowChrome.Stretch(_stepHost.GetComponent<RectTransform>());
+            BootCzColumn();   // P5: landscape lays the step out in the universe sheets' centred column (BootFlowUI.Cosmos.cs)
 
             switch (step)
             {
@@ -429,6 +435,7 @@ namespace WRLDZ.UI
         void ApplyBootBackdrop(Step step)
         {
             if (_panelHost == null) return;
+            if (BootCzBackdrop()) return;   // P5: the universe's sky instead of the painted art (BootFlowUI.Cosmos.cs)
             Sprite art = step switch
             {
                 // Genesis paints its own cosmos; the void plate is only what sits behind it.
@@ -697,6 +704,7 @@ namespace WRLDZ.UI
             {
                 var ch = _panelHost.transform.GetChild(i);
                 var n = ch.name;
+                if (n == FlowChrome.CosmosBackName) continue;   // P5: the universe's sky is kept across steps (FlowChrome.Cosmos.cs)
                 if (n == "BootBackdrop" || n == "BootBackdropPrev" || n == "BootDressing" ||
                     n == "LivingSky")
                     continue;
@@ -738,6 +746,7 @@ namespace WRLDZ.UI
             if (cg == null) cg = step.AddComponent<CanvasGroup>();
             cg.blocksRaycasts = false;
             cg.interactable = false;
+            if (BootCzRetire(step, cg)) return;   // P5: the title's own sky fades in place over the kept one (BootFlowUI.Cosmos.cs)
             MenuMotion.PlayOn(step, FadeStepOut(step, cg));
         }
 
@@ -1407,6 +1416,7 @@ namespace WRLDZ.UI
         /// </summary>
         void FlashFieldError(params InputField[] fields)
         {
+            if (BootCzFlashFields(fields)) return;   // P5: the glass wells flash carnelian (BootFlowUI.Cosmos.cs)
             if (fields == null) return;
             var stones = new List<BarrierStone>(fields.Length);
             foreach (var f in fields)
@@ -1711,6 +1721,7 @@ namespace WRLDZ.UI
                 });
             if (accept != null)
                 FlowChrome.Place(accept.Rect, 0.08f, 0.04f, 0.92f, 0.16f);
+            BootCzTermsLatch(accept, box);   // P5: the sworn beat on the glass slate (BootFlowUI.Cosmos.cs)
         }
 
         // ── Prologue ────────────────────────────────────────────────────────
@@ -1737,6 +1748,7 @@ namespace WRLDZ.UI
             var rail = HieroglyphBorder.Create(box, HieroglyphBorder.Edge.Bottom, 30f,
                 EldritchPalette.WithAlpha(EldritchPalette.EldritchViolet, 0.85f), 2.0f);
             if (rail != null) rail.SetIntensity(1.4f);
+            BootCzPrologue(box, rail);   // P5: the slate's own window of the universe (BootFlowUI.Cosmos.cs)
 
             var beats = new[]
             {
@@ -1848,6 +1860,7 @@ namespace WRLDZ.UI
         void BuildNaviCard(Transform parent, KuribohTeam team, Sprite portrait,
             float x0, float y0, float x1, float y1, Color tint)
         {
+            if (BootCzNaviCard(parent, team, portrait, x0, y0, x1, y1, tint)) return;   // P5: a glass navi card (BootFlowUI.Cosmos.cs)
             // Rebuilt onto ArcaneButton because the old DuelystUi.BtnSecondary() face was a SLICED
             // sprite, and the rect shaders cannot seal one (ELDRITCH_CONTRACT §10.1) — the rebuild
             // is a precondition for this screen joining the language, not a polish pass.
@@ -2064,6 +2077,7 @@ namespace WRLDZ.UI
                 Go(Step.SpiritMagic);
             });
             FlowChrome.Place(next.GetComponent<RectTransform>(), 0.15f, 0.02f, 0.85f, 0.135f);
+            BootCzGiftSummary(box);   // P5: the ERAZ plate, the gift tiles and the rules well (BootFlowUI.Cosmos.cs)
         }
 
         /// <summary>Gift tiles arrive one at a time, each throwing a little Millennium gold.</summary>
@@ -2156,6 +2170,7 @@ namespace WRLDZ.UI
                 Go(Step.TutorialAsk);
             });
             FlowChrome.Place(next.GetComponent<RectTransform>(), 0.15f, 0.04f, 0.85f, 0.14f);
+            BootCzSpiritMagic(box);   // P5: the six glass light chips (BootFlowUI.Cosmos.cs)
         }
 
         /// <summary>
@@ -2335,6 +2350,7 @@ namespace WRLDZ.UI
 
         void BuildLoadingPanel(string title, string subtitle, SealState seal)
         {
+            if (BootCzLoadingPanel(title, subtitle)) return;   // P5: the Millennium Puzzle and a gold bar (BootFlowUI.Cosmos.cs)
             Header(title, subtitle);
 
             var box = FlowChrome.PanelBox(Panels, "LoadBox", seal);
@@ -2425,6 +2441,7 @@ namespace WRLDZ.UI
         /// </summary>
         void Header(string title, string sub)
         {
+            if (BootCzHeader(title, sub)) return;   // P5: the universe's header lettering (BootFlowUI.Cosmos.cs)
             var plate = FlowChrome.PanelBox(Panels, "Header");
             FlowChrome.Place(plate, 0.06f, 0.86f, 0.94f, 0.98f);
 

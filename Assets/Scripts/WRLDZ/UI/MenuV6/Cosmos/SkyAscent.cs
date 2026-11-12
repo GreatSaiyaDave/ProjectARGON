@@ -21,6 +21,12 @@ namespace WRLDZ.UI.MenuV6
     /// captures). The overlay lives across the scene load (DontDestroyOnLoad) and removes itself; without the menu (a sign-in
     /// bounce) the white simply clears, and if nothing loads the map comes back as it was (<see cref="LoadFailed"/>).
     /// </para>
+    /// <para>
+    /// P5 (owner 2026-11-12, the universe boot title): <see cref="FromTitle"/> is the same hand-off from the title's TOUCH. The
+    /// title's puzzle already rests where the menu's whole puzzle rests (<see cref="RestSquare"/>), so there is no rise and no
+    /// descent strip (the title's own sky stays under the overlay): the clock starts <see cref="TitleLead"/> s before the flash's
+    /// peak, the puzzle charges and flashes from its eye, and the menu loads under the white.
+    /// </para>
     /// </summary>
     public sealed class SkyAscent : MonoBehaviour
     {
@@ -41,6 +47,10 @@ namespace WRLDZ.UI.MenuV6
 
         public const float Peak = ChargeStart + PuzzleRig.FlashAt - (PuzzleRig.AssembleEnd - .1f);
 
+        /// <summary>P5: from the title's TOUCH to the flash's peak (s): the clock of <see cref="FromTitle"/> starts at
+        /// <see cref="TitleStart"/>, just before the glow rises (PuzzleRig.GlowAt from s ≈ 1.80).</summary>
+        public const float TitleLead = .45f, TitleStart = Peak - TitleLead;
+
         /// <summary>The white's fade once the menu's puzzle shows (its own flash tail takes over), and without the menu.</summary>
         public const float ClearMenu = .2f, ClearOther = .45f;
 
@@ -59,9 +69,23 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>The rig's resting yaw at RevealStart (sin(1.0 x 2.2) x 6 deg): the rising puzzle turns to it.</summary>
         public const float FaceYaw = 4.85f;
 
+        /// <summary>P5: the square (stage px, y down) a medallion fills so that its puzzle, facing at <see cref="FaceYaw"/>, draws
+        /// exactly over the menu's whole puzzle at rest (the rest's centre and height through the medallion's own fractions):
+        /// landscape ≈ 822 px centred (962, 494), portrait ≈ 1072 px centred (550, 1033). The universe title places its puzzle
+        /// here, and the rising puzzle ends here.</summary>
+        public static Rect RestSquare(MenuLayoutKind kind)
+        {
+            var rig = kind == MenuLayoutKind.Landscape ? RigLand : RigPort;
+            var side = rig.z / MedalH;
+            var cx = rig.x + (.5f - MedalCx) * side;
+            var cy = rig.y + (.5f - MedalCy) * side;
+            return new Rect(cx - side * .5f, cy - side * .5f, side, side);
+        }
+
         static SkyAscent _live;
 
-        /// <summary>Captures: the time since the tap, held (NaN: real time). Only the part before the flash scrubs.</summary>
+        /// <summary>Captures: the time since the tap, held (NaN: real time). Only the part before the flash scrubs. P5: from the
+        /// title it is the same beat (the title's tap sits at <see cref="TitleStart"/>).</summary>
         public static float ScrubT = float.NaN;
 
         /// <summary>True from <see cref="Begin"/> until the overlay has gone.</summary>
@@ -103,6 +127,11 @@ namespace WRLDZ.UI.MenuV6
         float _s0, _s1, _t0, _s, _scale = 1f, _pitch = 1f;
         bool _land, _holding = true, _lifted, _failed;
 
+        /// <summary>P5: started by the title's TOUCH (<see cref="FromTitle"/>): no strip, the clock from <see cref="TitleStart"/>.</summary>
+        bool _fromTitle;
+
+        float _sStart;
+
         static readonly int CentreId = Shader.PropertyToID("_Centre"), FlashId = Shader.PropertyToID("_Flash"),
             BurstId = Shader.PropertyToID("_Burst"), ChargeId = Shader.PropertyToID("_Charge");
 
@@ -117,7 +146,15 @@ namespace WRLDZ.UI.MenuV6
         /// scene load) under the white. <paramref name="from"/>: the button's puzzle (its rect is where the rising puzzle
         /// starts; null: no rising puzzle). Null when it cannot run (edit mode, or it failed to build: the caller keeps its own
         /// way to the menu); the running one when one is already running.</summary>
-        public static SkyAscent Begin(RectTransform from, Action load)
+        public static SkyAscent Begin(RectTransform from, Action load) => Launch(from, load, false);
+
+        /// <summary>P5: at the universe title's TOUCH: <paramref name="from"/> is the title's puzzle, already at
+        /// <see cref="RestSquare"/>; no strip, the charge and the flash ≈ <see cref="TitleLead"/> s after the tap, then
+        /// <paramref name="load"/> under the white. Null when it cannot run (the title then takes its D8 hand-off); the running
+        /// one when one is already running.</summary>
+        public static SkyAscent FromTitle(RectTransform from, Action load) => Launch(from, load, true);
+
+        static SkyAscent Launch(RectTransform from, Action load, bool fromTitle)
         {
             if (!Application.isPlaying) return null;
             if (_live != null) return _live;
@@ -129,6 +166,8 @@ namespace WRLDZ.UI.MenuV6
                 a = canvas.gameObject.AddComponent<SkyAscent>();
                 a._load = load;
                 a._from = from;
+                a._fromTitle = fromTitle;
+                a._sStart = fromTitle ? TitleStart : 0f;
                 a.Build(canvas);
                 _live = a;
                 a.StartCoroutine(a.Run());
@@ -153,17 +192,21 @@ namespace WRLDZ.UI.MenuV6
             _stage = _land ? MenuAspect.LandStage : new Vector2(1080f, 2340f);
             var kind = _land ? MenuLayoutKind.Landscape : MenuLayoutKind.Portrait;
 
-            // the sky: one stage covering the screen (LateUpdate), its strip parked past the top (the descent's end)
-            _frame = new GameObject("SkyFrame", typeof(RectTransform)).GetComponent<RectTransform>();
-            _frame.SetParent(canvas, false);
-            _frame.anchorMin = _frame.anchorMax = new Vector2(.5f, .5f);
-            _frame.pivot = new Vector2(.5f, .5f);
-            _frame.sizeDelta = _stage;
-            _skyGroup = _frame.gameObject.AddComponent<CanvasGroup>();
-            _skyGroup.blocksRaycasts = false;
-            _skyGroup.interactable = false;
-            _strip = SkyDescent.BuildStrip(_frame, _stage, kind);
-            _strip.anchoredPosition = new Vector2(0f, StripTravel);
+            // the sky: one stage covering the screen (LateUpdate), its strip parked past the top (the descent's end). P5: not
+            // from the title, which already shows the universe under the overlay
+            if (!_fromTitle)
+            {
+                _frame = new GameObject("SkyFrame", typeof(RectTransform)).GetComponent<RectTransform>();
+                _frame.SetParent(canvas, false);
+                _frame.anchorMin = _frame.anchorMax = new Vector2(.5f, .5f);
+                _frame.pivot = new Vector2(.5f, .5f);
+                _frame.sizeDelta = _stage;
+                _skyGroup = _frame.gameObject.AddComponent<CanvasGroup>();
+                _skyGroup.blocksRaycasts = false;
+                _skyGroup.interactable = false;
+                _strip = SkyDescent.BuildStrip(_frame, _stage, kind);
+                _strip.anchoredPosition = new Vector2(0f, StripTravel);
+            }
 
             // over the sky: the rising puzzle, then the flash's burst from its eye
             _layer = new GameObject("AscentLayer", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -216,7 +259,7 @@ namespace WRLDZ.UI.MenuV6
 
         float StripTravel => _stage.y * (SkyDescent.AirTop + SkyDescent.AirK);
 
-        float Now => !float.IsNaN(ScrubT) ? ScrubT : Time.unscaledTime - _t0;
+        float Now => !float.IsNaN(ScrubT) ? ScrubT : _sStart + (Time.unscaledTime - _t0);
 
         /// <summary>The rising puzzle's two places (in the layer's units): the button's medallion as the map draws it, and the
         /// texture that puts the medallion's puzzle over the menu's resting puzzle (the menu's stage fits its canvas whole,
@@ -231,10 +274,10 @@ namespace WRLDZ.UI.MenuV6
             RectTransformUtility.ScreenPointToLocalPointInRectangle(_layer, c[2], null, out var hi);
             _s0 = Mathf.Max(8f, Mathf.Min(Mathf.Abs(hi.x - lo.x), Mathf.Abs(hi.y - lo.y)));
 
-            var rig = _land ? RigLand : RigPort;
-            var side = rig.z / MedalH;   // stage px
-            var cx = rig.x + (.5f - MedalCx) * side;
-            var cy = rig.y + (.5f - MedalCy) * side;
+            var rest = RestSquare(_land ? MenuLayoutKind.Landscape : MenuLayoutKind.Portrait);
+            var side = rest.width;   // stage px
+            var cx = rest.center.x;
+            var cy = rest.center.y;
             var k = MenuAspect.StageScale(_canvas, _stage);
             _p1 = new Vector2((cx - _stage.x * .5f) * k, (_stage.y * .5f - cy) * k);
             _s1 = side * k;
@@ -325,7 +368,7 @@ namespace WRLDZ.UI.MenuV6
         IEnumerator Run()
         {
             _t0 = Time.unscaledTime;
-            Apply(0f);
+            Apply(_sStart);
             // one frame: the canvases lay out, then the button's rect can be read
             yield return null;
             ResolveRects();
@@ -349,6 +392,10 @@ namespace WRLDZ.UI.MenuV6
             var threw = false;
             void OnLoaded(Scene sc, LoadSceneMode m) => loaded = true;
             SceneManager.sceneLoaded += OnLoaded;
+            // P5: a loader may rebuild the menu where it is (the title's capture: no scene loads); a menu rig that was not
+            // there before the load counts as the menu. Neither the boot scene nor the map has one, so the real loads wait
+            // for their scene as before
+            var rigBefore = _fromTitle ? FindAnyObjectByType<PuzzleRig>() : null;
             try
             {
                 _load?.Invoke();
@@ -361,10 +408,16 @@ namespace WRLDZ.UI.MenuV6
             }
 
             var w = Time.unscaledTime;
-            while (!loaded && !threw && Time.unscaledTime - w < 6f) yield return null;
+            var inPlace = NewMenuRig(rigBefore);
+            while (!loaded && !threw && !inPlace && Time.unscaledTime - w < 6f)
+            {
+                yield return null;
+                inPlace = NewMenuRig(rigBefore);
+            }
+
             SceneManager.sceneLoaded -= OnLoaded;
-            _failed = threw || !loaded;
-            var menu = loaded && SceneManager.GetActiveScene().name == WRLDZ.Core.AppSession.SceneMainMenu;
+            _failed = threw || (!loaded && !inPlace);
+            var menu = inPlace || (loaded && SceneManager.GetActiveScene().name == WRLDZ.Core.AppSession.SceneMainMenu);
 
             // the menu's first frames (its builds) stay under the white: three calm frames (at most 1.2 s), then its puzzle drawing
             // (at most 2 s more: its shaders may still compile)
@@ -400,6 +453,14 @@ namespace WRLDZ.UI.MenuV6
             }
 
             Destroy(gameObject);
+        }
+
+        /// <summary>P5: from the title only, a menu rig the load built in place (one that is not <paramref name="before"/>).</summary>
+        bool NewMenuRig(PuzzleRig before)
+        {
+            if (!_fromTitle) return false;
+            var rig = FindAnyObjectByType<PuzzleRig>();
+            return rig != null && rig != before;
         }
 
         void LateUpdate()
