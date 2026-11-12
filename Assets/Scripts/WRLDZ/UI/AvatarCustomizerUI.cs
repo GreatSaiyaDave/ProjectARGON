@@ -98,7 +98,7 @@ namespace WRLDZ.UI
             if (existing != null) return existing;
             var go = new GameObject("AvatarCustomizerUI");
             if (parent != null) go.transform.SetParent(parent, false);
-            DontDestroyOnLoad(go); // survives scene hops so save callback stays valid
+            else DontDestroyOnLoad(go); // survives scene hops so save callback stays valid (a child goes with its parent)
             return go.AddComponent<AvatarCustomizerUI>();
         }
 
@@ -114,12 +114,14 @@ namespace WRLDZ.UI
             _canvasRoot = canvasGo.transform;
             BuildSheets();
             HideAllNow();
+            CosmosAwake();   // Q9m: the back key (AvatarCustomizerUI.Cosmos.cs)
         }
 
         /// <summary>Rebuild both screens for the current aspect (also when the window flips between landscape and portrait).</summary>
         void BuildSheets()
         {
             if (_preview3d != null) _preview3d.transform.SetParent(_canvasRoot, false);   // keep the body while the sheets go
+            CosmosBegin();   // Q9m: the universe or the sanctuary, decided once per build
             if (_profileSheet != null) Destroy(_profileSheet);
             if (_customizerSheet != null) Destroy(_customizerSheet);
             BuildProfileSheet();
@@ -159,6 +161,7 @@ namespace WRLDZ.UI
         public void OpenProfile(Action onSaved = null)
         {
             StopAllCoroutines();
+            CosmosFlip();
             _onSaved = onSaved;
             LoadDraftFromSession();
             ShowProfile(true);
@@ -167,6 +170,7 @@ namespace WRLDZ.UI
         public void OpenCustomizer(Action onSaved = null)
         {
             StopAllCoroutines();
+            CosmosFlip();
             _onSaved = onSaved;
             StreamingSprite.ClearCache("WRLDZ/Avatar/clothes/");
             LoadDraftFromSession();
@@ -209,6 +213,7 @@ namespace WRLDZ.UI
                 if (s.activeSelf && isActiveAndEnabled) StartCoroutine(SheetOut(s));
                 else s.SetActive(false);
             }
+            CosmosBackOut();
         }
 
         void HideAllNow()
@@ -224,6 +229,7 @@ namespace WRLDZ.UI
             if (sheet == null) return;
             sheet.SetActive(true);
             if (_preview3d != null) _preview3d.gameObject.SetActive(true);
+            CosmosBackIn(animate);
             var g = MenuMotion.EnsureGroup(sheet);
             if (!animate || !isActiveAndEnabled) { g.alpha = 1f; g.blocksRaycasts = g.interactable = true; return; }
             StartCoroutine(MenuMotion.Fade(g, 0f, 1f, 0.28f));
@@ -293,6 +299,7 @@ namespace WRLDZ.UI
             var fit = stage.gameObject.AddComponent<CzStageFit>();
             fit.Reference = _landscape ? new Vector2(1920f, 1080f) : new Vector2(1080f, 2340f);
             fit.FitNow();
+            if (CosmosStage(bg)) return stage;   // Q9m: the shared universe shows through (no stone room)
             var room = CzKit.Room;
             if (room != null)
             {
@@ -397,6 +404,8 @@ namespace WRLDZ.UI
                 _rDetail = new Rect(36f, 2146f, 1008f, 162f);
             }
 
+            CosmosLayoutCustomize(stage);   // Q9m
+
             // the right-hand panel host (rebuilt per category) and the detail strip
             _rightHost = CzKit.Node(stage, "RightPanel");
             CzKit.Place(_rightHost, _rRight.x, _rRight.y, _rRight.width, _rRight.height);
@@ -413,6 +422,7 @@ namespace WRLDZ.UI
             if (_landscape) CzKit.Place(_toast, 700f, 940f, 520f, 40f); else CzKit.Place(_toast, 200f, 1090f, 680f, 52f);
             TextFx.HardDrop(_toast, new Color(0f, 0f, 0f, 0.9f), new Vector2(0f, 2f));
             _toast.color = new Color(1f, 1f, 1f, 0f);
+            CosmosDressCustomize(stage);
         }
 
         void BuildStageControls(RectTransform stage, float lx, float ly, float rx, float ry, float d, float chipX, float chipY, float chipW, float chipH)
@@ -437,6 +447,7 @@ namespace WRLDZ.UI
 
         void RefreshViewChips()
         {
+            if (CzKit.Cosmos) { CosmosViewChips(); return; }
             var cur = _preview3d != null ? _preview3d.CurrentFocus : AvatarPreview3d.Focus.Full;
             foreach (var (b, f) in _viewChips)
             {
@@ -529,6 +540,7 @@ namespace WRLDZ.UI
                 }
                 content.sizeDelta = new Vector2(x, 0f);
             }
+            CosmosRail();
         }
 
         void RailRow(Cat cat, string name, string caption, float y)
@@ -642,9 +654,10 @@ namespace WRLDZ.UI
             y += 12f * _k;
             var content = CzKit.Scroll(_rightHost, "Options", 0f, y, w, _rRight.height - y, out _optionScroll, new Color(CzKit.Pylon.r, CzKit.Pylon.g, CzKit.Pylon.b, 1f));
             _optionHost = content;
-            _flow = new CzFlow(content, w - 6f, _k);
+            _flow = new CzFlow(content, w - 6f - 2f * CzKit.ScrollPad, _k);
             BuildEditor();
             _flow.Finish();
+            if (CzKit.Cosmos) CzKit.Sweep(_rightHost);
             _optionScroll.verticalNormalizedPosition = 1f;
             UpdateLabels();
         }
@@ -656,9 +669,10 @@ namespace WRLDZ.UI
             var keep = _optionScroll != null ? _optionScroll.verticalNormalizedPosition : 1f;
             ReleaseCardMats();
             CzKit.Clear(_optionHost);
-            _flow = new CzFlow(_optionHost, _rRight.width - 6f, _k) { NoReveal = true };
+            _flow = new CzFlow(_optionHost, _rRight.width - 6f - 2f * CzKit.ScrollPad, _k) { NoReveal = true };
             BuildEditor();
             _flow.Finish();
+            if (CzKit.Cosmos) CzKit.Sweep(_optionHost);
             Canvas.ForceUpdateCanvases();
             if (_optionScroll != null) _optionScroll.verticalNormalizedPosition = keep;
             UpdateLabels();
@@ -682,6 +696,7 @@ namespace WRLDZ.UI
             if (_detailName != null) _detailName.text = name;
             if (_detailBlurb != null) _detailBlurb.text = blurb;
             if (_detailMeta != null) _detailMeta.text = string.IsNullOrEmpty(meta) ? decks : meta + "   ·   " + decks;
+            CosmosLabels();
         }
 
         void ApplyPreview()
@@ -901,6 +916,7 @@ namespace WRLDZ.UI
 
             BuildIdentity(left, k);
             BuildRecord(right, k);
+            CosmosDressProfile(stage, left, right);
         }
 
         void OpenCustomizerFromProfile()
@@ -1071,6 +1087,7 @@ namespace WRLDZ.UI
             if (_statCards != null) _statCards.text = acc.cardsCollected.ToString("N0");
             if (_statPath != null) _statPath.text = acc.pathKm < 10f ? acc.pathKm.ToString("0.0") : acc.pathKm.ToString("N0");
             if (_statSe != null) _statSe.text = (p != null ? p.setEnergy : 0).ToString("N0");
+            CosmosProfileRefresh();
         }
     }
 }

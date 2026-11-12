@@ -15,7 +15,7 @@ namespace WRLDZ.UI
     /// Every widget is placed in stage pixels (origin top-left, y down) inside a container whose units are those
     /// pixels (<see cref="CzStageFit"/>), so a layout reads like the 1920x1080 / 1080x2340 plan it came from.
     /// </summary>
-    public static class CzKit
+    public static partial class CzKit
     {
         // ------------------------------------------------------------------ palette
         public static readonly Color Kem = WrldzAnimePalette.Kem;
@@ -153,6 +153,13 @@ namespace WRLDZ.UI
 
         public static Text Txt(Transform parent, string name, string s, Font font, int size, Color c, TextAnchor a, float track = 0f, bool wrap = false)
         {
+            var t = TxtStone(parent, name, s, font, size, c, a, wrap, track);
+            if (Cosmos) CosmosLetter(t, font, size, c, track, wrap);   // Q9m: the universe lettering (CustomizerKit.Cosmos.cs)
+            return t;
+        }
+
+        static Text TxtStone(Transform parent, string name, string s, Font font, int size, Color c, TextAnchor a, bool wrap = false, float track = 0f)
+        {
             var go = new GameObject(name, typeof(RectTransform), typeof(Text));
             go.transform.SetParent(parent, false);
             var t = go.GetComponent<Text>();
@@ -173,6 +180,17 @@ namespace WRLDZ.UI
         /// <summary>The DUEL word's three hard gold bands + the hard ink drop: screen titles.</summary>
         public static Text Title(Transform parent, string s, int size)
         {
+            if (Cosmos)
+            {
+                // Q9m: the universe header title (the sheets' HeadSize, fitted to its box)
+                var tt = TxtStone(parent, "Title", s, Display, size, Color.white, TextAnchor.MiddleCenter);
+                var px = Mathf.Max(size, CosmosPaint.HeadSize(CosmosPort));
+                AnimeType.Title(tt, px, AnimeType.KeyTitle, tracking: 2f);
+                tt.resizeTextForBestFit = false;
+                AnimeFit.Attach(tt, px, Mathf.RoundToInt(px * .6f));
+                return tt;
+            }
+
             var t = Txt(parent, "Title", s, Display, size, Color.white, TextAnchor.MiddleCenter, size * 0.08f);
             TextFx.HardDrop(t, new Color(0f, 0f, 0f, 0.85f), new Vector2(0f, 3f));
             TextFx.Bands(t, new List<(Color, float, float)>
@@ -185,6 +203,7 @@ namespace WRLDZ.UI
         /// <summary>A dark basalt slate (rl_plate, bevel lit from the upper left).</summary>
         public static Image Slate(Transform parent, string name, Color tint, bool raycast = false)
         {
+            if (Cosmos) return CosmosSlate(parent, name, tint, raycast);   // Q9m
             var sp = Plate;
             var im = Img(parent, name, sp, sp != null ? tint : new Color(0.11f, 0.10f, 0.13f, tint.a), raycast);
             return im;
@@ -193,6 +212,7 @@ namespace WRLDZ.UI
         /// <summary>The gold niche frame stretched over its parent (outset px around the parent's rect).</summary>
         public static Image GoldFrame(Transform parent, float outset = 3f, float ppuMul = 2.4f, float alpha = 1f)
         {
+            if (Cosmos) return CosmosFrame(parent, outset, alpha);   // Q9m: a lit plate / a glass slate instead
             var sp = Frame;
             var im = Img(parent, "GoldFrame", sp, new Color(1f, 1f, 1f, alpha), false, ppuMul);
             if (sp == null) { im.color = new Color(Gold.r, Gold.g, Gold.b, 0f); }
@@ -202,6 +222,7 @@ namespace WRLDZ.UI
 
         public static Image GoldRule(Transform parent, float x, float y, float w, float alpha = 1f)
         {
+            if (Cosmos) return CosmosRule(parent, x, y, w, alpha);   // Q9m
             var sp = Rule;
             var im = Img(parent, "Rule", sp, sp != null ? new Color(1f, 1f, 1f, alpha) : new Color(Gold.r, Gold.g, Gold.b, alpha));
             Place(im, x, y, w, 5f);
@@ -214,6 +235,7 @@ namespace WRLDZ.UI
 
         public static Button Btn(Transform parent, string name, float x, float y, float w, float h, string label, Kind kind, Action click, int size = 24)
         {
+            if (Cosmos) return CosmosBtn(parent, name, x, y, w, h, label, kind, click, size);   // Q9m
             var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var bg = go.GetComponent<Image>();
@@ -258,6 +280,7 @@ namespace WRLDZ.UI
         /// <summary>A round icon button on a gold ring (the stage's turn arrows).</summary>
         public static Button Round(Transform parent, string name, float cx, float cy, float d, string glyph, Action click)
         {
+            if (Cosmos) return CosmosRound(parent, name, cx, cy, d, glyph, click);   // Q9m
             var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var bg = go.GetComponent<Image>();
@@ -279,6 +302,7 @@ namespace WRLDZ.UI
         /// <summary>A text tab (sub-category): caps with tracking; the selected one is gold with a gold rule under it.</summary>
         public static Button Chip(Transform parent, float x, float y, float h, string label, bool selected, Action click, int size, out float width)
         {
+            if (Cosmos) return CosmosChip(parent, x, y, h, label, selected, click, size, out width);   // Q9m
             var go = new GameObject("Chip_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var bg = go.GetComponent<Image>();
@@ -316,6 +340,7 @@ namespace WRLDZ.UI
         public static Button Card(Transform parent, string name, float x, float y, float w, float h, Sprite pic, string label,
             bool selected, Action click, Color? picTint = null, string tag = null, int labelSize = 16)
         {
+            if (Cosmos) return CosmosCard(parent, name, x, y, w, h, pic, label, selected, click, picTint, tag, labelSize);   // Q9m
             var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var bg = go.GetComponent<Image>();
@@ -395,6 +420,7 @@ namespace WRLDZ.UI
             b.onClick.AddListener(() => click?.Invoke());
             var hv = go.AddComponent<CzHover>();
             hv.HoverScale = 1.10f;
+            if (Cosmos) CosmosSwatchDress(b, selected);   // Q9m
             return b;
         }
 
@@ -449,6 +475,7 @@ namespace WRLDZ.UI
                 if (fmt != null) val.text = fmt(v);
                 changed?.Invoke(v);
             });
+            if (Cosmos) CosmosSliderDress(s, val, size);
             return s;
         }
 
@@ -462,7 +489,7 @@ namespace WRLDZ.UI
             vp.gameObject.AddComponent<RectMask2D>();
             var content = Node(vp.transform, "Content");
             content.anchorMin = new Vector2(0f, 1f); content.anchorMax = new Vector2(1f, 1f); content.pivot = new Vector2(0.5f, 1f);
-            content.sizeDelta = new Vector2(0f, h); content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(Cosmos ? -2f * ScrollPad : 0f, h); content.anchoredPosition = Vector2.zero;   // Q9m: lit edges stay inside the mask
             sr = vp.gameObject.AddComponent<ScrollRect>();
             sr.viewport = vp.rectTransform; sr.content = content;
             sr.horizontal = false; sr.vertical = true;
@@ -470,6 +497,7 @@ namespace WRLDZ.UI
             sr.inertia = true; sr.decelerationRate = 0.12f; sr.scrollSensitivity = 36f;
             if (lip.HasValue)
             {
+                if (Cosmos) lip = new Color(CosmosPaint.GlassFill.r, CosmosPaint.GlassFill.g, CosmosPaint.GlassFill.b, 1f);   // Q9m
                 var f = Img(vp.transform, "MoreLip", VFade(), lip.Value);
                 f.rectTransform.anchorMin = new Vector2(0f, 0f); f.rectTransform.anchorMax = new Vector2(1f, 0f);
                 f.rectTransform.pivot = new Vector2(0.5f, 0f); f.rectTransform.sizeDelta = new Vector2(0f, 34f);
@@ -592,6 +620,7 @@ namespace WRLDZ.UI
             _s = Mathf.Lerp(_s, _down ? PressScale : _over ? HoverScale : 1f, a);
             _k = Mathf.Lerp(_k, _over ? 1f : 0f, a);
             transform.localScale = new Vector3(_s, _s, 1f);
+            if (CzKit.Cosmos) return;   // Q9m: a lettered word keeps its colour; the plate shows the light (CosmosPlateHover)
             if (Label != null) Label.color = Color.Lerp(LabelRest, LabelHover, _k);
             if (Glow != null) { var c = Glow.color; c.a = Mathf.Lerp(GlowRest, GlowHover, _k); Glow.color = c; }
         }

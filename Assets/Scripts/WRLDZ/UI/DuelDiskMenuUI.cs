@@ -80,6 +80,14 @@ namespace WRLDZ.UI
         /// <summary>One back press: the top sheet's Close, else the popover's STAY (its own close), else nothing.</summary>
         bool BackStep()
         {
+            // Q9m: PROFILE / CUSTOMIZE take the key themselves (their confirm, then CUSTOMIZE, then PROFILE); nothing under
+            // them closes or walks to the map on the same press
+            if (AvatarCustomizerUI.IsUp || AvatarCustomizerUI.LastBackFrame == Time.frameCount)
+            {
+                if (Back != null) Back.Mark("avatar");
+                return true;
+            }
+
             if (_bag != null)
             {
                 _bag.Close();
@@ -140,6 +148,7 @@ namespace WRLDZ.UI
         {
             if (_sheet != null || _popoverHost != null) return true;
             if (_bag != null) return true;   // Q2: the 3D bag
+            if (AvatarCustomizerUI.IsUp) return true;   // Q9m: PROFILE / CUSTOMIZE
             if (_hubShell == null || _hubShell.Root == null || _hubShell.ModalHost == null) return false;
             return _hubShell.Root.gameObject.activeInHierarchy && _hubShell.ModalHost.childCount > 0;
         }
@@ -989,7 +998,12 @@ namespace WRLDZ.UI
             ui.OpenProfile(() =>
             {
                 AppSession.Ensure().RefreshFromStore();
-                Toast("Avatar saved. Re-open hub to refresh header portrait.");
+                // Q9m: the profile card shows the saved look at once (the old toast sat under the customizer, unseen)
+                var look = AppSession.Ensure().Account?.avatar;
+                if (look != null && MenuCanvas != null)   // the v6 card and the legacy hub's header both hold it under "FaceHost"
+                    foreach (var pv in MenuCanvas.GetComponentsInChildren<AvatarPortraitView>(true))
+                        if (pv.transform.parent != null && pv.transform.parent.name == "FaceHost")
+                            pv.Apply(look);
             });
         }
 
