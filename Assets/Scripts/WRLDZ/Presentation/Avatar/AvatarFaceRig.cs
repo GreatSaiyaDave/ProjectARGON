@@ -57,8 +57,13 @@ namespace WRLDZ.Presentation
         /// A fitted card's skinning: the face skin is not rigid to the head (the front of the face carries 6-37 % Neck
         /// weight), so a card that only rides the Head bone slides against the skin whenever the head pitches against
         /// the neck (idle, duel beats). Each card vertex keeps the bone weights of the skin triangle under it, and
-        /// <see cref="Follow"/> moves the vertices with non-Head weight by those bones' motion since the fit
-        /// (linear-blend skinning in the card's own frame; the Head share is the card's parenting itself).
+        /// <see cref="Follow"/> skins the vertices with non-Head weight the way the body skins its own: from the bind pose
+        /// (2026-11-12). Each such vertex is stored as a point of the body mesh's bind space (<see cref="Bind"/>) and is
+        /// placed every frame by the blend of its bones' skinning matrices, in the card's own frame; the Head's share is
+        /// the card's parenting. (Blending each bone's motion since the fit instead was exact only for a fit taken with
+        /// the head resting on the neck: a fit while the head was turned against the neck - turned to the Duel Disk in the
+        /// customizer, then BACK to PROFILE - left the mouth and eyes up to 14 mm under the skin once the head came back
+        /// round: a bare face.)
         /// </summary>
         sealed class CardFollow
         {
@@ -68,12 +73,13 @@ namespace WRLDZ.Presentation
             public int[] Index;                 // the vertices that carry a non-Head weight
             public int[] Bone;                  // 3 per entry: slots in _followBones (-1 = none)
             public float[] Weight;              // 3 per entry
-            public Matrix4x4 CardAtFit;         // the card's localToWorld at the fit
-            public Matrix4x4[] Last;            // per follow bone: the last applied motion
+            public Vector3[] Bind;              // per entry: the vertex as a point of the body mesh's bind space
+            public Matrix4x4 HeadSkin;          // the Head's skinning matrix in the card's frame (constant: the card rides the Head)
+            public Matrix4x4[] Last;            // per follow bone: the last skinning matrix applied (card frame)
         }
         readonly List<CardFollow> _follow = new();
         readonly List<Transform> _followBones = new();
-        readonly List<Matrix4x4> _followBind = new();   // each follow bone's worldToLocal at the fit
+        readonly List<Matrix4x4> _followBind = new();   // each follow bone's bind pose (the body mesh's bindposes entry)
         readonly List<GameObject> _quads = new();
         readonly List<Material> _owned = new();
         Shader _shader;
@@ -110,9 +116,49 @@ namespace WRLDZ.Presentation
         {
             if (_head == head && _female == female && _quads.Count > 0) return;
             _head = head; _female = female; _body = transform;
+            _restFwdL = Vector3.zero;   // a new head: measure its rest frame again (FaceAxes)
             _rng ??= new System.Random(GetEntityId().GetHashCode());
             _nextBlink = 0.8f + (float)_rng.NextDouble() * 2.5f;
             Rebuild();
+        }
+
+        /// <summary>
+        /// The frame the features are placed in (2026-11-12): the body's right / up / forward as the Head bone carries them
+        /// at rest, turned with the head as it is now. The placement is "in the body's frame around the head bone", which
+        /// only holds while the head rests on the body; the live body axes were read instead, so a face built while the head
+        /// was turned (a restyle mid-idle, or the head turned to the Duel Disk in the customizer, then BACK to PROFILE) put
+        /// every card that far round the skull: a bare skin face. The rest frame comes from the body mesh's bind pose
+        /// (the pose the first build always met: identical cards for a face built at rest), so any pose builds the same face.
+        /// </summary>
+        void FaceAxes(out Vector3 right, out Vector3 up, out Vector3 fwd)
+        {
+            if (_restFwdL == Vector3.zero) MeasureRest();
+            if (_restFwdL == Vector3.zero || _head == null) { right = _body.right; up = _body.up; fwd = _body.forward; return; }
+            fwd = _head.TransformDirection(_restFwdL);
+            up = _head.TransformDirection(_restUpL);
+            right = Vector3.Cross(up, fwd);
+        }
+
+        Vector3 _restFwdL, _restUpL;   // the body's forward / up in the Head bone's own axes at rest (zero: not measured)
+
+        void MeasureRest()
+        {
+            _restFwdL = Vector3.zero;
+            if (_body == null || _head == null) return;
+            foreach (var r in _body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (!r.name.StartsWith("ArgonBody") || r.sharedMesh == null) continue;
+                var bones = r.bones; var bind = r.sharedMesh.bindposes;
+                var hi = bones != null ? System.Array.IndexOf(bones, _head) : -1;
+                if (hi < 0 || hi >= bind.Length) return;
+                // a bind pose maps the mesh's space into the bone's; the mesh rides the body root rigidly
+                var f = bind[hi].MultiplyVector(r.transform.InverseTransformDirection(_body.forward));
+                var u = bind[hi].MultiplyVector(r.transform.InverseTransformDirection(_body.up));
+                if (f.sqrMagnitude < 1e-12f || u.sqrMagnitude < 1e-12f) return;
+                Vector3.OrthoNormalize(ref f, ref u);
+                _restFwdL = f; _restUpL = u;
+                return;
+            }
         }
 
         void Rebuild()
@@ -137,7 +183,7 @@ namespace WRLDZ.Presentation
             ApplyStatic();
         }
 
-        /// <summary>One feature quad: a child of the Head bone at (out, up, fwd) in the body's frame, facing forward, yawed to the cheek.</summary>
+        /// <summary>One feature quad: a child of the Head bone at (out, up, fwd) in the body's frame as the head carries it at rest (<see cref="FaceAxes"/>), facing forward, yawed to the cheek.</summary>
         const int GridX = 24, GridY = 16;  // the feature card's grid (2.5 mm cells on the eye): FitToSurface bends it onto the skin
         const int FitSub = 2;              // the exact skin depth is sampled FitSub times finer than the card grid
         readonly List<Mesh> _meshes = new();
@@ -173,7 +219,7 @@ namespace WRLDZ.Presentation
             var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
             go.GetComponent<MeshFilter>().sharedMesh = GridCard(name);
             var s = _scale;
-            var up = _body.up; var f = _body.forward; var r = _body.right;
+            FaceAxes(out var r, out var up, out var f);
             go.transform.position = _head.position + r * (outM * s) + up * (upM * s) + f * (fwdM * s);
             go.transform.rotation = Quaternion.LookRotation(-f, up) * Quaternion.Euler(0f, -yawDeg, 0f);
             go.transform.localScale = new Vector3(wM * s, hM * s, 1f);
@@ -297,6 +343,8 @@ namespace WRLDZ.Presentation
             var nTri = new int[fine.Length]; var nL0 = new float[fine.Length]; var nL1 = new float[fine.Length];
             var bw = smr.sharedMesh.boneWeights;
             var bones = smr.bones;
+            var bindPoses = smr.sharedMesh.bindposes;
+            var headBone = bones != null ? System.Array.IndexOf(bones, _head) : -1;
             _follow.Clear(); _followBones.Clear(); _followBind.Clear();
             var px = new float[world.Length]; var py = new float[world.Length]; var pd = new float[world.Length];
             foreach (var q in _quads)
@@ -390,7 +438,7 @@ namespace WRLDZ.Presentation
                 mf.sharedMesh.RecalculateBounds();
 
                 // the skin's bone weights under every card vertex (barycentric over the frontmost triangle there)
-                var cf = new CardFollow { Filter = mf, Rest = verts, Work = (Vector3[])verts.Clone(), CardAtFit = t.localToWorldMatrix };
+                var cf = new CardFollow { Filter = mf, Rest = verts, Work = (Vector3[])verts.Clone() };
                 var idx = new List<int>(); var slot = new List<int>(); var wt = new List<float>();
                 var acc = new Dictionary<int, float>();
                 for (var j = 0; j <= GridY; j++)
@@ -399,7 +447,7 @@ namespace WRLDZ.Presentation
                         var k = j * (GridX + 1) + i;
                         var fk = (j * FitSub) * (FX + 1) + i * FitSub;
                         var tri = fTri[fk];
-                        if (k >= verts.Length || tri < 0 || bw == null || bw.Length == 0) continue;
+                        if (k >= verts.Length || tri < 0 || bw == null || bw.Length == 0 || headBone < 0 || headBone >= bindPoses.Length) continue;
                         acc.Clear();
                         var l0 = fL0[fk]; var l1 = fL1[fk]; var l2 = 1f - l0 - l1;
                         AddWeights(acc, bw[tris[tri]], l0); AddWeights(acc, bw[tris[tri + 1]], l1); AddWeights(acc, bw[tris[tri + 2]], l2);
@@ -419,16 +467,47 @@ namespace WRLDZ.Presentation
                         idx.Add(k);
                         foreach (var (bi, w) in new[] { (b0, w0), (b1, w1), (b2, w2) })
                         {
-                            if (bi < 0 || w < 0.005f) { slot.Add(-1); wt.Add(0f); continue; }
+                            if (bi < 0 || w < 0.005f || bi >= bindPoses.Length) { slot.Add(-1); wt.Add(0f); continue; }
                             var sIdx = _followBones.IndexOf(bones[bi]);
-                            if (sIdx < 0) { sIdx = _followBones.Count; _followBones.Add(bones[bi]); _followBind.Add(bones[bi].worldToLocalMatrix); }
+                            if (sIdx < 0) { sIdx = _followBones.Count; _followBones.Add(bones[bi]); _followBind.Add(bindPoses[bi]); }
                             slot.Add(sIdx); wt.Add(w);
                         }
                     }
                 cf.Index = idx.ToArray(); cf.Bone = slot.ToArray(); cf.Weight = wt.ToArray();
+                // each following vertex as a point of the body's bind space: its blended skinning matrix (card frame) undone
+                if (cf.Index.Length > 0)
+                {
+                    var toCard = t.worldToLocalMatrix;
+                    cf.HeadSkin = toCard * _head.localToWorldMatrix * bindPoses[headBone];
+                    var skinNow = new Matrix4x4[_followBones.Count];
+                    for (var b = 0; b < skinNow.Length; b++) skinNow[b] = toCard * _followBones[b].localToWorldMatrix * _followBind[b];
+                    cf.Bind = new Vector3[cf.Index.Length];
+                    for (var e = 0; e < cf.Index.Length; e++) cf.Bind[e] = Blend(cf, e, skinNow).inverse.MultiplyPoint3x4(verts[cf.Index[e]]);
+                }
                 _follow.Add(cf);
             }
-            foreach (var cf in _follow) { cf.Last = new Matrix4x4[_followBones.Count]; for (var b = 0; b < cf.Last.Length; b++) cf.Last[b] = Matrix4x4.identity; }
+            // the skinning each card was fitted under: Follow moves nothing until a bone does
+            foreach (var cf in _follow)
+            {
+                cf.Last = new Matrix4x4[_followBones.Count];
+                var toCard = cf.Filter.transform.worldToLocalMatrix;
+                for (var b = 0; b < cf.Last.Length; b++) cf.Last[b] = _followBones[b] != null ? toCard * _followBones[b].localToWorldMatrix * _followBind[b] : cf.HeadSkin;
+            }
+        }
+
+        /// <summary>Entry <paramref name="n"/>'s skinning matrix in its card's frame: its bones' matrices by their weights, the rest the Head's.</summary>
+        static Matrix4x4 Blend(CardFollow cf, int n, Matrix4x4[] skin)
+        {
+            var m = new Matrix4x4();
+            var rigid = 1f;
+            for (var c = 0; c < 3; c++)
+            {
+                var sl = cf.Bone[n * 3 + c]; if (sl < 0) continue;
+                var w = cf.Weight[n * 3 + c]; rigid -= w;
+                for (var e = 0; e < 16; e++) m[e] += skin[sl][e] * w;
+            }
+            for (var e = 0; e < 16; e++) m[e] += cf.HeadSkin[e] * rigid;
+            return m;
         }
 
         static void AddWeights(Dictionary<int, float> acc, BoneWeight w, float l)
@@ -439,9 +518,10 @@ namespace WRLDZ.Presentation
         }
 
         /// <summary>
-        /// Moves the card vertices that carry non-Head weight with their bones (see <see cref="CardFollow"/>). Per bone the
-        /// motion in the card's frame is M = card(now)^-1 * bone(now) * bone(fit)^-1 * card(fit); a vertex is the blend of
-        /// its rest position (the Head share) and M applied to it. Skipped while no bone moved against the head.
+        /// Moves the card vertices that carry non-Head weight with their bones (see <see cref="CardFollow"/>): linear-blend
+        /// skinning from the bind pose, as the body's own skin is drawn. Per bone the skinning matrix in the card's frame is
+        /// S = card(now)^-1 * bone(now) * bindpose; a vertex is the weighted blend of S and the Head's (constant) one applied
+        /// to its bind-space point. Skipped while no bone moved against the card.
         /// </summary>
         void Follow()
         {
@@ -449,29 +529,30 @@ namespace WRLDZ.Presentation
             var moved = new Matrix4x4[_followBones.Count];
             foreach (var cf in _follow)
             {
-                if (cf.Filter == null || cf.Filter.sharedMesh == null || cf.Index == null || cf.Index.Length == 0) continue;
+                if (cf.Filter == null || cf.Filter.sharedMesh == null || cf.Index == null || cf.Index.Length == 0 || cf.Bind == null) continue;
                 var cardInv = cf.Filter.transform.worldToLocalMatrix;
                 var changed = false;
                 for (var b = 0; b < _followBones.Count; b++)
                 {
                     var bone = _followBones[b];
-                    moved[b] = bone != null ? cardInv * bone.localToWorldMatrix * _followBind[b] * cf.CardAtFit : Matrix4x4.identity;
+                    moved[b] = bone != null ? cardInv * bone.localToWorldMatrix * _followBind[b] : cf.HeadSkin;
                     if (!changed)
                         for (var e = 0; e < 16 && !changed; e++) changed = Mathf.Abs(moved[b][e] - cf.Last[b][e]) > 1e-5f;
                 }
                 if (!changed) continue;
                 for (var b = 0; b < _followBones.Count; b++) cf.Last[b] = moved[b];
+                var head = cf.HeadSkin;
                 for (var n = 0; n < cf.Index.Length; n++)
                 {
-                    var k = cf.Index[n]; var v0 = cf.Rest[k];
+                    var k = cf.Index[n]; var c0 = cf.Bind[n];
                     var rigid = 1f; var v = Vector3.zero;
                     for (var c = 0; c < 3; c++)
                     {
                         var sl = cf.Bone[n * 3 + c]; if (sl < 0) continue;
                         var w = cf.Weight[n * 3 + c];
-                        v += w * moved[sl].MultiplyPoint3x4(v0); rigid -= w;
+                        v += w * moved[sl].MultiplyPoint3x4(c0); rigid -= w;
                     }
-                    cf.Work[k] = v + rigid * v0;
+                    cf.Work[k] = v + rigid * head.MultiplyPoint3x4(c0);
                 }
                 cf.Filter.sharedMesh.vertices = cf.Work;
                 cf.Filter.sharedMesh.RecalculateBounds();
