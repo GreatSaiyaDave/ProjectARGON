@@ -98,10 +98,19 @@ namespace WRLDZ.UI.MenuV6
             sky.Ground.color = new Color(0.010f, 0.012f, 0.035f, 1f);
             sky.Ground.raycastTarget = false;
 
+            // Q9k2: how many stage px one unit of this sky's stage rect is (1 on the menu's own stage; a slate's window is
+            // laid out in its canvas's units)
+            var px = StagePxPerUnit(host, stageRect);
+            sky.StagePx = px;
+
             var neb = ForceNoShaders ? null : CosmosShaders.Get(NebulaShaderName);
             if (neb != null)
             {
                 sky.Nebula = CosmosNebula.Create(rt, neb, stageRect);
+                // Q9k2: a thin window (the map dock's band) keeps its quiet near-black: the nebula scales to the window's
+                // short side, so on a band its dust lanes shrink into a busy mottle (Q5e kept the band quiet)
+                var thin = ThinNebulaAlpha(Mathf.Min(stageRect.width, stageRect.height) * px);
+                if (thin < 1f) sky.Nebula.color = new Color(1f, 1f, 1f, thin);
             }
 
             var star = ForceNoShaders ? null : CosmosShaders.Get(StarShaderName);
@@ -111,15 +120,68 @@ namespace WRLDZ.UI.MenuV6
                 var set = ConstellationSet.Load();
                 if (set != null && set.Monsters.Count > 0)
                 {
-                    sky.Figures = ConstellationField.Create(rt, star, stageRect, kind, set, 0);
-                    sky.Figures2 = ConstellationField.Create(rt, star, stageRect, kind, set, 1);
+                    // Q9k2: a lane whose figures would be knots (under ConstellationField.MinFigurePx tall) is not built
+                    if (ConstellationField.LaneDraws(stageRect, kind, set, 0, px))
+                        sky.Figures = ConstellationField.Create(rt, star, stageRect, kind, set, 0, px);
+                    if (ConstellationField.LaneDraws(stageRect, kind, set, 1, px))
+                        sky.Figures2 = ConstellationField.Create(rt, star, stageRect, kind, set, 1, px);
                 }
             }
 
             return sky;
         }
 
+        /// <summary>Q9k2: stage px per unit of this sky's stage rect.</summary>
+        public float StagePx { get; private set; } = 1f;
+
+        /// <summary>Q9k2: a window whose short side is under this (stage px) is a thin band: its nebula fades.</summary>
+        public const float ThinSkyPx = 200f;
+
+        /// <summary>Q9k2: the short side (stage px) at which a band's nebula is gone (the ramp's foot).</summary>
+        public const float ThinSkyFloorPx = 108f;
+
+        /// <summary>
+        /// Q9k2: the nebula's alpha in a window whose short side is <paramref name="shortPx"/> stage px: 1 from
+        /// <see cref="ThinSkyPx"/> up (every sheet, slate and the menu unchanged), fading linearly to 0 at
+        /// <see cref="ThinSkyFloorPx"/>. Measured on the map dock (q9j vs q9k captures, the band's median luminance, Rec. 709 on
+        /// the sRGB pixels): landscape (116.6 stage px) 0.0135 → 0.0345, portrait (157.6) 0.0401 → 0.0527; this ramp gives
+        /// them .094 and .539, which brings the bands back to about 0.0155 and 0.0357 (the shader draws premultiplied, so the
+        /// alpha fades the nebula over the opaque near-black ground).
+        /// </summary>
+        public static float ThinNebulaAlpha(float shortPx)
+        {
+            if (shortPx >= ThinSkyPx) return 1f;
+            return Mathf.Clamp01((shortPx - ThinSkyFloorPx) / (ThinSkyPx - ThinSkyFloorPx));
+        }
+
+        /// <summary>Q9k2: the menu's own stage sizes (landscape, portrait): a sky built on one is a full-stage sky.</summary>
+        public static bool IsStageSized(Rect r) =>
+            (Mathf.Abs(r.width - MenuAspect.LandStage.x) < 1f && Mathf.Abs(r.height - MenuAspect.LandStage.y) < 1f) ||
+            (Mathf.Abs(r.width - 1080f) < 1f && Mathf.Abs(r.height - 2340f) < 1f);
+
+        /// <summary>Q9k2: stage px per unit of <paramref name="stage"/> as <paramref name="host"/> lays it out: 1 for a full-stage
+        /// sky (its units are the stage's px); a window's units are its canvas's, so: host units per stage-rect unit x canvas
+        /// units per host unit / canvas units per stage px (SheetDraw.CanvasK).</summary>
+        public static float StagePxPerUnit(RectTransform host, Rect stage)
+        {
+            if (host == null || IsStageSized(stage)) return 1f;
+            var cv = host.GetComponentInParent<Canvas>();
+            var root = cv != null ? cv.rootCanvas.transform as RectTransform : null;
+            if (root == null) return 1f;
+            var ck = SheetDraw.CanvasK(host);
+            var m = root.worldToLocalMatrix * host.localToWorldMatrix;
+            var kl = m.MultiplyVector(Vector3.right).magnitude;
+            var r = host.rect;
+            var u = stage.width > 1f && r.width > 1f ? r.width / stage.width : 1f;
+            var px = u * kl / Mathf.Max(1e-4f, ck);
+            return float.IsNaN(px) || float.IsInfinity(px) || px < 1e-3f ? 1f : px;
+        }
+
+        /// <summary>Q9k2: the eased pointer parallax this frame (stage px, y up; the star shader's _WrldzCosmosPx).</summary>
+        internal static Vector2 Parallax => _parallax;
+
         float _k = -1f;
+        Vector2 _size;
         Vector2 _origin = new(float.NaN, float.NaN);
 
         void LateUpdate()
@@ -131,12 +193,17 @@ namespace WRLDZ.UI.MenuV6
             if (cv == null) return;
             var m = cv.rootCanvas.transform.worldToLocalMatrix * transform.localToWorldMatrix;
             var k = m.MultiplyVector(Vector3.right).magnitude;
-            if (k > 0f && Mathf.Abs(k - _k) >= 1e-4f)
+            // Q9k2: and again when the window itself resizes (the VS slate's sky is built before its canvas scaler applies)
+            var size = ((RectTransform)transform).rect.size;
+            if (k > 0f && (Mathf.Abs(k - _k) >= 1e-4f || (size - _size).sqrMagnitude > 0.01f))
             {
                 _k = k;
+                _size = size;
                 if (Stars != null) Stars.SetStageScale(k);
                 if (Figures != null) Figures.SetStageScale(k);
                 if (Figures2 != null) Figures2.SetStageScale(k);
+                // the nebula's dust lanes and band follow the same live window as the stars that share them
+                if (Nebula != null && size.x > 1f && size.y > 1f) Nebula.SetAspect(size.x / size.y);
             }
 
             // Q9k: and the stage's centre in them, so the background stars wrap round this sky's own window (a sheet's
@@ -291,10 +358,16 @@ namespace WRLDZ.UI.MenuV6
             Own = null;
         }
 
-        /// <summary>The stage's scale in canvas units (the shader's _Rect.z).</summary>
+        /// <summary>The stage's scale in canvas units (the shader's _Rect.z). Q9k2: and its size in this graphic's local units
+        /// (the shader's _Rect.xy: the stars wrap, the meteors start and the galaxies fade inside it), read live: equal to
+        /// <see cref="Frame"/> as built, larger when the window grows after its sky was built (the VS slate).</summary>
         public void SetStageScale(float k)
         {
-            if (Own != null) Own.SetVector("_Rect", new Vector4(Frame.width, Frame.height, k, 0f));
+            if (Own == null) return;
+            var r = rectTransform.rect;
+            var w = r.width > 1f ? r.width : Frame.width;
+            var h = r.height > 1f ? r.height : Frame.height;
+            Own.SetVector("_Rect", new Vector4(w, h, k, 0f));
         }
 
         /// <summary>Q9k: the stage's centre in root-canvas units (the star shader's _Origin: its stars wrap round it).</summary>
@@ -375,6 +448,13 @@ namespace WRLDZ.UI.MenuV6
             g.raycastTarget = false;
             g.SetMaterialDirty();
             return g;
+        }
+
+        /// <summary>Q9k2: the window's live aspect (W / H; its quad spans the rect with uv 0..1), kept equal to the stars'
+        /// (CosmosGraphic.SetStageScale), so the dust lanes the stars dim under are the ones the nebula draws.</summary>
+        public void SetAspect(float aspect)
+        {
+            if (Own != null && aspect > 1e-3f) Own.SetFloat("_Aspect", aspect);
         }
 
         protected override void OnPopulateMesh(VertexHelper vh)
@@ -1334,8 +1414,9 @@ namespace WRLDZ.UI.MenuV6
     /// in one soft cream-gold per figure with a faint halo and gaps round the stars, key stars brighter with tiny spikes.
     /// The drawing spreads from the art's first star along the lines at one speed (a jump to a separate part waits for
     /// its gap), so the figure is traced, not scattered: a bright tip runs ahead along each line and every star flares
-    /// as the tip reaches it. Figures sit in open sky: the landscape's right side (empty since the right slate went) and
-    /// left side under the profile card, the portrait's upper left and the band under the tiles.
+    /// as the tip reaches it. Figures sit in open sky. Q9k2: clear of the floating puzzle pieces too (<see cref="StageSpots"/>:
+    /// the landscape's lower right and, picked per appearance, its middle right or left; the portrait's upper left and the
+    /// band under the tiles); in a window each figure stays inside it, and none is drawn under <see cref="MinFigurePx"/>.
     /// </summary>
     public sealed class ConstellationField : CosmosGraphic
     {
@@ -1358,6 +1439,19 @@ namespace WRLDZ.UI.MenuV6
         static readonly int SpinId = Shader.PropertyToID("_FigSpin");
         static readonly int MidId = Shader.PropertyToID("_FigMid");
 
+        /// <summary>Q9k2: a figure drawn under this many stage px tall reads as a knot: it is not drawn, and a lane none of
+        /// whose figures reach it is not built (as the map dock's band never had its lanes, OverworldUI.EnsureDockSky).</summary>
+        public const float MinFigurePx = 150f;
+
+        /// <summary>Q9k2: the stage px a figure keeps from its window's edges for its whole life (its turn, drift and glow
+        /// included), so its stars, lines and ghost stay inside the window.</summary>
+        public const float EdgeMarginPx = 16f;
+
+        /// <summary>Q9k2: the time step (s) and the cells per side of the probe that picks a spot (<see cref="Pick"/>).</summary>
+        public const float ProbeStep = .8f;
+
+        public const int ProbeCells = 5;
+
         ConstellationSet _set;
         MenuLayoutKind _kind;
         int _lane;
@@ -1366,7 +1460,9 @@ namespace WRLDZ.UI.MenuV6
         RawImage _ghost;
         Rect _box;
         float _spin;
-        Vector2 _ghostBase;
+        float _stagePx = 1f;
+        PuzzleRig _rig;
+        bool _pickedBlind;
 
         public ConstellationSet.Monster Current { get; private set; }
         public int Cycle => _cycle;
@@ -1375,7 +1471,13 @@ namespace WRLDZ.UI.MenuV6
         public Rect Box => _box;
 
         public static ConstellationField Create(Transform parent, Shader s, Rect stage, MenuLayoutKind kind, ConstellationSet set,
-            int lane)
+            int lane) =>
+            Create(parent, s, stage, kind, set, lane, CosmosSky.StagePxPerUnit(parent as RectTransform, stage));
+
+        /// <summary>Q9k2: <paramref name="stagePx"/> = stage px per unit of <paramref name="stage"/>
+        /// (<see cref="CosmosSky.StagePxPerUnit"/>).</summary>
+        public static ConstellationField Create(Transform parent, Shader s, Rect stage, MenuLayoutKind kind, ConstellationSet set,
+            int lane, float stagePx)
         {
             // the ghost first (under the stars)
             var gh = new GameObject("ConstellationGhost" + lane, typeof(RectTransform), typeof(RawImage));
@@ -1391,6 +1493,7 @@ namespace WRLDZ.UI.MenuV6
             g._kind = kind;
             g._lane = lane;
             g._ghost = ghost;
+            g._stagePx = stagePx > 1e-3f ? stagePx : 1f;
             g.Own = CosmosShaders.Make(s, "Constellations" + lane);
             if (g.Own != null)
             {
@@ -1404,12 +1507,11 @@ namespace WRLDZ.UI.MenuV6
             return g;
         }
 
-        /// <summary>The sky anchors (stage fractions: centre x, y, the figure's height, its widest width), in the order
-        /// appearances use them (appearance k at Anchors[k % 6]). Q9k: open sky only, so a whole figure shows (its turn and
-        /// drift included): the even appearances (lane 0) on the landscape's right, clear of the eye and the store tile,
-        /// the odd ones (lane 1) on its left under the profile card; portrait: the upper left beside the eye, and the band
-        /// between the bottom tiles and the status line.</summary>
-        Vector4[] Anchors => _kind == MenuLayoutKind.Portrait
+        /// <summary>The window anchors (fractions of the window: centre x, y, the figure's height, its widest width), in the
+        /// order appearances use them (appearance k at Anchors[k % 6]): a sheet's or a slate's own window of the universe
+        /// (Q9k's places; Q9k2 fits each figure inside its window, <see cref="FitInside"/>). The menu's own stage uses
+        /// <see cref="StageSpots"/>.</summary>
+        static Vector4[] AnchorsFor(MenuLayoutKind kind) => kind == MenuLayoutKind.Portrait
             ? new[]
             {
                 new Vector4(.36f, .258f, .175f, .42f), new Vector4(.30f, .792f, .105f, .40f), new Vector4(.345f, .255f, .17f, .42f),
@@ -1421,6 +1523,39 @@ namespace WRLDZ.UI.MenuV6
                 new Vector4(.162f, .63f, .34f, .23f), new Vector4(.86f, .46f, .40f, .22f), new Vector4(.155f, .62f, .36f, .23f)
             };
 
+        static Vector4 Spot(float cx, float cy, float h, float w, float stageW, float stageH) =>
+            new(cx / stageW, cy / stageH, h / stageH, w / stageW);
+
+        /// <summary>
+        /// Q9k2: the menu's own stage (the main menu, its descent, the deck hall): a lane's spots (stage fractions: centre
+        /// x, y, the figure's height, its widest width; written here in stage px). The q9k places sat on floating puzzle
+        /// pieces for a figure's whole life (landscape (.855, .47): corner-2 and front-3-1 loop there; portrait: corner-2).
+        /// The pieces' loops (PuzzleRig.Begin, seed 2026, the owner's 20 pieces; their projected silhouettes match the q9k
+        /// captures) fill most of the open sky, so these places come from those silhouettes over a 35-min menu, with each
+        /// figure's whole life (both turns, its drift, + 8 px) clear of the tiles and their words, the profile card, his eye's
+        /// keep-clear zone, the Tesla cracks, the two spiral galaxies and the stage's edges (16 px).
+        /// Landscape lane 0 and both portrait lanes: one spot each the pieces barely reach (over 150 appearances a piece
+        /// covers on average 0.12 %, 0.02 % and 0 % of the figure, the worst appearance 2.3 %, 0.7 % and 0 %; q9k's places
+        /// 11.4 %, 5.3 % and 5.4 %). Landscape lane 1: the landscape has no second such spot (the best, even at 180 px, is
+        /// covered 2 % on average), so it picks per appearance among five 210 px spots by where the pieces will be
+        /// (<see cref="Pick"/>): 1.8 % on average, 45 % of appearances untouched, the worst 17 % (q9k's 13.8 %).
+        /// </summary>
+        public static Vector4[] StageSpots(MenuLayoutKind kind, int lane)
+        {
+            if (kind == MenuLayoutKind.Portrait)
+                return lane == 0
+                    ? new[] { Spot(192f, 716f, 270f, 283.5f, 1080f, 2340f) }      // the upper left, beside his eye
+                    : new[] { Spot(186f, 1852f, 240f, 252f, 1080f, 2340f) };      // the band under the tiles
+            return lane == 0
+                ? new[] { Spot(1460f, 820f, 250f, 262.5f, 1920f, 1080f) }         // the lower right, past the bag
+                : new[]
+                {
+                    Spot(1588f, 425f, 210f, 220.5f, 1920f, 1080f), Spot(1700f, 457f, 210f, 220.5f, 1920f, 1080f),
+                    Spot(1556f, 505f, 210f, 220.5f, 1920f, 1080f), Spot(292f, 569f, 210f, 220.5f, 1920f, 1080f),
+                    Spot(388f, 681f, 210f, 220.5f, 1920f, 1080f)
+                };
+        }
+
         static int Mod(int a, int n) => ((a % n) + n) % n;
 
         /// <summary>The monster of appearance <paramref name="k"/>: Loop in order, shifted by one each time round, so a
@@ -1431,22 +1566,200 @@ namespace WRLDZ.UI.MenuV6
             return Mod(k + Mathf.FloorToInt(k / (float)n), n);
         }
 
-        /// <summary>The figure's box (stage px) for appearance <paramref name="k"/>: its anchor's centre and height, the
-        /// monster's aspect, no wider than the anchor allows.</summary>
-        public Rect BoxFor(int k, ConstellationSet.Monster m)
+        /// <summary>The figure's box (stage px) for appearance <paramref name="k"/>: its spot's centre and height, the
+        /// monster's aspect, no wider than the spot allows; Q9k2: on the menu's own stage the lane's spot
+        /// (<see cref="StageSpots"/>, picked by <see cref="Pick"/> where a lane has several), in a window its anchor; then
+        /// fitted inside the window for the figure's whole life (<see cref="FitInside"/>).</summary>
+        public Rect BoxFor(int k, ConstellationSet.Monster m) => BoxFor(k, m, out _);
+
+        /// <summary><see cref="BoxFor(int, ConstellationSet.Monster)"/>, with <paramref name="slotPx"/>: the knot test's
+        /// measure (<see cref="Fit"/>).</summary>
+        public Rect BoxFor(int k, ConstellationSet.Monster m, out float slotPx)
         {
-            var anchors = Anchors;
-            var a = anchors[Mod(k, anchors.Length)];
-            var h = a.z * Frame.height;
-            var w = h * Mathf.Max(.2f, m.Aspect);
-            var maxW = Frame.width * a.w;
+            if (!CosmosSky.IsStageSized(Frame))
+            {
+                var anchors = AnchorsFor(_kind);
+                return Fit(anchors[Mod(k, anchors.Length)], m, k, Frame, _stagePx, out slotPx);
+            }
+
+            var spots = StageSpots(_kind, _lane);
+            // Battery Saver's still keeps the first spot: a pick there would read piece times unrelated to the held frame
+            var rig = spots.Length > 1 && !WrldzTheme.BatterySaver ? ReadyRig() : null;
+            var i = rig != null ? Pick(k, m, spots, rig) : 0;
+            return Fit(spots[i], m, k, Frame, _stagePx, out slotPx);
+        }
+
+        /// <summary>Q9k2: <see cref="BoxAt"/> then <see cref="FitInside"/>; <paramref name="slotPx"/> is the knot test's measure
+        /// (stage px): the spot's own height at FitInside's scale, so a wide monster held to its spot's width (Winged Kuriboh
+        /// in the result box, ~190 x 137) still counts as its spot's height; but never more than the figure's drawn longer
+        /// side, so a narrow window's slivers stay knots.</summary>
+        static Rect Fit(Vector4 a, ConstellationSet.Monster m, int k, Rect frame, float stagePx, out float slotPx)
+        {
+            var raw = BoxAt(a, m, frame);
+            var b = FitInside(raw, k, frame, stagePx);
+            slotPx = Mathf.Min(a.z * frame.height * (b.height / Mathf.Max(1e-3f, raw.height)),
+                Mathf.Max(b.width, b.height)) * stagePx;
+            return b;
+        }
+
+        static Rect BoxAt(Vector4 a, ConstellationSet.Monster m, Rect frame)
+        {
+            var h = a.z * frame.height;
+            var w = h * Mathf.Max(.2f, m != null ? m.Aspect : 1f);
+            var maxW = frame.width * a.w;
             if (w > maxW)
             {
                 h *= maxW / w;
                 w = maxW;
             }
 
-            return new Rect(a.x * Frame.width - w * .5f, a.y * Frame.height - h * .5f, w, h);
+            return new Rect(a.x * frame.width - w * .5f, a.y * frame.height - h * .5f, w, h);
+        }
+
+        /// <summary>Q9k2: how far a figure's life reaches past its box (stage-rect units; left, top, right, bottom): its turn
+        /// (the box's corners swing up to <see cref="SpinOf"/> x 6.6 s) and its drift (<see cref="DriftPx"/> px / s along
+        /// <see cref="DriftDir"/>, IgniteAt - Life / 2 .. EndAt - Life / 2 s from its mid-life).</summary>
+        static Vector4 LifeReach(Rect b, int k)
+        {
+            var dt0 = IgniteAt - Life * .5f;
+            var dt1 = EndAt - Life * .5f;
+            var ang = Mathf.Abs(SpinOf(k)) * Mathf.Max(-dt0, dt1) * Mathf.Deg2Rad;
+            float c = Mathf.Cos(ang), s = Mathf.Sin(ang);
+            var ex = Mathf.Max(0f, (c * b.width + s * b.height - b.width) * .5f);
+            var ey = Mathf.Max(0f, (s * b.width + c * b.height - b.height) * .5f);
+            // the drift in stage px, y down: (DriftDir.x, -DriftDir.y) x DriftPx x dt
+            float x0 = DriftDir.x * DriftPx * dt0, x1 = DriftDir.x * DriftPx * dt1;
+            float y0 = -DriftDir.y * DriftPx * dt0, y1 = -DriftDir.y * DriftPx * dt1;
+            return new Vector4(ex + Mathf.Max(0f, -Mathf.Min(x0, x1)), ey + Mathf.Max(0f, -Mathf.Min(y0, y1)),
+                ex + Mathf.Max(0f, Mathf.Max(x0, x1)), ey + Mathf.Max(0f, Mathf.Max(y0, y1)));
+        }
+
+        /// <summary>Q9k2: <paramref name="b"/> moved (and, only when the window is too small, shrunk about its centre) so the
+        /// figure's whole life (<see cref="LifeReach"/>) and its stars' glow stay <see cref="EdgeMarginPx"/> stage px inside
+        /// <paramref name="frame"/> (<paramref name="stagePx"/> stage px per unit).</summary>
+        static Rect FitInside(Rect b, int k, Rect frame, float stagePx)
+        {
+            float W = frame.width, H = frame.height;
+            // + a key star's quad (OnPopulateMesh: 12 x its scale)
+            var m = EdgeMarginPx / Mathf.Max(1e-3f, stagePx) + 12f * Mathf.Max(.75f, b.height / 420f);
+            var r = LifeReach(b, k);
+            var needW = b.width + r.x + r.z;
+            var needH = b.height + r.y + r.w;
+            var s = Mathf.Min(1f, Mathf.Min((W - 2f * m) / Mathf.Max(1f, needW), (H - 2f * m) / Mathf.Max(1f, needH)));
+            if (s < 1f)
+            {
+                s = Mathf.Max(.01f, s);
+                var c = b.center;
+                b = new Rect(c.x - b.width * s * .5f, c.y - b.height * s * .5f, b.width * s, b.height * s);
+                r = LifeReach(b, k);
+            }
+
+            var dx = 0f;
+            if (b.xMin - r.x < m) dx = m - (b.xMin - r.x);
+            else if (b.xMax + r.z > W - m) dx = W - m - (b.xMax + r.z);
+            var dy = 0f;
+            if (b.yMin - r.y < m) dy = m - (b.yMin - r.y);
+            else if (b.yMax + r.w > H - m) dy = H - m - (b.yMax + r.w);
+            return new Rect(b.x + dx, b.y + dy, b.width, b.height);
+        }
+
+        /// <summary>Q9k2: whether lane <paramref name="lane"/> of a sky on <paramref name="stage"/> (<paramref name="stagePx"/>
+        /// stage px per unit) draws any figure at least <see cref="MinFigurePx"/> tall, fitted inside its window.</summary>
+        public static bool LaneDraws(Rect stage, MenuLayoutKind kind, ConstellationSet set, int lane, float stagePx)
+        {
+            if (set == null || set.Monsters.Count == 0) return false;
+            var px = stagePx > 1e-3f ? stagePx : 1f;
+            var full = CosmosSky.IsStageSized(stage);
+            var spots = full ? StageSpots(kind, lane) : AnchorsFor(kind);
+            for (var i = 0; i < spots.Length; i++)
+            {
+                // a window's anchor serves the appearances k = i (mod 6), so only its own lane's parity
+                if (!full && Mod(i, 2) != lane) continue;
+                var k = full ? lane + 2 * i : i;
+                foreach (var m in set.Monsters)
+                {
+                    Fit(spots[i], m, k, stage, px, out var slot);
+                    if (slot >= MinFigurePx) return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Q9k2: the menu's puzzle (PuzzleRig on the stage this sky's host sits on: the Room's parent), once its pieces
+        /// are built (play mode); null elsewhere (a window, the descent, the deck hall, edit mode).</summary>
+        PuzzleRig ReadyRig()
+        {
+            if (_rig == null)
+            {
+                if (!Application.isPlaying) return null;
+                var cosmos = transform.parent;
+                var host = cosmos != null ? cosmos.parent : null;
+                var stage = host != null ? host.parent : null;
+                if (stage == null) return null;
+                for (var i = 0; i < stage.childCount && _rig == null; i++)
+                    if (stage.GetChild(i).TryGetComponent(out PuzzleRig r))
+                        _rig = r;
+                if (_rig == null) return null;
+            }
+
+            return _rig.PieceCount > 0 && _rig.Cam != null ? _rig : null;
+        }
+
+        /// <summary>
+        /// Q9k2: the spot of appearance <paramref name="k"/> among <paramref name="spots"/>, by where the floating puzzle pieces
+        /// will be in its life: their loops are a pure function of the menu clock (PuzzleRig.FloatPose: a Lissajous loop
+        /// about a seeded centre), and <see cref="PuzzleRig.FloatsInKeepClear"/> answers, for one stage rect and one menu
+        /// time, how many reach into it (each piece by its whole turning reach). For each spot, every
+        /// <see cref="ProbeStep"/> s of the figure's life, the figure's turned and drifted box is split into
+        /// <see cref="ProbeCells"/> x <see cref="ProbeCells"/> cells; the score counts the (time, cell) pairs a piece reaches.
+        /// The lowest score wins, ties to the earlier spot. The rig's KeepClear (his eye's zone, read only at its build and by
+        /// this count) is borrowed for the count and always put back. At most 5 x 17 x 25 counts of 14 pieces per pick.
+        /// </summary>
+        int Pick(int k, ConstellationSet.Monster m, Vector4[] spots, PuzzleRig rig)
+        {
+            var keep = rig.KeepClear;
+            var best = 0;
+            var bestScore = int.MaxValue;
+            var t0 = k * Step + _shift;
+            try
+            {
+                for (var i = 0; i < spots.Length; i++)
+                {
+                    var b = FitInside(BoxAt(spots[i], m, Frame), k, Frame, _stagePx);
+                    var score = 0;
+                    for (var tau = IgniteAt; tau <= EndAt + 1e-3f && score < bestScore; tau += ProbeStep)
+                    {
+                        var dt = tau - Life * .5f;
+                        var a = SpinOf(k) * dt * Mathf.Deg2Rad;
+                        float c = Mathf.Abs(Mathf.Cos(a)), s = Mathf.Abs(Mathf.Sin(a));
+                        var hx = (c * b.width + s * b.height) * .5f + 6f;
+                        var hy = (s * b.width + c * b.height) * .5f + 6f;
+                        // the drift in stage px, y down (the shader's, about the mid-life)
+                        var cx = b.center.x + DriftDir.x * DriftPx * dt;
+                        var cy = b.center.y - DriftDir.y * DriftPx * dt;
+                        float x0 = cx - hx, y0 = cy - hy, cw = 2f * hx / ProbeCells, ch = 2f * hy / ProbeCells;
+                        for (var ix = 0; ix < ProbeCells; ix++)
+                        for (var iy = 0; iy < ProbeCells; iy++)
+                        {
+                            rig.KeepClear = new Rect(x0 + ix * cw, y0 + iy * ch, cw, ch);
+                            if (rig.FloatsInKeepClear(t0 + tau) > 0) score++;
+                        }
+                    }
+
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = i;
+                    }
+                }
+            }
+            finally
+            {
+                rig.KeepClear = keep;
+            }
+
+            return best;
         }
 
         /// <summary>The ghost's alpha at <paramref name="local"/> s into a figure's life.</summary>
@@ -1486,42 +1799,26 @@ namespace WRLDZ.UI.MenuV6
             var t = FigureTime(sky);
             var shift = sky - t;
             var k = AppearanceAt(t, _lane);
-            if (k != _cycle || Mathf.Abs(shift - _shift) > 1e-3f)
+            // Q9k2: an appearance whose spot was picked before the menu's puzzle was built (the first one, built with the sky)
+            // is picked again once it is, while its figure has not started drawing
+            var repick = _pickedBlind && k == _cycle && k != int.MinValue && t - k * Step < IgniteAt && ReadyRig() != null;
+            if (k != _cycle || Mathf.Abs(shift - _shift) > 1e-3f || repick)
             {
                 _cycle = k;
                 _shift = shift;
-                if (k == int.MinValue)
-                {
-                    Current = null;
-                    _ghost.enabled = false;
-                }
-                else
+                _pickedBlind = false;
+                Current = null;
+                _box = Rect.zero;
+                _ghost.enabled = false;
+                if (k != int.MinValue)
                 {
                     var key = ConstellationSet.Loop[MonsterIndex(k)];
-                    Current = _set.ByKey(key) ?? _set.Monsters[Mod(k, _set.Monsters.Count)];
-                    _box = BoxFor(k, Current);
-                    _spin = SpinOf(k);
-                    if (Own != null)
-                    {
-                        Own.SetFloat(SpinId, _spin);
-                        Own.SetFloat(MidId, k * Step + Life * .5f + shift);
-                    }
-
-                    var tex = MenuV6Art.LocalAsset<Texture2D>(CosmosSky.GhostRoot + Current.Key);
-                    _ghost.texture = tex;
-                    _ghost.enabled = tex != null;
-                    if (tex != null)
-                    {
-                        var gr = _ghost.rectTransform;
-                        var r = rectTransform.rect;
-                        gr.anchorMin = gr.anchorMax = new Vector2(.5f, .5f);
-                        gr.pivot = new Vector2(.5f, .5f);
-                        var u = Unit;
-                        gr.sizeDelta = new Vector2(_box.width * u, _box.height * u);
-                        var c = Local(_box.center.x, _box.center.y);
-                        _ghostBase = new Vector2(c.x - r.center.x, c.y - r.center.y);
-                        gr.anchoredPosition = _ghostBase;
-                    }
+                    var m = _set.ByKey(key) ?? _set.Monsters[Mod(k, _set.Monsters.Count)];
+                    var box = BoxFor(k, m, out var slot);
+                    _pickedBlind = CosmosSky.IsStageSized(Frame) && StageSpots(_kind, _lane).Length > 1 &&
+                                   !WrldzTheme.BatterySaver && ReadyRig() == null;
+                    // Q9k2: a figure that would be a knot (its spot under MinFigurePx tall) is not drawn
+                    if (slot >= MinFigurePx) Show(k, m, box);
                 }
 
                 SetVerticesDirty();
@@ -1533,12 +1830,43 @@ namespace WRLDZ.UI.MenuV6
                 var a = GhostAlpha(local);
                 var col = _ghost.color;
                 if (Mathf.Abs(col.a - a) > 0.002f) _ghost.color = new Color(1f, 1f, 1f, a);
-                // the ghost turns and drifts with its stars (the shader's figure motion, about the life's middle)
+                // the ghost turns and drifts with its stars, as the shader moves them (about the life's middle, in this
+                // graphic's local units, with the pointer parallax)
                 var dt = local - Life * .5f;
                 var gr = _ghost.rectTransform;
                 gr.localRotation = Quaternion.Euler(0f, 0f, _spin * dt);
-                gr.anchoredPosition = _ghostBase + DriftDir * (DriftPx * dt * Unit);
+                gr.anchoredPosition = DriftDir * (DriftPx * dt) + CosmosSky.Parallax * .3f;
             }
+        }
+
+        /// <summary>Appearance <paramref name="k"/> of <paramref name="m"/> in <paramref name="box"/>: its spin, its mid-life and
+        /// its ghost.</summary>
+        void Show(int k, ConstellationSet.Monster m, Rect box)
+        {
+            Current = m;
+            _box = box;
+            _spin = SpinOf(k);
+            if (Own != null)
+            {
+                Own.SetFloat(SpinId, _spin);
+                Own.SetFloat(MidId, k * Step + Life * .5f + _shift);
+            }
+
+            var tex = MenuV6Art.LocalAsset<Texture2D>(CosmosSky.GhostRoot + m.Key);
+            _ghost.texture = tex;
+            _ghost.enabled = tex != null;
+            if (tex == null) return;
+            // Q9k2: the ghost is anchored to the figure's box as fractions of the stage rect, the same mapping the stars take
+            // (Local: stage px to this graphic's rect, x and y each by their own scale), so it stays on its stars when the
+            // window's rect changes after the build (a duel canvas's scaler applies after the VS slate is built: its rect grew
+            // 1 / .74 and the stars followed while the ghost, placed once in local units, stayed at .74 of the way out)
+            var gr = _ghost.rectTransform;
+            gr.anchorMin = new Vector2(box.xMin / Frame.width, 1f - box.yMax / Frame.height);
+            gr.anchorMax = new Vector2(box.xMax / Frame.width, 1f - box.yMin / Frame.height);
+            gr.pivot = new Vector2(.5f, .5f);
+            gr.sizeDelta = Vector2.zero;
+            gr.anchoredPosition = Vector2.zero;
+            gr.localRotation = Quaternion.identity;
         }
 
         /// <summary>The figures' drift (local, y up): the star field's own drift direction.</summary>
@@ -1665,8 +1993,10 @@ namespace WRLDZ.UI.MenuV6
             var sc = Mathf.Max(.75f, bh / 420f);
             var tone = (Color32)Tone(Current);
 
-            // a vertex's offset from the figure's centre, in stage px (the shader turns it about the centre)
-            Vector2 Off(Vector3 p) => (Vector2)(p - centre) / Mathf.Max(1e-4f, u);
+            // a vertex's offset from the figure's centre (the shader turns it about the centre). Q9k2: in this graphic's local
+            // units, as the shader applies it (x _Rect.z = canvas units per local unit) and as the ghost turns (stage px on
+            // the menu's own stage)
+            Vector2 Off(Vector3 p) => (Vector2)(p - centre);
 
             // lines first (under the stars): quads trimmed by a gap at each star, uv0.x = px from star a
             foreach (var l in ch.Lines)

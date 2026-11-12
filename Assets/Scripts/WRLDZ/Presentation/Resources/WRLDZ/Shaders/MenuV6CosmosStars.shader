@@ -164,8 +164,10 @@ Shader "WRLDZ/UI/CosmosStars"
                     // scintillation: small stars only, fast and irregular, mean kept
                     float amp = layer > 1.5 ? 0.0 : 0.42 * (1.0 - saturate((F - 0.04) / 0.26));
                     float tw = 1.0 + amp * sin(T * v.uv1.w + v.uv1.z) * sin(T * v.uv1.w * 1.73 + v.uv1.z * 2.1 + 1.3);
-                    float I = F * vis * tw;
                     float rq = v.uv1.y;
+                    // Q9k2: fade out as the glow reaches the window's edge (a sheet's clip would cut a glint in half)
+                    float2 dE = R * 0.5 - abs(c);
+                    float I = F * vis * tw * saturate(min(dE.x, dE.y) / max(rq, 1.0));
                     float live = step(0.0001, I * v.color.a);   // faded out: no fragments
                     pos.xy = O + (c + cr * rq * live) * K;
                     // the Moffat halo share from the peak (CosmosStarField.Shape's rule; the vertex alpha carries the fade)
@@ -251,8 +253,10 @@ Shader "WRLDZ/UI/CosmosStars"
                     float orb = T * 0.09 + v.uv2.y * 6.2832;
                     float2 ctr = (pos.xy - O) / K + float2(cos(orb), sin(orb)) * v.uv0.z + par * 0.12;
                     float occ = saturate(CosmosDustOcclusion(ctr / R + 0.5, aspect, T));
+                    float2 gE = R * 0.5 - abs(ctr);   // Q9k2: a galaxy near the window's edge fades instead of being cut
+                    float gEdge = saturate(min(gE.x, gE.y) / max(rq, 1.0));
                     pos.xy = O + (ctr + cr * rq) * K;
-                    k = float4(4.0, v.uv2.w * (1.0 - 0.8 * occ) * v.color.a, v.uv2.z, 0.0);
+                    k = float4(4.0, v.uv2.w * (1.0 - 0.8 * occ) * v.color.a * gEdge, v.uv2.z, 0.0);
                     g = float4(v.uv1.z, v.uv1.w * T, v.uv2.x, v.uv2.y);
                 }
                 k.y *= _Gain;
