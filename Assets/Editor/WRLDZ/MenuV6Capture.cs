@@ -527,6 +527,10 @@ namespace WRLDZ.EditorTools
             // Q9l (owner 2026-11-12: "Improve the UI of the backpack. It has visual glitches."): the 3D bag's sequence again
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q9l"))
                 yield return Q9lBag();
+            // Q9m (owner 2026-11-12: "The character customization menus needs an upgrade and polish as well."): PROFILE and
+            // CUSTOMIZE, every category and tab, both plans, with each word's fit
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q9m"))
+                yield return Q9mShots();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q2"))
@@ -3360,6 +3364,201 @@ namespace WRLDZ.EditorTools
             {
                 PuzzleMenu.ForceOff = true;
                 MenuV6Clock.Unfreeze();
+            }
+        }
+
+        // ------------------------------------------------------------------ Q9m: the customizer
+
+        /// <summary>Q9m: the customizer (AvatarCustomizerUI) over the universe menu, both plans: PROFILE, then CUSTOMIZE in every
+        /// category and each of its tabs (a tab that scrolls also scrolled to its bottom), a pending edit's confirm. Each still
+        /// gets &lt;name&gt;.fit.json: every live Text with its box and what it needs (an overflow is flagged). Categories and tabs
+        /// are found by their controls' names (Cat_* rows, the portrait strip's chips, the right panel's Chip_* tabs), so the
+        /// step needs no enum of the customizer. It never presses SAVE (that writes the account).</summary>
+        IEnumerator Q9mShots()
+        {
+            using (UniverseOn.Begin())
+            {
+                var e = Q9Step("q9m", Q9mBody());
+                while (e.MoveNext()) yield return e.Current;
+            }
+
+            var av = FindAnyObjectByType<AvatarCustomizerUI>();
+            if (av != null) av.HideAll();
+            Q9Close();
+        }
+
+        static readonly BindingFlags Q9mAny = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+        static T Q9mField<T>(object o, string name) where T : class =>
+            o == null ? null : o.GetType().GetField(name, Q9mAny)?.GetValue(o) as T;
+
+        IEnumerator Q9mBody()
+        {
+            foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+            {
+                yield return SetSize(w, h);
+                Rebuild();
+                yield return Wait(1.6f);
+                var av = AvatarCustomizerUI.Ensure();
+                yield return null;   // a flipped plan rebuilds the sheets in its Update
+                av.OpenProfile();
+                yield return Wait(1.4f);   // the entrance and the body's first frames
+                yield return new WaitForEndOfFrame();
+                Q9mShot(av, "q9m_" + lay + "_profile");
+                av.OpenCustomizer();
+                yield return Wait(1.4f);
+                yield return new WaitForEndOfFrame();
+                Q9mShot(av, "q9m_" + lay + "_customize");
+
+                // the categories: the landscape rail's Cat_* rows, or the portrait strip's chips
+                var rail = Q9mField<RectTransform>(av, "_railHost");
+                var cats = new List<string>();
+                if (rail != null)
+                {
+                    foreach (Transform t in rail)
+                        if (t.name.StartsWith("Cat_", StringComparison.Ordinal)) cats.Add(t.name);
+                    var strip = rail.Find("Strip/Content");
+                    if (cats.Count == 0 && strip != null)
+                        foreach (Transform t in strip)
+                            if (t.GetComponent<Button>() != null) cats.Add("Strip/Content/" + t.name);
+                }
+
+                _notes.Add("q9m " + lay + ": " + cats.Count + " categories");
+                var ci = 0;
+                foreach (var c in cats)
+                {
+                    rail = Q9mField<RectTransform>(av, "_railHost");
+                    var ct = rail != null ? rail.Find(c) : null;
+                    if (ct == null)
+                    {
+                        _notes.Add("q9m " + lay + ": no " + c);
+                        continue;
+                    }
+
+                    Click(ct.gameObject);
+                    yield return Wait(.7f);
+                    yield return new WaitForEndOfFrame();
+                    var catTag = (ci++).ToString("00") + "_" + Q9mSafe(c.Substring(c.LastIndexOf('/') + 1).Replace("Cat_", "").Replace("Chip_", ""));
+                    Q9mShot(av, "q9m_" + lay + "_cat" + catTag);
+                    yield return Q9mScrolled(av, "q9m_" + lay + "_cat" + catTag);
+
+                    // its tabs (the first one is the category's own shot)
+                    var right = Q9mField<RectTransform>(av, "_rightHost");
+                    var tabs = new List<string>();
+                    if (right != null)
+                        foreach (Transform t in right)
+                            if (t.name.StartsWith("Chip_", StringComparison.Ordinal) && t.GetComponent<Button>() != null) tabs.Add(t.name);
+                    for (var k = 1; k < tabs.Count; k++)
+                    {
+                        right = Q9mField<RectTransform>(av, "_rightHost");
+                        var tt = right != null ? right.Find(tabs[k]) : null;
+                        if (tt == null) continue;
+                        Click(tt.gameObject);
+                        yield return Wait(.6f);
+                        yield return new WaitForEndOfFrame();
+                        var name = "q9m_" + lay + "_cat" + catTag + "_tab" + k.ToString("00") + "_" + Q9mSafe(tabs[k].Replace("Chip_", ""));
+                        Q9mShot(av, name);
+                        yield return Q9mScrolled(av, name);
+                    }
+                }
+
+                // a pending edit: RESET (a draft change, nothing saved), then BACK: the leave-without-saving confirm
+                var sheet = Q9mField<GameObject>(av, "_customizerSheet");
+                var reset = sheet != null ? Q9mFind(sheet.transform, "Reset") : null;
+                var back = sheet != null ? Q9mFind(sheet.transform, "Back") : null;
+                if (reset != null)
+                {
+                    Click(reset.gameObject);
+                    yield return Wait(.5f);
+                    yield return new WaitForEndOfFrame();
+                    Q9mShot(av, "q9m_" + lay + "_reset");
+                }
+
+                if (back != null)
+                {
+                    Click(back.gameObject);
+                    yield return Wait(.6f);
+                    yield return new WaitForEndOfFrame();
+                    Q9mShot(av, "q9m_" + lay + "_back");
+                }
+
+                av.HideAll();
+                yield return Wait(.5f);
+            }
+        }
+
+        /// <summary>Q9m: the tab's options scrolled to their bottom, when they scroll.</summary>
+        IEnumerator Q9mScrolled(AvatarCustomizerUI av, string name)
+        {
+            var sr = Q9mField<ScrollRect>(av, "_optionScroll");
+            if (sr == null || sr.content == null || sr.viewport == null) yield break;
+            if (sr.content.rect.height <= sr.viewport.rect.height + 4f) yield break;
+            sr.verticalNormalizedPosition = 0f;
+            yield return Wait(.25f);
+            yield return new WaitForEndOfFrame();
+            Q9mShot(av, name + "_end");
+            sr.verticalNormalizedPosition = 1f;
+        }
+
+        static Transform Q9mFind(Transform root, string name)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name && t.GetComponent<Button>() != null) return t;
+            return null;
+        }
+
+        static string Q9mJson(string s) =>
+            s.Replace("\\", "/").Replace("\"", "'").Replace("\n", " ").Replace("\r", " ").Replace("\t", " ");
+
+        static string Q9mSafe(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (var ch in s) sb.Append(char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : '_');
+            return sb.ToString();
+        }
+
+        /// <summary>Q9m: the still, and every live Text under the customizer with its box and the size its words need there
+        /// (wrapped at its width): over = the words leave the box (a one-line Text wider, a wrapped one taller).</summary>
+        void Q9mShot(AvatarCustomizerUI av, string name)
+        {
+            Shot(name, 1);
+            try
+            {
+                var sb = new StringBuilder("[\n");
+                var first = true;
+                var I = CultureInfo.InvariantCulture;
+                foreach (var t in av.GetComponentsInChildren<Text>(false))
+                {
+                    if (t == null || !t.isActiveAndEnabled || string.IsNullOrEmpty(t.text) || t.canvasRenderer.GetInheritedAlpha() < .05f) continue;
+                    var r = t.rectTransform.rect;
+                    var oneLine = t.horizontalOverflow == HorizontalWrapMode.Overflow;
+                    var gs = t.GetGenerationSettings(new Vector2(oneLine ? 0f : r.width, 0f));
+                    gs.verticalOverflow = VerticalWrapMode.Overflow;
+                    var pw = t.cachedTextGeneratorForLayout.GetPreferredWidth(t.text, gs) / t.pixelsPerUnit;
+                    var ph = t.cachedTextGeneratorForLayout.GetPreferredHeight(t.text, gs) / t.pixelsPerUnit;
+                    var over = (oneLine && pw > r.width + 2f) || ph > r.height + 2f;
+                    var wc = new Vector3[4];
+                    t.rectTransform.GetWorldCorners(wc);
+                    var path = t.name;
+                    for (var p = t.transform.parent; p != null && p != av.transform; p = p.parent) path = p.name + "/" + path;
+                    if (!first) sb.Append(",\n");
+                    first = false;
+                    sb.Append("{\"path\":\"").Append(path.Replace("\\", "/").Replace("\"", "'")).Append("\",\"text\":\"")
+                        .Append(Q9mJson(t.text.Length > 60 ? t.text.Substring(0, 60) : t.text));
+                    sb.Append("\",\"w\":").Append(r.width.ToString("0.0", I)).Append(",\"h\":").Append(r.height.ToString("0.0", I))
+                        .Append(",\"needW\":").Append(pw.ToString("0.0", I)).Append(",\"needH\":").Append(ph.ToString("0.0", I))
+                        .Append(",\"size\":").Append(t.fontSize).Append(",\"font\":\"").Append(t.font != null ? t.font.name : "").Append("\"")
+                        .Append(",\"oneLine\":").Append(oneLine ? "true" : "false").Append(",\"over\":").Append(over ? "true" : "false")
+                        .Append(",\"screen\":[").Append(wc[0].x.ToString("0", I)).Append(',').Append(wc[0].y.ToString("0", I)).Append(',')
+                        .Append(wc[2].x.ToString("0", I)).Append(',').Append(wc[2].y.ToString("0", I)).Append("]}");
+                }
+
+                sb.Append("\n]\n");
+                File.WriteAllText(Path.Combine(_out, name + ".fit.json"), sb.ToString());
+            }
+            catch (Exception ex)
+            {
+                _notes.Add(name + " fit: " + ex.Message);
             }
         }
 
