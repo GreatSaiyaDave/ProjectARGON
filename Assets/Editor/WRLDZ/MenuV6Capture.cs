@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using UnityEditor;
@@ -59,6 +60,9 @@ namespace WRLDZ.EditorTools
             phase.StartsWith("p8") || phase.StartsWith("p9") ? 1500.0 :   // P8 / P9 / P9e: + the A/B frames and the FD steps (budget_<phase>.json)
             phase.StartsWith("p5") || phase.StartsWith("p6") || phase.StartsWith("p7") ? 840.0 :
             phase.StartsWith("q1") ? 900.0 : phase.StartsWith("q2") ? 1200.0 :   // Q1: + the universe stills and the transition frames
+            // Q9n and every later q9 phase (Run()'s own dispatch test: they all run Q9nShots): + the boot (Genesis, title, TOUCH,
+            // every account step) and the deck hall with its sheets, both plans, universe on and off (~8 min)
+            phase.StartsWith("q9") && string.CompareOrdinal(phase, "q9n") >= 0 ? 2700.0 :
             phase.StartsWith("q5c") || phase.StartsWith("q5d") || phase.StartsWith("q5e") || phase.StartsWith("q6") || phase.StartsWith("q7") || phase.StartsWith("q8") ||
             phase.StartsWith("q9") ? 1800.0 :   // Q5c: + the bag sequence (opening, pockets, dive, close) in both layouts; Q9a: + every universe sheet, both plans
             phase.StartsWith("q3") || phase.StartsWith("q4") || phase.StartsWith("q5") || phase.StartsWith("q6") || phase.StartsWith("q7") ? 1500.0 : WatchdogSeconds;   // Q3: + the 14 s idle sequence, every piece lit, the eye flash
@@ -260,6 +264,10 @@ namespace WRLDZ.EditorTools
             // P8: a session cut short must not leave the Frame Debugger on (or Play paused), nor a P8 switch off
             MenuV6FrameDebug.Abort("the capture session ended");
             MenuV6Perf.SetAll(true);
+            // Q9n: a session cut short in the boot's TOUCH must not hand the owner's next menu build a disassembly or a title
+            // handoff (one-shot flags the capture sets; leaving Play keeps statics)
+            DuelDiskMenuUI.DisassembleFromMap = false;
+            MenuEntry.SetColdOpen();
             var outDir = SessionState.GetString(KOut, "");
             var result = SessionState.GetString(KResult, "");
             var notes = new StringBuilder();
@@ -531,6 +539,12 @@ namespace WRLDZ.EditorTools
             // CUSTOMIZE, every category and tab, both plans, with each word's fit
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q9m"))
                 yield return Q9mShots();
+            // Q9n (owner 2026-11-12, "yes": the universe look on the boot title, the account cascade and the DECK hall): the boot
+            // from a real BootFlowUI (the Genesis handover, the title idle, TOUCH -> menu, the cold open, every account /
+            // onboarding step) and the deck hall with its sheets, both plans, universe on and off (the Stone), each still with
+            // .rects.json + .fit.json. Before WORLD MAP (it leaves the scene); later fix phases (q9o, q9p, ...) keep the shots
+            if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q9") && string.CompareOrdinal(_phase, "q9n") >= 0)
+                yield return Q9nShots();
             // Q2 (2026-11-01, the 3D bag): the icon, the open (frame-stepped: q2_bag_<lay>/*.jpg), the case, a selected sleeve
             // box / deck box / the Artifact box, the close, both plans
             if (!string.IsNullOrEmpty(_phase) && _phase.StartsWith("q2"))
@@ -3522,36 +3536,85 @@ namespace WRLDZ.EditorTools
         void Q9mShot(AvatarCustomizerUI av, string name)
         {
             Shot(name, 1);
+            Fit(name, false, av.transform);
+        }
+
+        /// <summary>
+        /// Q9m / Q9n: &lt;name&gt;.fit.json — every live Text under <paramref name="roots"/> with its box and the size its words
+        /// need there (wrapped at its width): over = the words leave the box (a one-line Text wider, a wrapped one taller). A
+        /// path is relative to its root (prefixed with the root's name when there are several). <paramref name="extended"/>
+        /// (Q9n; Q9m's files keep their fields): + "spacing" (its LetterSpacingEffect, counted in needW as the smoke checks
+        /// measure: Spacing × characters), "bestFit" / "bestSize" (a best-fit Text is measured at the size best fit drew), and
+        /// "digitsInCaption" (digits set in the caption face, Marcellus SC, which draws 1 / 0 as I / O: numbers belong in
+        /// figures). Returns the one-line summary ("N texts, k over, d digits in Marcellus").
+        /// </summary>
+        string Fit(string name, bool extended, params Transform[] roots)
+        {
+            int n = 0, overN = 0, digitN = 0;
             try
             {
                 var sb = new StringBuilder("[\n");
                 var first = true;
                 var I = CultureInfo.InvariantCulture;
-                foreach (var t in av.GetComponentsInChildren<Text>(false))
-                {
-                    if (t == null || !t.isActiveAndEnabled || string.IsNullOrEmpty(t.text) || t.canvasRenderer.GetInheritedAlpha() < .05f) continue;
-                    var r = t.rectTransform.rect;
-                    var oneLine = t.horizontalOverflow == HorizontalWrapMode.Overflow;
-                    var gs = t.GetGenerationSettings(new Vector2(oneLine ? 0f : r.width, 0f));
-                    gs.verticalOverflow = VerticalWrapMode.Overflow;
-                    var pw = t.cachedTextGeneratorForLayout.GetPreferredWidth(t.text, gs) / t.pixelsPerUnit;
-                    var ph = t.cachedTextGeneratorForLayout.GetPreferredHeight(t.text, gs) / t.pixelsPerUnit;
-                    var over = (oneLine && pw > r.width + 2f) || ph > r.height + 2f;
-                    var wc = new Vector3[4];
-                    t.rectTransform.GetWorldCorners(wc);
-                    var path = t.name;
-                    for (var p = t.transform.parent; p != null && p != av.transform; p = p.parent) path = p.name + "/" + path;
-                    if (!first) sb.Append(",\n");
-                    first = false;
-                    sb.Append("{\"path\":\"").Append(path.Replace("\\", "/").Replace("\"", "'")).Append("\",\"text\":\"")
-                        .Append(Q9mJson(t.text.Length > 60 ? t.text.Substring(0, 60) : t.text));
-                    sb.Append("\",\"w\":").Append(r.width.ToString("0.0", I)).Append(",\"h\":").Append(r.height.ToString("0.0", I))
-                        .Append(",\"needW\":").Append(pw.ToString("0.0", I)).Append(",\"needH\":").Append(ph.ToString("0.0", I))
-                        .Append(",\"size\":").Append(t.fontSize).Append(",\"font\":\"").Append(t.font != null ? t.font.name : "").Append("\"")
-                        .Append(",\"oneLine\":").Append(oneLine ? "true" : "false").Append(",\"over\":").Append(over ? "true" : "false")
-                        .Append(",\"screen\":[").Append(wc[0].x.ToString("0", I)).Append(',').Append(wc[0].y.ToString("0", I)).Append(',')
-                        .Append(wc[2].x.ToString("0", I)).Append(',').Append(wc[2].y.ToString("0", I)).Append("]}");
-                }
+                var multi = roots != null && roots.Length > 1;
+                if (roots != null)
+                    foreach (var root in roots)
+                    {
+                        if (root == null) continue;
+                        foreach (var t in root.GetComponentsInChildren<Text>(false))
+                        {
+                            if (t == null || !t.isActiveAndEnabled || string.IsNullOrEmpty(t.text) || t.canvasRenderer.GetInheritedAlpha() < .05f) continue;
+                            var r = t.rectTransform.rect;
+                            var oneLine = t.horizontalOverflow == HorizontalWrapMode.Overflow;
+                            var gs = t.GetGenerationSettings(new Vector2(oneLine ? 0f : r.width, 0f));
+                            gs.verticalOverflow = VerticalWrapMode.Overflow;
+                            var bestFit = extended && t.resizeTextForBestFit;
+                            var bestSize = 0;
+                            if (bestFit)
+                            {
+                                bestSize = FitBestSize(t);
+                                gs.resizeTextForBestFit = false;
+                                gs.fontSize = bestSize;
+                            }
+
+                            var pw = t.cachedTextGeneratorForLayout.GetPreferredWidth(t.text, gs) / t.pixelsPerUnit;
+                            var ph = t.cachedTextGeneratorForLayout.GetPreferredHeight(t.text, gs) / t.pixelsPerUnit;
+                            // the words as drawn: a rich-text Text's tags (the hall's search mirror: <color=#RRGGBB>) are not
+                            // characters on screen, so they neither take spacing nor count as digits
+                            var shown = extended ? FitShown(t) : t.text;
+                            var spacing = 0f;
+                            if (extended && t.TryGetComponent(out LetterSpacingEffect ls) && ls.enabled)
+                            {
+                                spacing = ls.Spacing;
+                                pw += spacing * shown.Length;
+                            }
+
+                            var over = (oneLine && pw > r.width + 2f) || ph > r.height + 2f;
+                            var digits = extended && t.font != null && t.font.name.IndexOf("Marcellus", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                         FitHasDigit(shown);
+                            n++;
+                            if (over) overN++;
+                            if (digits) digitN++;
+                            var wc = new Vector3[4];
+                            t.rectTransform.GetWorldCorners(wc);
+                            var path = t.name;
+                            for (var p = t.transform.parent; p != null && p != root; p = p.parent) path = p.name + "/" + path;
+                            if (multi) path = root.name + "/" + path;
+                            if (!first) sb.Append(",\n");
+                            first = false;
+                            sb.Append("{\"path\":\"").Append(path.Replace("\\", "/").Replace("\"", "'")).Append("\",\"text\":\"")
+                                .Append(Q9mJson(t.text.Length > 60 ? t.text.Substring(0, 60) : t.text));
+                            sb.Append("\",\"w\":").Append(r.width.ToString("0.0", I)).Append(",\"h\":").Append(r.height.ToString("0.0", I))
+                                .Append(",\"needW\":").Append(pw.ToString("0.0", I)).Append(",\"needH\":").Append(ph.ToString("0.0", I))
+                                .Append(",\"size\":").Append(t.fontSize).Append(",\"font\":\"").Append(t.font != null ? t.font.name : "").Append("\"")
+                                .Append(",\"oneLine\":").Append(oneLine ? "true" : "false").Append(",\"over\":").Append(over ? "true" : "false");
+                            if (extended)
+                                sb.Append(",\"spacing\":").Append(spacing.ToString("0.##", I)).Append(",\"bestFit\":").Append(bestFit ? "true" : "false")
+                                    .Append(",\"bestSize\":").Append(bestSize).Append(",\"digitsInCaption\":").Append(digits ? "true" : "false");
+                            sb.Append(",\"screen\":[").Append(wc[0].x.ToString("0", I)).Append(',').Append(wc[0].y.ToString("0", I)).Append(',')
+                                .Append(wc[2].x.ToString("0", I)).Append(',').Append(wc[2].y.ToString("0", I)).Append("]}");
+                        }
+                    }
 
                 sb.Append("\n]\n");
                 File.WriteAllText(Path.Combine(_out, name + ".fit.json"), sb.ToString());
@@ -3559,7 +3622,36 @@ namespace WRLDZ.EditorTools
             catch (Exception ex)
             {
                 _notes.Add(name + " fit: " + ex.Message);
+                return "fit failed (" + ex.Message + ")";
             }
+
+            return "fit: " + n + " texts, " + overN + " over, " + digitN + " digits in Marcellus";
+        }
+
+        /// <summary>Q9n: the size a best-fit Text was drawn at, in its own font units: the generator works in canvas px ×
+        /// pixelsPerUnit, so its size is scaled back first; whichever reading lies in the Text's min..max is the one (the min
+        /// before it has drawn).</summary>
+        static int FitBestSize(Text t)
+        {
+            int lo = Mathf.Max(1, t.resizeTextMinSize), hi = Mathf.Max(lo, t.resizeTextMaxSize);
+            var used = t.cachedTextGenerator.fontSizeUsedForBestFit;
+            var scaled = Mathf.RoundToInt(used / Mathf.Max(.0001f, t.pixelsPerUnit));
+            if (scaled >= lo && scaled <= hi) return scaled;
+            return used >= lo && used <= hi ? used : lo;
+        }
+
+        /// <summary>Q9n: a Text's words without its rich-text tags (when it parses them), as the generator draws them.</summary>
+        static string FitShown(Text t)
+        {
+            var s = t.text ?? "";
+            return t.supportRichText && s.IndexOf('<') >= 0 ? Regex.Replace(s, "<[^>]*>", "") : s;
+        }
+
+        static bool FitHasDigit(string s)
+        {
+            foreach (var c in s)
+                if (c >= '0' && c <= '9') return true;
+            return false;
         }
 
         static bool FindText(Transform root, string text)
@@ -3567,6 +3659,1111 @@ namespace WRLDZ.EditorTools
             foreach (var t in root.GetComponentsInChildren<Text>(true))
                 if (t != null && t.text != null && t.text.ToUpperInvariant().Contains(text)) return true;
             return false;
+        }
+
+        // ------------------------------------------------------------------ Q9n: the boot and the deck builder
+
+        const BindingFlags Q9nPriv = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        /// <summary>Q9n: the boot this block built (its host and its BootCanvas): destroyed by reference too, because a step can
+        /// leave the canvas inactive, where GameObject.Find no longer sees it.</summary>
+        GameObject _q9nHost, _q9nCanvas;
+
+        // BootFlowUI's private Go(Step) / Step / _routine (resolved once, by name: the enum is append-only, never read by int)
+        Type _q9nStepT;
+        MethodInfo _q9nGo;
+        FieldInfo _q9nRoutine;
+
+        /// <summary>Q9n: the account / onboarding steps in the boot's order, each with its still's key (WorldLoad is never built).</summary>
+        static readonly (string step, string key)[] Q9nBootSteps =
+        {
+            ("BootLoad", "bootload"), ("Dob", "dob"), ("AuthChoice", "authchoice"), ("Login", "login"), ("Create", "create"),
+            ("Terms", "terms"), ("Prologue", "prologue_t0.8"), ("PickKuriboh", "pickkuriboh"), ("GiftSummary", "giftsummary"),
+            ("SpiritMagic", "spiritmagic"), ("TutorialAsk", "tutorialask")
+        };
+
+        /// <summary>
+        /// Q9n (owner 2026-11-12, "yes": the universe look on the boot title, the account / onboarding cascade and the DECK hall):
+        /// at 1920×1080 and 1080×2340, universe on and off (the Stone: the fallback must look as before), a real
+        /// <see cref="BootFlowUI"/> built as the boot builds it — the Genesis clip's natural end into the live title, its
+        /// settled idle, 4 s of it live, TOUCH TO BEGIN into the menu, the cold open, then every account / onboarding step
+        /// through the boot's own Go — and the deck hall with each of its sheets. Every still has .rects.json, .fit.json and a
+        /// residue line in the notes (q9n_&lt;lay&gt;_&lt;uni|stone&gt;_*: the same name in both looks is the before / after pair).
+        /// On lab_tester only (land.sh's smoke logs it in; this tool switches no account), and nothing that writes the account
+        /// is pressed or run: BootLoad's routine is stopped in the frame it starts (it would read the store and route on),
+        /// WorldLoad is never built (it persists before its first frame), TOUCH is the handoff without its persistence, no
+        /// CONTINUE / I ACCEPT / LOG IN / REGISTER / navi / colour chip is pressed, raycasts are off on the boot canvas, the
+        /// hall's sheets open in memory (HallProbe.OpenSheet) and the hall closes through ClearOverlays. A step that throws
+        /// is noted and closed; the next starts from a fresh build.
+        /// </summary>
+        IEnumerator Q9nShots()
+        {
+            var t0 = Time.realtimeSinceStartup;
+            var shots0 = _shots.Count;
+            string who = null;
+            try
+            {
+                var acc = WRLDZ.Core.AppSession.Ensure().Account;
+                who = acc != null ? acc.username : null;
+            }
+            catch (Exception ex)
+            {
+                _notes.Add("q9n: the session could not be read (" + ex.Message + ")");
+            }
+
+            if (!string.Equals(who, WRLDZ.Core.AppSession.LabTestUsername, StringComparison.Ordinal))
+            {
+                _notes.Add("q9n: the session is " + (who == null ? "logged out" : "not " + WRLDZ.Core.AppSession.LabTestUsername) +
+                           ": no boot / deck shots (run MenuSmokeTest first; this tool switches no account)");
+                yield break;
+            }
+
+            foreach (var (w, h, lay) in new[] { (1920, 1080, "land"), (1080, 2340, "port") })
+            {
+                yield return SetSize(w, h);
+                foreach (var uni in new[] { true, false })
+                {
+                    var pre = "q9n_" + lay + "_" + (uni ? "uni" : "stone") + "_";
+                    using (uni ? UniverseOn.Begin() : default)
+                    {
+                        _notes.Add(pre + "look: CosmosPaint.UniverseOn " + CosmosPaint.UniverseOn);
+                        var e = Q9Step(pre + "title", Q9nTitle(pre));
+                        while (e.MoveNext()) yield return e.Current;
+                        Q9nBootClose();
+                        e = Q9Step(pre + "steps", Q9nSteps(pre));
+                        while (e.MoveNext()) yield return e.Current;
+                        Q9nBootClose();
+                        e = Q9Step(pre + "deck", Q9nDeck(pre));
+                        while (e.MoveNext()) yield return e.Current;
+                        Q9nDeckClose();
+                    }
+                }
+            }
+
+            Q9nResetStatics();
+            Rebuild();
+            yield return Wait(.4f);
+            _notes.Add("q9n: " + (_shots.Count - shots0) + " shots in " +
+                       (Time.realtimeSinceStartup - t0).ToString("0", CultureInfo.InvariantCulture) + " s");
+        }
+
+        // ---- the boot
+
+        /// <summary>Q9n: a fresh boot as BootFlowBootstrap starts it (play mode: Go(Genesis), the v6 title over the clip and its
+        /// read-only session check), the menu torn down first (the boot owns the screen and the one 3D puzzle view), raycasts
+        /// off on its canvas.</summary>
+        BootFlowUI Q9nBoot()
+        {
+            Q9nKillBoot();
+            ClearMenu();
+            MenuV6Clock.Unfreeze();
+            _q9nHost = new GameObject("BootFlowHost");
+            var boot = _q9nHost.AddComponent<BootFlowUI>();
+            try
+            {
+                boot.BuildAndRun();
+            }
+            finally
+            {
+                _q9nCanvas = GameObject.Find("BootCanvas");
+                Q9nNoInput();
+            }
+
+            return boot;
+        }
+
+        /// <summary>Q9n: no TOUCH, TAP TO SKIP, CONTINUE, I ACCEPT … from a stray click in the Game view while the block runs:
+        /// every raycaster on the boot canvas and under it (an open dropdown's list and blocker carry their own).</summary>
+        void Q9nNoInput()
+        {
+            var bc = _q9nCanvas != null ? _q9nCanvas : GameObject.Find("BootCanvas");
+            if (bc == null) return;
+            foreach (var gr in bc.GetComponentsInChildren<GraphicRaycaster>(true))
+                if (gr != null) gr.enabled = false;
+        }
+
+        /// <summary>Q9n: whatever a boot step left: the boot, its canvas (a kept, DontDestroyOnLoad one too), the sky ascent.</summary>
+        void Q9nKillBoot()
+        {
+            foreach (var go in new[] { _q9nCanvas, _q9nHost })
+                if (go != null) DestroyImmediate(go);
+            _q9nCanvas = _q9nHost = null;
+            foreach (var n in new[] { "BootCanvas", "BootFlowHost", "SkyAscentCanvas" })
+                for (var guard = 0; guard < 4; guard++)
+                {
+                    var g = GameObject.Find(n);
+                    if (g == null) break;
+                    DestroyImmediate(g);
+                }
+        }
+
+        /// <summary>Q9n: after a boot block — the boot gone, the one-shot statics back, the menu rebuilt at rest.</summary>
+        void Q9nBootClose()
+        {
+            try { Q9nKillBoot(); }
+            catch (Exception ex) { _notes.Add("q9n boot close: " + ex.Message); }
+            Q9nResetStatics();
+            try { Rebuild(); }
+            catch (Exception ex) { _notes.Add("q9n rebuild: " + ex.Message); }
+        }
+
+        /// <summary>Q9n: every static the block may set (the clock, the TOUCH loader's disassembly flag, KeepTitle's token).</summary>
+        static void Q9nResetStatics()
+        {
+            MenuV6Clock.Unfreeze();
+            DuelDiskMenuUI.DisassembleFromMap = false;
+            MenuEntry.SetColdOpen();
+        }
+
+        bool Q9nReflect(out string why)
+        {
+            why = null;
+            var t = typeof(BootFlowUI);
+            if (_q9nStepT == null) _q9nStepT = t.GetNestedType("Step", BindingFlags.NonPublic);
+            if (_q9nStepT == null || !_q9nStepT.IsEnum)
+            {
+                why = "no private enum BootFlowUI.Step";
+                return false;
+            }
+
+            if (_q9nGo == null) _q9nGo = t.GetMethod("Go", Q9nPriv, null, new[] { _q9nStepT }, null);
+            if (_q9nRoutine == null) _q9nRoutine = t.GetField("_routine", Q9nPriv);
+            if (_q9nGo == null) why = "no BootFlowUI.Go(Step)";
+            else if (_q9nRoutine == null || _q9nRoutine.FieldType != typeof(Coroutine)) why = "no BootFlowUI._routine (BootLoad could not be stopped)";
+            return why == null;
+        }
+
+        /// <summary>Q9n: the title's universe flag (TitleStage.Cosmos, read by reflection: P5's title adds it).</summary>
+        static bool Q9nTitleCosmos(TitleStage ts, out string state)
+        {
+            var p = typeof(TitleStage).GetProperty("Cosmos", BindingFlags.Instance | BindingFlags.Public);
+            if (ts == null || p == null || p.PropertyType != typeof(bool))
+            {
+                state = "n/a";
+                return false;
+            }
+
+            try
+            {
+                var on = (bool)p.GetValue(ts);
+                state = on ? "on" : "off";
+                return on;
+            }
+            catch (Exception ex)
+            {
+                state = "unreadable (" + ex.Message + ")";
+                return false;
+            }
+        }
+
+        /// <summary>Q9n: one still of a held moment — a frame, its end — with its rects, every word's fit and the residue line
+        /// (a real-time recording grabs its stills instead: <see cref="Q9nGrab"/>).</summary>
+        IEnumerator Q9nStill(string name, Transform rectRoot, params Transform[] fitRoots)
+        {
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            Shot(name, 1);
+            Rects(name, rectRoot);
+            var fit = Fit(name, true, fitRoots);
+            string probe;
+            try { probe = Q9Probe(rectRoot); }
+            catch (Exception ex) { probe = "probe failed (" + ex.Message + ")"; }
+            _notes.Add(name + ": " + probe + "; " + fit);
+        }
+
+        void Q9nTry(string label, Action a)
+        {
+            try { a?.Invoke(); }
+            catch (Exception ex)
+            {
+                _notes.Add(label + ": FAILED (" + ex.GetType().Name + ": " + ex.Message + ")");
+            }
+        }
+
+        // ---- the title, TOUCH, the cold open
+
+        /// <summary>Q9n: the boot's title from a fresh BootFlowUI — the Genesis handover, the settled idle (raw 24.9: the smoke
+        /// check's state; 25.0: P8's), 4 s of it live, TOUCH TO BEGIN into the menu, the cold open.</summary>
+        IEnumerator Q9nTitle(string pre)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var boot = Q9nBoot();
+            yield return null;
+            var bc = _q9nCanvas != null ? _q9nCanvas.transform : null;
+            var ts = bc != null ? bc.GetComponentInChildren<TitleStage>(true) : null;
+            if (ts == null)
+            {
+                _notes.Add(pre + "title: no TitleStage under BootCanvas (the legacy cascade ran: " +
+                           (TitleStage.WhyNot(MenuAspect.Current) ?? "the v6 title failed to build") + "): no title shots");
+                yield break;
+            }
+
+            Q9nTitleCosmos(ts, out var cosmos);
+            _notes.Add(pre + "title: " + ts.Kind + ", TitleStage.Cosmos " + cosmos +
+                       (ts.Missing.Count > 0 ? ", missing " + string.Join(", ", ts.Missing) : ""));
+            yield return Q9Step(pre + "genesis", Q9nGenesis(pre, ts));
+
+            // a title without its clip (or with a stalled one) is live within a frame or two; Freeze goes live in any case
+            var tw = Time.realtimeSinceStartup;
+            while (ts != null && !ts.IsLive && Time.realtimeSinceStartup - tw < 2f) yield return null;
+            if (ts == null) yield break;
+            yield return Q9Compiled();
+            foreach (var raw in new[] { TitleStage.SettledRaw, 25.0 })
+            {
+                // the universe's sky and cracks run on the menu clock: held at the clock this raw time has, so the frame and
+                // its rects are one moment (the Stone title ignores the clock)
+                MenuV6Clock.Freeze(Mathf.Max(0f, MenuV6Clock.Now + (float)(raw - ts.Raw)));
+                ts.Freeze(raw);
+                yield return Q9nStill(pre + "title_raw" + raw.ToString("0.0", I), bc, bc);
+                if (ts == null) yield break;
+            }
+
+            ts.Unfreeze();
+            MenuV6Clock.Unfreeze();
+            yield return Q9Step(pre + "title_live", Q9nTitleLive(pre, ts));
+            yield return Q9Step(pre + "touch", Q9nTouch(pre, boot, ts));
+            yield return Q9Step(pre + "cold", Q9nCold(pre));
+        }
+
+        /// <summary>
+        /// Q9n: the Genesis clip played to its natural end into the live title, on the boot's own stage (GenesisCut's recipe; a
+        /// freeze during the clip would cut without the hold-and-fade): sought to 20.9 s once it shows a frame, frames from raw
+        /// 21.2 until 1.5 s after the title went live (&lt;pre&gt;genesis/ + t.csv: wall s since live, raw, live, the held last
+        /// frame's alpha, the frame file, the still), stills just before the cut (genesis_pre, from raw 21.45) and .2 / .45 / 1 s
+        /// after it. Real time, so the recording must not slow what it records: no frame is recorded just before a still (its
+        /// cost would land the still late), and a still is grabbed (screen + rects) and written after the loop
+        /// (<see cref="Q9nGrab"/>). Skipped with a note without the local clip (a clone).
+        /// </summary>
+        IEnumerator Q9nGenesis(string pre, TitleStage ts)
+        {
+            var I = CultureInfo.InvariantCulture;
+            if (TitleStage.GenesisClip(ts.Kind) == null)
+            {
+                _notes.Add(pre + "genesis: no local clip (MenuV6Local), not shot");
+                yield break;
+            }
+
+            if (ts.Video == null)
+            {
+                _notes.Add(pre + "genesis: the title built without its clip (" + (ts.IsLive ? "live at once" : "not live") + "), not shot");
+                yield break;
+            }
+
+            MenuV6Clock.Unfreeze();
+            var t0 = Time.realtimeSinceStartup;
+            while (ts != null && ts.Video != null && !ts.IsLive && ts.Video.Raw <= 0 && Time.realtimeSinceStartup - t0 < 8f) yield return null;
+            if (ts == null) yield break;
+            var vp = ts.Video != null ? ts.Video.GetComponent<UnityEngine.Video.VideoPlayer>() : null;
+            if (vp != null && !ts.IsLive) vp.time = 20.9;   // the clip's last .7 s (frame 648 = raw 21.6), not a 21 s wait
+            var bc = _q9nCanvas != null ? _q9nCanvas.transform : null;
+            var dir = Path.Combine(_out, pre + "genesis");
+            Directory.CreateDirectory(dir);
+            var csv = new StringBuilder("i,wall_since_live,raw,live,held_alpha,frame,still\n");
+            const double preRaw = 21.45;   // the still before the cut (the clip's last frames; live at 21.6)
+            var liveMarks = new[] { .2f, .45f, 1f };
+            var grabs = new List<Q9nHeld>();
+            var liveAt = -1f;
+            var before = false;
+            int k = 0, n = 0, rows = 0, unrecorded = 0;
+            var cost = Q9nFrameCost0;
+            t0 = Time.realtimeSinceStartup;
+            try
+            {
+                while (ts != null && Time.realtimeSinceStartup - t0 < 26f)
+                {
+                    yield return new WaitForEndOfFrame();
+                    if (ts == null) break;
+                    var now = Time.realtimeSinceStartup;
+                    if (ts.IsLive && liveAt < 0) liveAt = now;
+                    if (ts.Raw < 21.2 && !ts.IsLive) continue;
+                    var held = GameObject.Find("GenesisVideo");
+                    var heldImg = held != null ? held.GetComponent<RawImage>() : null;
+                    var alpha = heldImg != null ? heldImg.color.a.ToString("0.000", I) : "-";
+                    var since = liveAt < 0 ? -1f : now - liveAt;
+                    // the same names in both looks (the before / after pair): the moment each was grabbed is in its note
+                    string still = null, note = null;
+                    if (!before && !ts.IsLive && ts.Raw >= preRaw)
+                    {
+                        before = true;
+                        still = pre + "genesis_pre";
+                        note = "raw " + ts.Raw.ToString("0.000", I);
+                    }
+                    else if (liveAt >= 0f && k < liveMarks.Length && since >= liveMarks[k])
+                    {
+                        still = pre + "genesis_live+" + liveMarks[k].ToString("0.00", I);
+                        note = "live +" + since.ToString("0.000", I) + " s";
+                        k++;
+                    }
+
+                    // seconds to the next still (raw runs on the clip's own time, ~1 a second)
+                    var until = !before && !ts.IsLive ? (float)(preRaw - ts.Raw)
+                        : liveAt >= 0f && k < liveMarks.Length ? liveMarks[k] - since
+                        : float.PositiveInfinity;
+                    var frame = -1;
+                    if (still != null)
+                    {
+                        frame = n++;
+                        Q9nGrab(grabs, still, note + ", held frame alpha " + alpha, Path.Combine(dir, "f" + frame.ToString("000") + ".jpg"), bc);
+                    }
+                    else if (until >= cost + Q9nFrameGap)
+                    {
+                        frame = n++;
+                        var c0 = Time.realtimeSinceStartup;
+                        Frame(Path.Combine(dir, "f" + frame.ToString("000") + ".jpg"));
+                        cost = Mathf.Lerp(cost, Time.realtimeSinceStartup - c0, .5f);
+                    }
+                    else unrecorded++;
+
+                    csv.Append(rows++).Append(',').Append(since.ToString("0.000", I)).Append(',').Append(ts.Raw.ToString("0.000", I)).Append(',')
+                        .Append(ts.IsLive ? 1 : 0).Append(',').Append(alpha).Append(',').Append(frame).Append(',')
+                        .Append(still ?? "").Append('\n');
+                    if (since >= 1.5f) break;
+                }
+            }
+            finally
+            {
+                Q9nWriteHeld(grabs, pre + "title_raw24.9");
+            }
+
+            File.WriteAllText(Path.Combine(dir, "t.csv"), csv.ToString());
+            _notes.Add(pre + "genesis: " + n + " frames, " + unrecorded + " frames before a still not recorded; a recorded frame cost ~" +
+                       (cost * 1000f).ToString("0", I) + " ms (the frames are sampled, not every frame; t.csv has their times)" +
+                       (liveAt < 0 ? "; the title never went live in 26 s" : ""));
+        }
+
+        /// <summary>Q9n: the live title for 4 s of real time at up to 15 fps (the cracks and the sky in motion):
+        /// &lt;pre&gt;title_live/fNNN.jpg + t.csv (s, raw, menu clock).</summary>
+        IEnumerator Q9nTitleLive(string pre, TitleStage ts)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var dir = Path.Combine(_out, pre + "title_live");
+            Directory.CreateDirectory(dir);
+            var csv = new StringBuilder("i,t,raw,clock\n");
+            var t0 = Time.realtimeSinceStartup;
+            var last = -1f;
+            var n = 0;
+            while (ts != null && Time.realtimeSinceStartup - t0 < 4f)
+            {
+                yield return new WaitForEndOfFrame();
+                var t = Time.realtimeSinceStartup - t0;
+                if (ts == null || (last >= 0f && t - last < 1f / 15f)) continue;
+                last = t;
+                Frame(Path.Combine(dir, "f" + n.ToString("000") + ".jpg"));
+                csv.Append(n).Append(',').Append(t.ToString("0.000", I)).Append(',').Append(ts.Raw.ToString("0.000", I)).Append(',')
+                    .Append(MenuV6Clock.Now.ToString("0.000", I)).Append('\n');
+                n++;
+            }
+
+            File.WriteAllText(Path.Combine(dir, "t.csv"), csv.ToString());
+            _notes.Add(pre + "title_live: " + n + " frames over 4 s");
+        }
+
+        /// <summary>Q9n: when (s after TOUCH) the handoff's menu loader ran, and how.</summary>
+        sealed class Q9nLoad
+        {
+            public float T0, At = -1f;
+            public string How = "";
+        }
+
+        /// <summary>
+        /// Q9n: TOUCH TO BEGIN for a returning player, without the handoff's persistence (BootFlowUI.HandoffToMenu persists the
+        /// account first; nothing here does). A universe title with its own handoff (TitleStage.CosmosHandoff(Action), found by
+        /// reflection) gets the boot's loader (<see cref="Q9nLoadMenu"/>) and is recorded in real time; otherwise the D8
+        /// handoff: frame-stepped over the kept title canvas as P2 shot it (touch_u*, touch_30fps/), then in real time from a
+        /// fresh title (touch_rt*: the same names as the universe's, the before / after pair).
+        /// </summary>
+        IEnumerator Q9nTouch(string pre, BootFlowUI boot, TitleStage ts)
+        {
+            if (ts == null)
+            {
+                _notes.Add(pre + "touch: no title");
+                yield break;
+            }
+
+            var handoff = typeof(TitleStage).GetMethod("CosmosHandoff", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(Action) }, null);
+            var cosmos = Q9nTitleCosmos(ts, out var state);
+            if (handoff != null && handoff.ReturnType == typeof(bool) && cosmos)
+            {
+                if (boot != null) Destroy(boot);   // the boot is done (HandoffToMenu: StopStepCoroutines, _step = Done)
+                var load = new Q9nLoad { T0 = Time.realtimeSinceStartup };
+                Action loader = () => Q9nLoadMenu(load);
+                var handed = false;
+                try
+                {
+                    handed = handoff.Invoke(ts, new object[] { loader }) is bool ok && ok;
+                }
+                catch (Exception ex)
+                {
+                    var why = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                    _notes.Add(pre + "touch: CosmosHandoff threw (" + why.GetType().Name + ": " + why.Message + ")");
+                }
+
+                if (handed)
+                {
+                    _notes.Add(pre + "touch: the title's universe handoff (TitleStage.CosmosHandoff)");
+                    yield return Q9Step(pre + "touch_rt", Q9nTouchRecord(pre, load));
+                    yield break;
+                }
+
+                if (load.At >= 0f)
+                {
+                    _notes.Add(pre + "touch: CosmosHandoff declined after running the loader: no D8 pass");
+                    yield break;
+                }
+
+                _notes.Add(pre + "touch: CosmosHandoff declined: the D8 handoff");
+            }
+            else
+                _notes.Add(pre + "touch: the D8 handoff (" + (handoff == null || handoff.ReturnType != typeof(bool)
+                    ? "no bool TitleStage.CosmosHandoff(Action)" : "TitleStage.Cosmos " + state) + ")");
+
+            yield return Q9Step(pre + "touch_u", Q9nTouchStepped(pre, ts));
+            Q9nKillBoot();
+            yield return Q9Step(pre + "touch_rt", Q9nTouchD8Live(pre));
+        }
+
+        /// <summary>Q9n: the boot's own menu loader for the universe handoff (BootFlowUI.HandoffToMenu's: the map loader's menu
+        /// flag minus ReturnToMap — the puzzle waits whole, then flies apart — and AppSession.GoMainMenu, the scene load the
+        /// boot runs; MainMenuBootstrap builds the menu with MenuEntry.Take). The scene load is kept, not replaced by an
+        /// in-place build: the sky ascent waits for it (SceneManager.sceneLoaded, up to 6 s) and only it removes the boot
+        /// canvas, as on the device. Logged out (never on lab_tester) the menu is built in place: the load would go to Boot.</summary>
+        void Q9nLoadMenu(Q9nLoad load)
+        {
+            load.At = Time.realtimeSinceStartup - load.T0;
+            var session = WRLDZ.Core.AppSession.Ensure();
+            if (session.IsLoggedIn)
+            {
+                DuelDiskMenuUI.DisassembleFromMap = true;
+                load.How = "GoMainMenu";
+                session.GoMainMenu();
+                return;
+            }
+
+            load.How = "in place (logged out)";
+            RebuildWith(MenuEntry.Take());
+        }
+
+        /// <summary>Q9n: the D8 handoff frame-stepped, P2's recipe over the boot's own canvas: the title left at raw 24.6 and held
+        /// at 24.6 + u, its canvas under the menu (sort 49: KeepTitle's canvas part without TitleKeepAlive, which would kill it
+        /// between stepped frames) and gone from u 1.5, the menu in its #enter mode at u (touch_u*, touch_30fps/: u 0 → 3.2).</summary>
+        IEnumerator Q9nTouchStepped(string pre, TitleStage ts)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var bcGo = _q9nCanvas;
+            if (ts == null || bcGo == null)
+            {
+                _notes.Add(pre + "touch_u: no title");
+                yield break;
+            }
+
+            var boot = _q9nHost != null ? _q9nHost.GetComponent<BootFlowUI>() : null;
+            if (boot != null) Destroy(boot);   // the boot is done (HandoffToMenu: StopStepCoroutines, _step = Done)
+            ts.Leave(24.6);
+            if (bcGo.TryGetComponent(out Canvas canvas)) canvas.sortingOrder = 49;
+            MenuV6Clock.Freeze(0f);   // an entrance built on a clock frozen past its end finishes on its first frame
+            var menu = RebuildWith(MenuEntry.Mode.FromTitle);
+            var mc = menu != null ? menu.MenuCanvas : null;
+            yield return Wait(.6f);
+            foreach (var u in new[] { 0f, .3f, .6f, 1f, 1.2f, 1.5f, 1.7f, 1.8f, 1.95f, 2.3f, 2.6f, 2.95f })
+            {
+                MenuV6Clock.Freeze(u);
+                ts.Freeze(24.6 + u);
+                bcGo.SetActive(u < TitleKeepAlive.DestroyAtU);
+                yield return Q9nStill(pre + "touch_u" + u.ToString("0.00", I), mc,
+                    bcGo.activeSelf ? new Transform[] { mc, bcGo.transform } : new Transform[] { mc });
+            }
+
+            var seq = Path.Combine(_out, pre + "touch_30fps");
+            Directory.CreateDirectory(seq);
+            for (var i = 0; i <= 96; i++)
+            {
+                var u = i / 30f;
+                MenuV6Clock.Freeze(u);
+                ts.Freeze(24.6 + u);
+                bcGo.SetActive(u < TitleKeepAlive.DestroyAtU);
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                Frame(Path.Combine(seq, "f" + i.ToString("000") + ".jpg"));
+            }
+
+            MenuV6Clock.Unfreeze();
+        }
+
+        /// <summary>Q9n: the D8 handoff in real time from a fresh boot (its title live at the settled idle): HandoffToMenu minus
+        /// its persistence — the title leaves, KeepTitle keeps its canvas under the menu, AppSession.GoMainMenu loads the menu
+        /// (MainMenuBootstrap takes the FromTitle token) — recorded as the universe handoff is (touch_rt*).</summary>
+        IEnumerator Q9nTouchD8Live(string pre)
+        {
+            var session = WRLDZ.Core.AppSession.Ensure();
+            if (!session.IsLoggedIn)
+            {
+                _notes.Add(pre + "touch_rt: logged out: not shot (GoMainMenu would go to Boot)");
+                yield break;
+            }
+
+            var boot = Q9nBoot();
+            yield return null;
+            var bcGo = _q9nCanvas;
+            var ts = bcGo != null ? bcGo.GetComponentInChildren<TitleStage>(true) : null;
+            if (ts == null)
+            {
+                _notes.Add(pre + "touch_rt: no title");
+                yield break;
+            }
+
+            ts.Freeze(TitleStage.SettledRaw);   // live at its settled idle at once (the clip is cut)
+            yield return null;
+            ts.Unfreeze();
+            yield return Wait(.6f);
+            if (boot != null) Destroy(boot);
+            var load = new Q9nLoad { T0 = Time.realtimeSinceStartup, At = 0f, How = "KeepTitle + GoMainMenu (D8)" };
+            ts.Leave();
+            MenuEntry.KeepTitle(bcGo, ts);
+            session.GoMainMenu();
+            yield return Q9Step(pre + "touch_rt", Q9nTouchRecord(pre, load));
+        }
+
+        /// <summary>Q9n: TOUCH → menu in real time as the owner sees it (&lt;pre&gt;touch_rt/ + t.csv: s since TOUCH, the frame file,
+        /// the scene, the title canvas, the sky ascent and its hold, a menu, the still), stills at .2 / .45 / .7 / 1 / 1.5 / 2 /
+        /// 2.6 / 3.4 s (touch_rt*: png + rects), for at least 3.5 s and until the title canvas and the ascent have gone (at most
+        /// 9 s), then the menu at rest (touch_end, with the words' fit). The recording must not slow what it records: a recorded
+        /// frame costs tens of ms, so none is recorded just before a still (the still lands on its mark), a still is grabbed and
+        /// written after the loop (<see cref="Q9nGrab"/>), and none is recorded under the universe ascent's white once the menu
+        /// has loaded (all white; the ascent clears it after three frames under 50 ms, which a recorded frame never is).</summary>
+        IEnumerator Q9nTouchRecord(string pre, Q9nLoad load)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var dir = Path.Combine(_out, pre + "touch_rt");
+            Directory.CreateDirectory(dir);
+            var csv = new StringBuilder("i,t,frame,scene,title_canvas,ascent,holding,menu,still\n");
+            var marks = new[] { .2f, .45f, .7f, 1f, 1.5f, 2f, 2.6f, 3.4f };
+            var grabs = new List<Q9nHeld>();
+            int k = 0, n = 0, rows = 0, nearStill = 0, underWhite = 0;
+            var ascentSeen = false;
+            float t = 0f, quietAt = -1f, cost = Q9nFrameCost0;
+            try
+            {
+                while (true)
+                {
+                    yield return new WaitForEndOfFrame();
+                    t = Time.realtimeSinceStartup - load.T0;
+                    var bc = GameObject.Find("BootCanvas");
+                    var ascent = SkyAscent.Running;
+                    var holding = SkyAscent.Holding;
+                    ascentSeen |= ascent;
+                    var menu = FindAnyObjectByType<DuelDiskMenuUI>();
+                    string still = null;
+                    var frame = -1;
+                    if (k < marks.Length && t >= marks[k])
+                    {
+                        still = pre + "touch_rt" + marks[k].ToString("0.00", I);
+                        frame = n++;
+                        Q9nGrab(grabs, still, "t " + t.ToString("0.000", I) + (ascent && holding && load.At >= 0f ? " (the ascent's white)" : ""),
+                            Path.Combine(dir, "f" + frame.ToString("000") + ".jpg"), Q9nTouchRect(menu, bc));
+                        k++;
+                    }
+                    else if (ascent && holding && load.At >= 0f) underWhite++;   // the loader has run: the white covers the screen
+                    else if (k < marks.Length && marks[k] - t < cost + Q9nFrameGap) nearStill++;
+                    else
+                    {
+                        frame = n++;
+                        var c0 = Time.realtimeSinceStartup;
+                        Frame(Path.Combine(dir, "f" + frame.ToString("000") + ".jpg"));
+                        cost = Mathf.Lerp(cost, Time.realtimeSinceStartup - c0, .5f);
+                    }
+
+                    csv.Append(rows++).Append(',').Append(t.ToString("0.000", I)).Append(',').Append(frame).Append(',')
+                        .Append(SceneManager.GetActiveScene().name).Append(',').Append(bc != null ? 1 : 0).Append(',').Append(ascent ? 1 : 0)
+                        .Append(',').Append(holding ? 1 : 0).Append(',').Append(menu != null ? 1 : 0).Append(',').Append(still ?? "").Append('\n');
+                    if (t >= 3.5f && bc == null && !ascent && quietAt < 0f) quietAt = t;
+                    if ((quietAt >= 0f && t >= quietAt + .5f) || t >= 9f) break;
+                }
+            }
+            finally
+            {
+                Q9nWriteHeld(grabs, pre + "touch_end");
+            }
+
+            File.WriteAllText(Path.Combine(dir, "t.csv"), csv.ToString());
+            _notes.Add(pre + "touch_rt: " + n + " frames over " + t.ToString("0.0", I) + " s (sampled: a recorded frame cost ~" +
+                       (cost * 1000f).ToString("0", I) + " ms; " + nearStill + " frames before a still and " + underWhite +
+                       " under the ascent's white not recorded); the loader " +
+                       (load.At < 0f ? "never ran" : "ran at " + load.At.ToString("0.00", I) + " s (" + load.How + ")") +
+                       "; sky ascent " + (ascentSeen ? "seen" : "not seen") +
+                       (quietAt < 0f ? "; the title canvas / the ascent still up at 9 s" : ""));
+            var m = FindAnyObjectByType<DuelDiskMenuUI>();
+            if (m == null || m.MenuCanvas == null)
+            {
+                _notes.Add(pre + "touch_end: no menu after the handoff");
+                yield break;
+            }
+
+            yield return Wait(.4f);
+            yield return Q9nStill(pre + "touch_end", m.MenuCanvas, m.MenuCanvas);
+        }
+
+        static Transform Q9nTouchRect(DuelDiskMenuUI menu, GameObject title)
+        {
+            if (menu != null && menu.MenuCanvas != null) return menu.MenuCanvas;
+            if (title != null) return title.transform;
+            var sky = GameObject.Find("SkyAscentCanvas");
+            return sky != null ? sky.transform : null;
+        }
+
+        /// <summary>Q9n: a recorded frame's first cost estimate (s; then measured as frames are recorded), and the slack a frame
+        /// must leave before the next still for it to be recorded (one Editor frame).</summary>
+        const float Q9nFrameCost0 = .1f, Q9nFrameGap = .05f;
+
+        /// <summary>Q9n: a still grabbed inside a real-time recording, written after it.</summary>
+        sealed class Q9nHeld
+        {
+            public string Name, Note, Frame;
+            public Texture2D Tex;
+        }
+
+        /// <summary>Q9n: one still inside a real-time recording (the caller stands at a frame's end): the screen into memory and
+        /// its rects now, the PNG later (<see cref="Q9nWriteHeld"/>): a full-size PNG encode, the words' fit and the residue probe
+        /// in the loop would stall the frames after it, landing the next stills late and stretching what runs on frame times.</summary>
+        void Q9nGrab(List<Q9nHeld> grabs, string name, string note, string framePath, Transform rectRoot)
+        {
+            Texture2D tex = null;
+            try
+            {
+                tex = ScreenCapture.CaptureScreenshotAsTexture();
+                grabs.Add(new Q9nHeld { Name = name, Note = note, Frame = framePath, Tex = tex });
+                tex = null;
+                Rects(name, rectRoot);
+            }
+            catch (Exception ex)
+            {
+                _notes.Add(name + ": grab failed (" + ex.Message + ")");
+            }
+            finally
+            {
+                if (tex != null) Destroy(tex);
+            }
+        }
+
+        /// <summary>Q9n: the grabbed stills written once their recording is over: the PNG, the recording's frame from the same
+        /// screen, the note (the words' fit and residue probe are the at-rest still's, <paramref name="fitAt"/>). Every
+        /// texture is released, written or not.</summary>
+        void Q9nWriteHeld(List<Q9nHeld> grabs, string fitAt)
+        {
+            foreach (var g in grabs)
+            {
+                try
+                {
+                    if (g.Tex == null) continue;
+                    var path = Path.Combine(_out, g.Name + ".png");
+                    File.WriteAllBytes(path, g.Tex.EncodeToPNG());
+                    _shots.Add(path);
+                    if (g.Frame != null) FrameOf(g.Tex, g.Frame);
+                    _notes.Add(g.Name + ": " + g.Note + "; real time: png + rects (the words' fit and probe: " + fitAt + ")");
+                }
+                catch (Exception ex)
+                {
+                    _notes.Add(g.Name + ": " + ex.Message);
+                }
+                finally
+                {
+                    if (g.Tex != null) Destroy(g.Tex);
+                    g.Tex = null;
+                }
+            }
+
+            grabs.Clear();
+        }
+
+        /// <summary>Q9n: the cold open (the first-time path's world load lands there: MenuEntry.SetColdOpen + GoMainMenu), on a
+        /// frozen clock at .3 / .9 / 1.6 / 2.8 s, once the handoff's title canvas and sky ascent have gone.</summary>
+        IEnumerator Q9nCold(string pre)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var tw = Time.realtimeSinceStartup;
+            while ((SkyAscent.Running || GameObject.Find("BootCanvas") != null) && Time.realtimeSinceStartup - tw < 6f) yield return null;
+            if (SkyAscent.Running || GameObject.Find("BootCanvas") != null)
+                _notes.Add(pre + "cold: the handoff's title canvas / sky ascent were still up after 6 s (removed)");
+            Q9nKillBoot();
+            MenuV6Clock.Freeze(0f);
+            var menu = RebuildWith(MenuEntry.Mode.ColdOpen);
+            var mc = menu != null ? menu.MenuCanvas : null;
+            yield return Wait(.6f);
+            foreach (var t in new[] { .3f, .9f, 1.6f, 2.8f })
+            {
+                MenuV6Clock.Freeze(t);
+                yield return Q9nStill(pre + "cold_t" + t.ToString("0.0", I), mc, mc);
+            }
+
+            MenuV6Clock.Unfreeze();
+        }
+
+        // ---- the account / onboarding steps
+
+        /// <summary>Q9n: every account / onboarding step from one fresh boot, built by the boot's own Go(Step), each shot once its
+        /// stagger has landed, with the states worth a still: the DOB month list open, a failed login (its error line and the
+        /// fields' flash, visual only), the Prologue's first line and all four. WorldLoad is never built.</summary>
+        IEnumerator Q9nSteps(string pre)
+        {
+            if (!Q9nReflect(out var why))
+            {
+                _notes.Add(pre + "boot: " + why + ": no step shots");
+                yield break;
+            }
+
+            var boot = Q9nBoot();
+            yield return null;
+            foreach (var (step, key) in Q9nBootSteps)
+            {
+                if (boot == null)
+                {
+                    _notes.Add(pre + "boot_" + key + ": the boot is gone, the remaining steps not shot");
+                    yield break;
+                }
+
+                yield return Q9Step(pre + "boot_" + key, Q9nStepShots(pre, boot, step, key));
+            }
+
+            _notes.Add(pre + "boot_worldload: not shot (WorldLoad persists the account before its first frame, BootFlowUI.WorldLoadRoutine; " +
+                       "its look is a .3 s fade to Void, then the menu's cold open: " + pre + "cold_t*)");
+        }
+
+        IEnumerator Q9nStepShots(string pre, BootFlowUI boot, string step, string key)
+        {
+            var goAt = Time.realtimeSinceStartup;
+            if (!Q9nGoStep(pre + "boot_" + key, boot, step)) yield break;
+            var bc = _q9nCanvas != null ? _q9nCanvas.transform : null;
+            var prologue = step == "Prologue";
+            // the outgoing step's .24 s fade, the incoming stagger (.30 s + .035 s a child), the backdrop's crossfade
+            yield return Wait(prologue ? .8f : 1.4f);
+            if (!prologue) yield return Q9Compiled();
+            yield return Q9nBootStill(pre + "boot_" + key, bc);
+            if (boot == null) yield break;
+            switch (step)
+            {
+                case "Dob":
+                {
+                    var dd = Q9mField<Dropdown>(boot, "_dobMonth");
+                    if (dd == null)
+                    {
+                        _notes.Add(pre + "boot_dob_open: no month dropdown (_dobMonth), not shot");
+                        break;
+                    }
+
+                    dd.Show();   // the list and its blocker only: no value is picked
+                    Q9nNoInput();
+                    yield return Wait(.5f);
+                    yield return Q9nBootStill(pre + "boot_dob_open", bc);
+                    if (dd != null) dd.Hide();
+                    yield return Wait(.4f);
+                    break;
+                }
+                case "Login":
+                {
+                    var user = Q9mField<InputField>(boot, "_user");
+                    var pass = Q9mField<InputField>(boot, "_pass");
+                    var setError = typeof(BootFlowUI).GetMethod("SetError", Q9nPriv, null, new[] { typeof(string) }, null);
+                    var flash = typeof(BootFlowUI).GetMethod("FlashFieldError", Q9nPriv, null, new[] { typeof(InputField[]) }, null);
+                    if (setError == null || flash == null)
+                    {
+                        _notes.Add(pre + "boot_login_error: no BootFlowUI.SetError / FlashFieldError, not shot");
+                        break;
+                    }
+
+                    // OnLogin's failure, its visible half only (TryLogin is never called); the words are the account store's
+                    // own for a wrong password (PlayerAccountDatabase.TryLogin)
+                    setError.Invoke(boot, new object[] { "Incorrect username or password." });
+                    flash.Invoke(boot, new object[] { new[] { user, pass } });
+                    yield return Wait(.25f);
+                    yield return Q9nBootStill(pre + "boot_login_error", bc);
+                    break;
+                }
+                case "Prologue":
+                {
+                    // the four lines land on their own (PrologueBeats: 1.4 s, then .55 + 1.05 s a line): nothing is tapped
+                    while (boot != null && Time.realtimeSinceStartup - goAt < 6.8f) yield return null;
+                    yield return Q9Compiled();
+                    yield return Q9nBootStill(pre + "boot_prologue_all", bc);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Q9n: the boot's own Go(step) (private: by reflection, the step by NAME). BootLoad's routine is stopped in this
+        /// same frame: after .9 s it reads the store and routes on (an onboarded lab_tester: Persist, then WorldLoad, which
+        /// persists again and loads the menu); if it cannot be found the boot is destroyed instead (no BootLoad at all, and the
+        /// remaining steps are skipped). False when the step was not built.</summary>
+        bool Q9nGoStep(string label, BootFlowUI boot, string step)
+        {
+            object value;
+            try
+            {
+                value = Enum.Parse(_q9nStepT, step);
+            }
+            catch (Exception)
+            {
+                _notes.Add(label + ": no BootFlowUI.Step." + step + ", not shot");
+                return false;
+            }
+
+            try
+            {
+                _q9nGo.Invoke(boot, new[] { value });
+            }
+            finally
+            {
+                if (step == "BootLoad") Q9nStopBootLoad(label, boot);
+                Q9nNoInput();
+            }
+
+            return boot != null;
+        }
+
+        void Q9nStopBootLoad(string label, BootFlowUI boot)
+        {
+            if (boot == null) return;
+            if (_q9nRoutine.GetValue(boot) is Coroutine co)
+            {
+                boot.StopCoroutine(co);
+                _q9nRoutine.SetValue(boot, null);
+                return;
+            }
+
+            DestroyImmediate(boot);
+            _notes.Add(label + ": BootLoad's routine was not found: the boot was stopped (it would read the store and route on)");
+        }
+
+        /// <summary>Q9n: a boot step's still, the menu clock held at its own now for the frame (the universe's sky and cracks read
+        /// it; the Stone's steps do not).</summary>
+        IEnumerator Q9nBootStill(string name, Transform bc)
+        {
+            MenuV6Clock.Freeze(MenuV6Clock.Now);
+            try
+            {
+                yield return Q9nStill(name, bc, bc);
+            }
+            finally
+            {
+                MenuV6Clock.Unfreeze();
+            }
+        }
+
+        // ---- the deck hall
+
+        /// <summary>
+        /// Q9n: the deck hall opened the menu's own way (OpenHubOverlay(DeckCollection) = OpenDeckHub: through the puzzle on the
+        /// universe), its art loaded, held on the hall's clock (FreezeAt; each sheet a few hall seconds after the last, so every
+        /// hall-time motion has settled): at rest (1.5 / 6.8), the EXTRA and SIDE tabs (TOME / TRADE are never tapped: they
+        /// leave the hall and may save), a search with chips, FILTER, the deck list (the Caret's own tap), ⋯, RENAME, CHOOSE
+        /// ICON, a card's tap, the inspect sheet and its +1 flight (drawn only), DRAW 5, DECK INCOMPLETE, MORE OPTIONS'
+        /// sub-screen, the box shut as SAVE shuts it and the lid lifting again. Every sheet opens in memory (HallProbe) and
+        /// nothing inside it is pressed; CloseSheets puts the hall back after each.
+        /// </summary>
+        IEnumerator Q9nDeck(string pre)
+        {
+            var I = CultureInfo.InvariantCulture;
+            var open = typeof(DuelDiskMenuUI).GetMethod("OpenHubOverlay", Q9Any, null, new[] { typeof(MenuId) }, null);
+            if (open == null)
+            {
+                _notes.Add(pre + "deck: no DuelDiskMenuUI.OpenHubOverlay(MenuId): no deck shots");
+                yield break;
+            }
+
+            var menu = Rebuild();
+            yield return Wait(2.4f);
+            yield return Q9Compiled();
+            open.Invoke(menu, new object[] { MenuId.DeckCollection });
+            yield return Wait(2.8f);
+            var shell = menu != null ? menu.HubShell : null;
+            var host = shell != null ? shell.ModalHost : null;
+            var hall = host != null ? host.GetComponentInChildren<DeckHall>(true) : null;
+            var probe = hall != null ? hall.GetComponent<DeckCollectionScreen.HallProbe>() : null;
+            if (hall == null || probe == null)
+            {
+                _notes.Add(pre + "deck: the DECK route built no hall (" + (DeckHall.WhyNot() ?? "an overlay without a DeckHall") + ")");
+                yield break;
+            }
+
+            for (var f = 0; f < 90; f++) yield return null;   // the card art loads 4 a frame (DeferredCardArt)
+            yield return Q9Compiled();
+            _notes.Add(pre + "deck: " + (hall.Stage != null && hall.Stage.Find("Cosmos") != null ? "the universe sky" : "the stone room") +
+                       ", MAIN " + probe.MainCount);
+            foreach (var at in new[] { 1.5, 6.8 })
+            {
+                hall.FreezeAt(at);
+                yield return Q9nStill(pre + "deck_rest_t" + at.ToString("0.00", I), host, host);
+            }
+
+            var t = 6.8;
+            foreach (var (tab, key) in new[] { ("Tab_EXTRA", "tab_extra"), ("Tab_SIDE", "tab_side") })
+            {
+                t += 3;
+                yield return Q9nHallStep(pre + "deck_" + key, hall, host, probe, t, () => Q9nPress(hall.transform, tab), .4f, false);
+            }
+
+            Q9nTry(pre + "deck Tab_MAIN", () => Q9nPress(hall.transform, "Tab_MAIN"));
+            t += 3;
+            yield return Q9Step(pre + "deck_search", Q9nHallSearch(pre, hall, host, probe, t));
+            // "select" is the Caret's own tap (the hall places and styles the list there); the rest open through HallProbe
+            foreach (var (key, which) in new (string key, string which)[]
+                         { ("filter", "filter"), ("select", null), ("context", "context"), ("rename", "rename"), ("icons", "icons"), ("card", "card") })
+            {
+                t += 3;
+                Func<bool> opener;
+                Func<string> describe = null;
+                if (which == null)
+                {
+                    opener = () => Q9nCaretTap(hall);
+                    describe = () => Find(hall.transform, "DeckDropdown") != null ? "DeckDropdown open" : "the Caret opened no DeckDropdown";
+                }
+                else opener = () => probe.OpenSheet(which);
+
+                if (key == "card") describe = () => "the tap opened " + (probe.LastSheet ?? "nothing");
+                yield return Q9nHallStep(pre + "deck_" + key, hall, host, probe, t, opener, key == "card" ? 1f : .7f, true, describe);
+            }
+
+            t += 3;
+            yield return Q9Step(pre + "deck_inspect", Q9nHallInspect(pre, hall, host, probe, t));
+            Q9nTry(pre + "deck_inspect close", probe.CloseSheets);
+            yield return Wait(.3f);
+            t += 5;
+            yield return Q9nHallStep(pre + "deck_draw5", hall, host, probe, t, () => probe.DrawFive(true), .5f, true);
+            t += 3;
+            yield return Q9nHallStep(pre + "deck_guard", hall, host, probe, t, () => probe.OpenSheet("guard"), .7f, true);
+            t += 3;
+            yield return Q9nHallStep(pre + "deck_actions", hall, host, probe, t, () => probe.OpenSheet("actions"), 1f, true);
+            for (var f = 0; f < 90; f++) yield return null;   // back in the editor: its grids' art again
+            t += 3;
+            yield return Q9Step(pre + "deck_sealed", Q9nHallSeal(pre, hall, host, probe, t));
+            Q9nTry(pre + "deck close", probe.CloseSheets);
+        }
+
+        /// <summary>Q9n: one hall sheet (<see cref="Q9nHallSheet"/>, its throw noted), then the hall put back.</summary>
+        IEnumerator Q9nHallStep(string name, DeckHall hall, Transform host, DeckCollectionScreen.HallProbe probe, double t,
+            Func<bool> open, float settle, bool close, Func<string> describe = null)
+        {
+            var e = Q9Step(name, Q9nHallSheet(name, hall, host, t, open, settle, describe));
+            while (e.MoveNext()) yield return e.Current;
+            if (close) Q9nTry(name + " close", probe.CloseSheets);
+            yield return Wait(.3f);
+        }
+
+        /// <summary>Q9n: opened at hall time <paramref name="t"/>, settled (dims and rises run on real time; a universe popup is
+        /// dressed in the frame it is built), then shot 2 hall seconds later (sheets on the hall clock come to rest).</summary>
+        IEnumerator Q9nHallSheet(string name, DeckHall hall, Transform host, double t, Func<bool> open, float settle,
+            Func<string> describe)
+        {
+            hall.FreezeAt(t);
+            if (!open())
+            {
+                _notes.Add(name + ": did not open, not shot");
+                yield break;
+            }
+
+            yield return Wait(settle);
+            hall.FreezeAt(t + 2.0);
+            if (describe != null) _notes.Add(name + ": " + describe());
+            yield return Q9nStill(name, host, host);
+        }
+
+        /// <summary>Q9n: a search with chips in memory (HallProbe.SearchPreview: an EXCLUDE word through the field, the MONSTER
+        /// chip), its chip pop at .2 and at rest 1.2 hall seconds later; the query and the filter put back.</summary>
+        IEnumerator Q9nHallSearch(string pre, DeckHall hall, Transform host, DeckCollectionScreen.HallProbe probe, double t)
+        {
+            var I = CultureInfo.InvariantCulture;
+            hall.FreezeAt(t);
+            if (probe.SearchPreview() == null)
+            {
+                _notes.Add(pre + "deck_search: nothing to search (an empty collection)");
+                yield break;
+            }
+
+            try
+            {
+                for (var f = 0; f < 60; f++) yield return null;   // the refilled grid's art
+                foreach (var du in new[] { .2, 1.2 })
+                {
+                    hall.FreezeAt(t + du);
+                    yield return Q9nStill(pre + "deck_search_" + du.ToString("0.0", I), host, host);
+                }
+            }
+            finally
+            {
+                probe.ClearSearch();
+            }
+
+            for (var f = 0; f < 60; f++) yield return null;
+        }
+
+        /// <summary>Q9n: the inspect sheet on the first collection card at rest, and its +1 flight drawn on its own
+        /// (HallProbe.FlyPreview: no TryAdd) at u .4, then landed.</summary>
+        IEnumerator Q9nHallInspect(string pre, DeckHall hall, Transform host, DeckCollectionScreen.HallProbe probe, double t)
+        {
+            hall.FreezeAt(t);
+            if (!probe.ShowFirstCard())
+            {
+                _notes.Add(pre + "deck_inspect: no collection card to inspect");
+                yield break;
+            }
+
+            hall.FreezeAt(t + 2.0);
+            yield return Q9nStill(pre + "deck_inspect", host, host);
+            if (!probe.FlyPreview())
+            {
+                _notes.Add(pre + "deck_plus1_u0.40: no +1 flight (no MAIN slot)");
+                yield break;
+            }
+
+            hall.FreezeAt(t + 2.4);
+            yield return Q9nStill(pre + "deck_plus1_u0.40", host, host);
+            hall.FreezeAt(t + 4.0);   // landed (u 1.45)
+            yield return null;
+        }
+
+        /// <summary>Q9n: the box shut as SAVE shuts it, without saving (HallProbe.Seal), at .32; the lid lifting again (Unseal) at
+        /// .25.</summary>
+        IEnumerator Q9nHallSeal(string pre, DeckHall hall, Transform host, DeckCollectionScreen.HallProbe probe, double t)
+        {
+            hall.FreezeAt(t);
+            probe.Seal();
+            hall.FreezeAt(t + .32);
+            yield return Q9nStill(pre + "deck_sealed_0.32", host, host);
+            hall.FreezeAt(t + 3.0);
+            probe.Unseal();
+            hall.FreezeAt(t + 3.25);
+            yield return Q9nStill(pre + "deck_lid_0.25", host, host);
+            hall.FreezeAt(t + 4.0);
+            yield return null;
+        }
+
+        /// <summary>Q9n: a hall control's own onClick (the section tabs), when it is live.</summary>
+        static bool Q9nPress(Transform root, string name)
+        {
+            var t = Find(root, name);
+            var b = t != null ? t.GetComponent<Button>() : null;
+            if (b == null || !b.isActiveAndEnabled || !b.interactable) return false;
+            b.onClick.Invoke();
+            return true;
+        }
+
+        /// <summary>Q9n: the Caret's own tap (its hold handler opens the on-hand deck list; no deck is picked), as P4 taps it.</summary>
+        static bool Q9nCaretTap(DeckHall hall)
+        {
+            var caret = Find(hall.transform, "Caret");
+            if (caret == null) return false;
+            var es = EventSystem.current != null ? EventSystem.current : FindAnyObjectByType<EventSystem>();
+            var ped = new PointerEventData(es) { button = PointerEventData.InputButton.Left };
+            ExecuteEvents.Execute(caret.gameObject, ped, ExecuteEvents.pointerDownHandler);
+            ExecuteEvents.Execute(caret.gameObject, ped, ExecuteEvents.pointerUpHandler);
+            return true;
+        }
+
+        /// <summary>Q9n: after the deck block — every hub sheet closed (ClearOverlays: never the back chip, SAVE or a deck row),
+        /// the clock running.</summary>
+        void Q9nDeckClose()
+        {
+            try { Close(FindAnyObjectByType<DuelDiskMenuUI>()); }
+            catch (Exception ex) { _notes.Add("q9n deck close: " + ex.Message); }
+            MenuV6Clock.Unfreeze();
         }
 
         IEnumerator Q3Shots()
@@ -4423,6 +5620,8 @@ namespace WRLDZ.EditorTools
             MenuV6Perf.SetAll(true);   // P8: the shipped state
             WrldzTheme.BatterySaverOverride = null;   // P5: never left on (the player's own setting was never touched)
             SafeArea.Override = null;
+            DuelDiskMenuUI.DisassembleFromMap = false;   // Q9n: the TOUCH loader's one-shot flag
+            MenuEntry.SetColdOpen();   // Q9n: the D8 handoff's token (KeepTitle), if a step stopped between it and the menu's build
             MenuV6Capture.RunnerDone(ok ? "ok " + _shots.Count + " shots" : "fail: " + fail);
         }
 
@@ -4654,6 +5853,19 @@ namespace WRLDZ.EditorTools
         void Frame(string path)
         {
             var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            try
+            {
+                FrameOf(tex, path);
+            }
+            finally
+            {
+                Destroy(tex);
+            }
+        }
+
+        /// <summary>A recording frame from a screen already captured (Q9n: a still grabbed inside a recording is also its frame).</summary>
+        void FrameOf(Texture2D tex, string path)
+        {
             Texture2D half = null;
             try
             {
@@ -4688,7 +5900,6 @@ namespace WRLDZ.EditorTools
             }
             finally
             {
-                Destroy(tex);
                 if (half != null) Destroy(half);
             }
         }

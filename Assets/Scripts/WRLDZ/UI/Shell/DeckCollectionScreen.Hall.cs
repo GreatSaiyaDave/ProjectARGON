@@ -2359,6 +2359,136 @@ namespace WRLDZ.UI.Shell
                 else h.DrawFive.Kill();
                 return true;
             }
+
+            /// <summary>Captures (MenuV6Capture Q9n): what the last <see cref="OpenSheet"/>("card") opened — "CardActionMenu"
+            /// (a builder whose card tap opens the action menu) or "InspectPopup" (a tap opens the inspect sheet) — else null.</summary>
+            public string LastSheet { get; private set; }
+
+            /// <summary>
+            /// Captures (MenuV6Capture Q9n): open one hall sheet in memory, the way its own control opens it, and press nothing
+            /// inside it — "filter" (FILTER), "context" (⋯), "rename" (a tap on the deck name), "icons" (CHOOSE ICON), "guard"
+            /// (DECK INCOMPLETE as the back chip opens it: MAIN is emptied only while it builds, and its REVERT is wired to
+            /// nothing), "card" (a tap on the first collection card) or "actions" (MORE OPTIONS' sub-screen, without the
+            /// PersistDeck its row runs first). Nothing persists. False when the sheet did not open; <see cref="CloseSheets"/>
+            /// puts the hall back.
+            /// </summary>
+            public bool OpenSheet(string which)
+            {
+                var st = St;
+                if (st?.Hall == null) return false;
+                LastSheet = null;
+                var phase = PhaseOf(st);
+                switch ((which ?? "").ToLowerInvariant())
+                {
+                    case "filter":
+                        if (phase == null) return false;
+                        OpenFilterTray(phase, st);
+                        return phase.Find("FilterTray") != null;
+                    case "context":
+                        if (phase == null) return false;
+                        OpenDeckContextMenu(phase, st, ClampDeck(st));
+                        return st.DeckMenuHost != null;
+                    case "rename":
+                        if (phase == null) return false;
+                        OpenRenameSheet(phase, st, ClampDeck(st));
+                        return st.DeckRenameHost != null;
+                    case "icons":
+                        if (phase == null) return false;
+                        OpenIconPicker(phase, st, ClampDeck(st));
+                        return st.DeckRenameHost != null;
+                    case "guard":
+                    {
+                        if (st.Main == null) return false;
+                        // the guard reads MAIN while it builds (its "Main n/40" line); a complete deck would never show it
+                        var saved = new List<int>(st.Main);
+                        try
+                        {
+                            st.Main.Clear();
+                            OpenLeaveGuard(st, "REVERT & LEAVE", null);
+                        }
+                        finally
+                        {
+                            st.Main.Clear();
+                            st.Main.AddRange(saved);
+                        }
+
+                        var host = st.Window != null ? st.Window : st.Body;
+                        return host != null && host.Find("LeaveGuard") != null;
+                    }
+                    case "card":
+                    {
+                        var chip = FirstPoolChip(st);
+                        if (chip == null) return false;
+                        // a tap on the card already up would fold the sheet instead (BindChipInteract)
+                        HideInspect(st);
+                        st.Hall.InspectSheet?.Kill();
+                        chip.onClick.Invoke();
+                        if (st.Body != null && st.Body.Find("CardActionMenu") != null) LastSheet = "CardActionMenu";
+                        else if (st.Hall.InspectSheet != null && st.Hall.InspectSheet.Visible) LastSheet = "InspectPopup";
+                        return LastSheet != null;
+                    }
+                    case "actions":
+                        CloseDeckMenu(st);
+                        st.Phase = Phase.Actions;
+                        st.Rebuild?.Invoke();
+                        return st.Phase == Phase.Actions && PhaseOf(st) != null;
+                    default:
+                        return false;
+                }
+            }
+
+            /// <summary>Captures (MenuV6Capture Q9n): close whatever <see cref="OpenSheet"/>, the Caret's deck list, the inspect
+            /// sheet or DRAW 5 left open (the MORE OPTIONS sub-screen goes back to the editor as its own BACK row does).</summary>
+            public void CloseSheets()
+            {
+                var st = St;
+                if (st?.Hall == null) return;
+                CloseDeckDropdown(st);
+                CloseDeckMenu(st);
+                CloseRenameSheet(st);
+                // FILTER's own close leaves its sheet behind (only the dim goes), so every tray is removed here
+                DropNamed(PhaseOf(st), "FilterTrayDim", "FilterTray");
+                DropNamed(st.Window != null ? st.Window : st.Body, "LeaveGuard");
+                DropNamed(st.Body, "ActionDim", "CardActionMenu");
+                if (st.Hall.InspectSheet != null && st.Hall.InspectSheet.Visible)
+                {
+                    HideInspect(st);
+                    st.Hall.InspectSheet.Kill();
+                }
+
+                st.Hall.DrawFive?.Kill();
+                if (st.Phase == Phase.Actions)
+                {
+                    st.Phase = Phase.Editor;
+                    st.Rebuild?.Invoke();
+                }
+
+                LastSheet = null;
+            }
+
+            /// <summary>The first collection card's tap target (a "C&lt;id&gt;" chip of the pool grid), or null.</summary>
+            static Button FirstPoolChip(State st)
+            {
+                if (st.PoolGrid == null) return null;
+                for (var i = 0; i < st.PoolGrid.childCount; i++)
+                {
+                    var c = st.PoolGrid.GetChild(i);
+                    if (c.name.Length < 2 || c.name[0] != 'C' || !int.TryParse(c.name.Substring(1), out _)) continue;
+                    if (c.gameObject.activeInHierarchy && c.TryGetComponent(out Button b) && b.interactable) return b;
+                }
+
+                return null;
+            }
+
+            static void DropNamed(Transform parent, params string[] names)
+            {
+                if (parent == null) return;
+                for (var i = parent.childCount - 1; i >= 0; i--)
+                {
+                    var c = parent.GetChild(i);
+                    if (Array.IndexOf(names, c.name) >= 0) FloatingPanel.DestroyNow(c.gameObject);
+                }
+            }
         }
     }
 }
