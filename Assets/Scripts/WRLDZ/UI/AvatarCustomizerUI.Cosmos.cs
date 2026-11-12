@@ -224,6 +224,16 @@ namespace WRLDZ.UI
             return true;
         }
 
+        /// <summary>The 3D view's top and sides fade into the sky (its render texture's edge cut the coat in a straight line in
+        /// the low framings); the bottom, under the plinth, stays hard: its fade lies below the slot.</summary>
+        static void CosmosFeather(RectTransform slot)
+        {
+            if (slot == null) return;
+            if (!slot.TryGetComponent(out RectMask2D m)) m = slot.gameObject.AddComponent<RectMask2D>();
+            m.softness = new Vector2Int(36, 56);
+            m.padding = new Vector4(0f, -56f, 0f, 0f);
+        }
+
         /// <summary>A glass slate (stage px) as the first child of <paramref name="stage"/>, under every word and control.</summary>
         static Image CosmosSlate(RectTransform stage, string name, float x, float y, float w, float h, bool opaque = false)
         {
@@ -247,8 +257,8 @@ namespace WRLDZ.UI
             {
                 CzKit.Place(_railHost, 92f, 214f, 401f, 812f);
                 if (_railHost.TryGetComponent(out RectMask2D railMask)) railMask.enabled = false;   // the rows end at 684: nothing to clip, and a lit row's rims stay whole
-                _rRight = new Rect(1414f, 212f, 426f, 612f);
-                _rDetail = new Rect(1414f, 836f, 426f, 190f);
+                _rRight = new Rect(1414f, 212f, 426f, 690f);    // the list ends at 902: a third row of cards shows whole
+                _rDetail = new Rect(1414f, 914f, 426f, 116f);   // name, blurb, meta (to 1030, inside the slate)
                 CosmosSlate(stage, "SlateR", 1398f, 196f, 458f, 848f);
                 CosmosSlate(stage, "SlateL", 64f, 196f, 458f, 848f);
             }
@@ -262,12 +272,14 @@ namespace WRLDZ.UI
                     if (slate.TryGetComponent(out Image si)) CzKit.GlassUnder(si, 26f, false);   // glass like the landscape slates
                 }
                 CzKit.Place(_railHost, 44f, 1264f, 992f, 156f);
+                if (stage.Find("Title") is RectTransform ttl) CzKit.Place(ttl, 288f, 40f, 504f, 70f);   // ~56 px clear of BACK and SAVE
                 _rRight = new Rect(44f, 1428f, 992f, 706f);
                 _rDetail = new Rect(44f, 2142f, 992f, 164f);
             }
 
             // the duelist behind the header and the controls (portrait RESET sat half under the 3D view and lost its taps)
             if (_customizerStage != null) _customizerStage.SetSiblingIndex(_landscape ? 2 : 1);
+            CosmosFeather(_customizerStage);
         }
 
         /// <summary>Q9m (end of BuildCustomizerSheet): the parts built by hand round the kit.</summary>
@@ -321,6 +333,15 @@ namespace WRLDZ.UI
                 if (t.TryGetComponent(out LetterSpacingEffect ls)) Destroy(ls);
                 foreach (var e in t.GetComponents<AnimeSlant>()) Destroy(e);
                 t.color = t == _nameField.textComponent ? AnimeType.Cream : new Color(.62f, .6f, .56f, 1f);
+            }
+
+            if (_nameField.transform.parent is RectTransform st)
+            {
+                var nf = (RectTransform)_nameField.transform;
+                var bottom = -nf.anchoredPosition.y + nf.sizeDelta.y * .5f;
+                foreach (Transform c in st)
+                    if (c.name == "Rule" && c is RectTransform rr && Mathf.Abs(-rr.anchoredPosition.y - rr.sizeDelta.y * .5f - bottom) < 4f)
+                        c.gameObject.SetActive(false);
             }
 
             _nameField.caretColor = AnimeType.WarmGold;
@@ -424,6 +445,7 @@ namespace WRLDZ.UI
                 var (_, _, meta) = DetailFor(_focus);
                 _detailMeta.text = meta ?? "";
                 CzKit.FigureFace(_detailMeta);   // "1 POCKET · ..." in real figures
+                if (_detailBlurb != null) CzKit.FigureFace(_detailBlurb);   // "186 cm · 6'1"", "Long 100%" 
                 var clothes = def.name == "Series" || def.name == "Outfits" || def.name == "Wardrobe";
                 var pockets = ClothingService.PreviewPockets(_draft, _wardrobe);
                 _detailDecks.text = clothes ? (pockets == 1 ? "1 ON-HAND DECK" : pockets + " ON-HAND DECKS") : "";
@@ -464,6 +486,14 @@ namespace WRLDZ.UI
             }
 
             if (_profileStage != null) _profileStage.SetSiblingIndex(_landscape ? 2 : 1);
+            CosmosFeather(_profileStage);
+            // the level inside the medal's ring (the display face's 100 spanned the whole medal)
+            var lvMedal = left != null ? left.Find("LevelMedal") as RectTransform : null;
+            if (lvMedal != null && _prLevel != null)
+            {
+                var d = lvMedal.sizeDelta.x;
+                CzKit.Place(_prLevel, d * .15f, d * .30f, d * .70f, d * .5f);
+            }
             var medal = left != null ? left.Find("LevelMedal") : null;
             if (medal != null && medal.TryGetComponent(out Image disc))
             {
@@ -504,6 +534,33 @@ namespace WRLDZ.UI
             CzKit.FigureFace(_prHandle);   // a handle with digits ("@duelist01 · ...") in real figures
             foreach (var t in new[] { _prName, _prNameplate, _prLevel, _prXp, _prTeam })
                 CzKit.Refit(t);
+            foreach (var v in new[] { _statDuels, _statCards, _statPath, _statSe, _prWallet0, _prWallet1, _prWallet2 })
+                CosmosFitValue(v);
+        }
+
+        /// <summary>A record or wallet value keeps to the right of its caption's ink (SET ENERGY ran into 10,000,158) and is
+        /// fitted to that width; its right edge stays where it was.</summary>
+        void CosmosFitValue(Text v)
+        {
+            if (v == null || !(v.transform.parent is RectTransform row)) return;
+            var capName = v.name == "Val" ? "Cap" : v.name.StartsWith("Val_", StringComparison.Ordinal) ? "Cap_" + v.name.Substring(4) : null;
+            var capT = capName != null ? row.Find(capName) : null;
+            if (capT == null || !capT.TryGetComponent(out Text cap)) return;
+            var cr = (RectTransform)cap.transform;
+            var vr = (RectTransform)v.transform;
+            var k = _landscape ? 1f : 1.45f;
+            var track = cap.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing * (cap.text ?? "").Length : 0f;
+            var x0 = cr.anchoredPosition.x - cr.sizeDelta.x * .5f + cap.preferredWidth + track + 12f * k;
+            var right = vr.anchoredPosition.x + vr.sizeDelta.x * .5f;
+            var w = Mathf.Max(24f, right - x0);
+            vr.sizeDelta = new Vector2(w, vr.sizeDelta.y);
+            vr.anchoredPosition = new Vector2(x0 + w * .5f, vr.anchoredPosition.y);
+            if (v.TryGetComponent(out AnimeFit _)) CzKit.Refit(v);
+            else
+            {
+                CzKit.KeepSpacing(v);
+                AnimeFit.Attach(v, v.fontSize, Mathf.Max(10, Mathf.RoundToInt(v.fontSize * .6f)));
+            }
         }
     }
 }

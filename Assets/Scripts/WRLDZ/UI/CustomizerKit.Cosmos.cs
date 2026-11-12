@@ -70,15 +70,20 @@ namespace WRLDZ.UI
 
             var caps = font == Caps;
             var oneLine = !wrap;
-            var dot = (t.text ?? "").IndexOf('·') >= 0;
+            var words = t.text ?? "";
+            var dot = words.IndexOf('·') >= 0;
+            // a value (100%, 262°, #B48CFF, 9,999,999) draws its figures in the display face; a name or a phrase with a digit
+            // (Battle City V2, After colour 2) stays in the caption face, its 1 and 0 in real figures (FigureFace)
+            var value = oneLine && !caps && !dot && ValueLike(words);
             // a word lettered as a title before (a button label an editor set back to its body face) loses the title's slant
             // and bands: the caption face draws upright and flat
             foreach (var e in t.GetComponents<BaseMeshEffect>())
                 if (e is AnimeSlant || e is BandFaceEffect)
                     UnityEngine.Object.DestroyImmediate(e);
-            AnimeType.Sub(t, size, figures: oneLine && !caps && !dot);
+            AnimeType.Sub(t, size, figures: value);
             if (caps && t.TryGetComponent(out LetterSpacingEffect ls)) ls.Spacing = Mathf.Max(.6f, track);
             if (oneLine && (caps || dot)) FigureFace(t);
+            else if (!value && words.IndexOfAny(OneZero) >= 0) FigureFace(t);
             if (t.TryGetComponent(out InkKeyline key))
                 key.Set(AnimeType.Ink, Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, size / 18f)));
             var mc = caps && Same(c, Muted) ? CosmosLetters.CapGold : wrap && Same(c, Muted) ? AnimeType.SubCream : MapColor(c);
@@ -87,6 +92,22 @@ namespace WRLDZ.UI
         }
 
         static readonly char[] Digits = "0123456789".ToCharArray();
+        static readonly char[] OneZero = "10".ToCharArray();
+
+        /// <summary>A line that is a value, not words: no run of more than three letters (100%, x2, 2D/3D, 10,000,158), or a
+        /// hex colour. Empty = filled in later (the kit's empty one-liners are counts and values).</summary>
+        static bool ValueLike(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s[0] == '#') return true;
+            var run = 0;
+            foreach (var c in s)
+                if (char.IsLetter(c))
+                {
+                    if (++run > 3) return false;
+                }
+                else run = 0;
+            return true;
+        }
 
         /// <summary>A caption-face line of caps or with a middle dot: the caption face (Marcellus SC) draws 1 and 0 as I and O,
         /// and the display face has no middle dot, so a line holding a digit takes Barlow Condensed (real figures and the dot,
@@ -246,10 +267,14 @@ namespace WRLDZ.UI
             bg.raycastTarget = true;
             var ring = Img(go.transform, "Ring", Ring(), CosmosPaint.Rim);
             Fill(ring.rectTransform, -1f);
-            var t = TxtStone(go.transform, "Glyph", glyph, Display, Mathf.RoundToInt(d * .5f), Color.white, TextAnchor.MiddleCenter);
-            Fill(t.rectTransform);
-            AnimeType.Sub(t, Mathf.RoundToInt(d * .5f));   // the caption face draws ‹ › (the display face does not)
-            t.color = AnimeType.WarmGold;
+            if (glyph == "‹" || glyph == "›") Chevron(go.transform, glyph == "‹", d);
+            else
+            {
+                var t = TxtStone(go.transform, "Glyph", glyph, Display, Mathf.RoundToInt(d * .5f), Color.white, TextAnchor.MiddleCenter);
+                Fill(t.rectTransform);
+                AnimeType.Sub(t, Mathf.RoundToInt(d * .5f));
+                t.color = AnimeType.WarmGold;
+            }
             var b = go.GetComponent<Button>();
             b.targetGraphic = ring;
             b.transition = Selectable.Transition.ColorTint;
@@ -264,6 +289,28 @@ namespace WRLDZ.UI
             var hv = go.AddComponent<CzHover>();
             hv.HoverScale = 1.08f;
             return b;
+        }
+
+        /// <summary>A bold warm-gold chevron drawn from two bars with an ink drop (no face draws ‹ › boldly enough).</summary>
+        static void Chevron(Transform parent, bool left, float d)
+        {
+            var len = d * .30f;
+            var th = Mathf.Max(3f, d * .075f);
+            var c = Mathf.Cos(45f * Mathf.Deg2Rad) * len * .5f;
+            var tip = new Vector2(left ? -len * .32f : len * .32f, 0f);
+            for (var i = 0; i < 2; i++)
+            {
+                var up = i == 0;
+                var bar = Img(parent, up ? "ChevronUp" : "ChevronDown", UiFoundation.WhiteSprite(), AnimeType.WarmGold);
+                var rt = bar.rectTransform;
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, .5f);
+                rt.sizeDelta = new Vector2(len + th * .5f, th);
+                rt.anchoredPosition = tip + new Vector2(left ? c : -c, up ? c : -c);
+                rt.localEulerAngles = new Vector3(0f, 0f, (left ? 1f : -1f) * (up ? 45f : -45f));
+                var drop = bar.gameObject.AddComponent<Shadow>();
+                drop.effectColor = new Color(AnimeType.Ink.r, AnimeType.Ink.g, AnimeType.Ink.b, .9f);
+                drop.effectDistance = new Vector2(1.2f, -1.6f);
+            }
         }
 
         static Button CosmosChip(Transform parent, float x, float y, float h, string label, bool selected, Action click, int size, out float width)
@@ -286,7 +333,7 @@ namespace WRLDZ.UI
             t.resizeTextForBestFit = false;
             width = Mathf.Ceil(t.preferredWidth + px * .25f * Bare(label).Length * .1f + 2f * 14f + 6f);   // measured in its own face
             Place(bg, x, y, width, h);
-            Fill(t.rectTransform, 8f);
+            Fill(t.rectTransform, 6f);
             var b = go.GetComponent<Button>();
             b.targetGraphic = bg;
             b.transition = Selectable.Transition.None;
@@ -334,21 +381,24 @@ namespace WRLDZ.UI
             b.targetGraphic = bg;
             b.transition = Selectable.Transition.None;
             b.onClick.AddListener(() => click?.Invoke());
-            CosmosCell(b, selected, 10f);
+            // the chosen card wears the gold plate the chosen tabs and chips wear (a lighter rim alone was hard to see)
+            CosmosCell(b, false, 10f, selected ? CosmosPlate.Style.Gold : CosmosPlate.Style.Glass);
             var px = Mathf.Max(labelSize, CosmosPort ? 22 : 16);
             var pad = Mathf.Round(w * .05f);
+            const float ins = 8f;   // the plate's rim (2) + its gap (4) + its inner line (1) + 1 px of air: names stay inside
             var wellH = h - pad - Mathf.Round(px * 2.6f);
             var lo = CosmosPaint.GlassFillLow;
             var well = Img(go.transform, "Well", UiFoundation.WhiteSprite(), new Color(lo.r, lo.g, lo.b, 1f));
             Place(well, pad, pad, w - pad * 2f, wellH);
-            var below = new Rect(pad * .5f, pad + wellH, w - pad, h - pad - wellH);
+            var below = new Rect(ins, pad + wellH + 1f, w - ins * 2f, h - ins - pad - wellH - 1f);
+            var ts = string.IsNullOrEmpty(tag) ? 0 : Mathf.RoundToInt(px * .78f);
             Text lab;
             if (pic == null)
             {
                 // no picture: a name plate (Accessories) until something is drawn into the well (the face features)
                 well.enabled = false;
                 lab = TxtStone(go.transform, "Name", label, Body(), px + 2, Color.white, TextAnchor.MiddleCenter, true);
-                Place(lab, pad, pad, w - pad * 2f, h - pad * 2f);
+                Place(lab, ins, ins, w - ins * 2f, h - ins * 2f);
                 var watch = well.gameObject.AddComponent<CzCardWell>();
                 watch.Label = lab;
                 watch.Below = below;
@@ -359,25 +409,38 @@ namespace WRLDZ.UI
                 var p = Img(well.transform, "Picture", pic, picTint ?? Color.white);
                 p.preserveAspect = true;
                 Fill(p.rectTransform, 2f);
+                // a tag (SCHOOL, DUELIST KINGDOM) keeps a strip at the well's top: the figure is drawn under it, not behind it
+                if (ts > 0) p.rectTransform.offsetMax = new Vector2(-2f, -2f - (1f + ts * 1.55f + 2f));
                 lab = TxtStone(go.transform, "Name", label, Body(), px, Color.white, TextAnchor.MiddleCenter, true);
                 Place(lab, below.x, below.y, below.width, below.height);
             }
 
             AnimeType.Sub(lab, px);
             lab.horizontalOverflow = HorizontalWrapMode.Wrap;
-            lab.color = selected ? AnimeType.WarmGold : AnimeType.SubCream;
+            lab.color = selected ? CardInk : AnimeType.SubCream;   // ink on the gold plate, like a chosen chip's word
+            if (selected && lab.TryGetComponent(out InkKeyline kl)) kl.Set(AnimeType.Cream, 1.4f);   // its keyline in cream, as on a chip
             lab.resizeTextForBestFit = false;
             FitCardName(lab, pic == null ? px + 2 : px);
-            if (!string.IsNullOrEmpty(tag))
+            if (ts > 0)
             {
-                var ts = Mathf.RoundToInt(px * .78f);
                 var pill = Img(go.transform, "TagPill", UiFoundation.WhiteSprite(), new Color(0f, 0f, 0f, 0f));
                 var tg = TxtStone(pill.transform, "Tag", tag.ToUpperInvariant(), Caps, ts, Color.white, TextAnchor.MiddleCenter, false, 1.5f);
                 AnimeType.Sub(tg, ts);
                 FigureFace(tg);
-                if (tg.TryGetComponent(out LetterSpacingEffect ls)) ls.Spacing = 1.5f;
+                tg.TryGetComponent(out LetterSpacingEffect ls);
+                if (ls != null) ls.Spacing = 1.5f;
                 tg.color = CosmosLetters.CapGold;
-                var tw = Mathf.Min(w - pad * 2f, tg.preferredWidth + 1.5f * tag.Length + ts * 1.2f);
+                // the pill stays inside the card (3 px in on both sides): a long tag shrinks, its spacing with it
+                var maxW = w - (pad + 3f) * 2f;
+                var tw = tg.preferredWidth + 1.5f * tag.Length + ts * 1.2f;
+                for (var s = ts - 1; tw > maxW && s >= 8; s--)
+                {
+                    tg.fontSize = s;
+                    if (ls != null) ls.Spacing = 1.5f * s / ts;
+                    tw = tg.preferredWidth + (ls != null ? ls.Spacing : 0f) * tag.Length + s * 1.2f;
+                }
+
+                tw = Mathf.Min(tw, maxW);
                 Place(pill, pad + 3f, pad + 3f, tw, ts * 1.55f);
                 Fill(tg.rectTransform);
                 CosmosCell(pill, false, 4f);
@@ -389,19 +452,77 @@ namespace WRLDZ.UI
             return b;
         }
 
-        /// <summary>A card's name: at most its box's lines, shrunk from <paramref name="px"/> until the words fit.</summary>
+        /// <summary>The name on a chosen (gold) card.</summary>
+        static readonly Color CardInk = new(.16f, .07f, .02f, 1f);
+
+        /// <summary>A card's name: on one line when it fits at no less than 85 % of <paramref name="px"/>; else on two lines,
+        /// shrunk until it fits its box and no word is broken (Text breaks a word longer than the line: GALACTIKURIB / OH).</summary>
         internal static void FitCardName(Text lab, int px)
         {
             if (lab == null) return;
-            lab.verticalOverflow = VerticalWrapMode.Overflow;
             var box = lab.rectTransform.rect;
-            for (var s = px; s > 10 && box.height > 1f; s--)
+            if (box.width < 2f || box.height < 2f || string.IsNullOrEmpty(lab.text)) return;
+            lab.verticalOverflow = VerticalWrapMode.Overflow;
+            lab.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var min1 = Mathf.Max(10, Mathf.RoundToInt(px * .85f));
+            for (var s = px; s >= min1; s--)
             {
                 lab.fontSize = s;
-                if (lab.preferredHeight <= box.height + 1f) break;
+                if (lab.preferredWidth <= box.width && lab.preferredHeight <= box.height + 1f)
+                {
+                    lab.verticalOverflow = VerticalWrapMode.Truncate;
+                    return;
+                }
+            }
+
+            lab.horizontalOverflow = HorizontalWrapMode.Wrap;
+            var words = lab.text.Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (var s = px; s > 9; s--)
+            {
+                lab.fontSize = s;
+                if (lab.preferredHeight > box.height + 1f) continue;
+                var gs = lab.GetGenerationSettings(Vector2.zero);
+                gs.horizontalOverflow = HorizontalWrapMode.Overflow;
+                var widest = 0f;
+                foreach (var word in words)
+                    widest = Mathf.Max(widest, lab.cachedTextGeneratorForLayout.GetPreferredWidth(word, gs) / lab.pixelsPerUnit);
+                if (widest <= box.width) break;
             }
 
             lab.verticalOverflow = VerticalWrapMode.Truncate;
+        }
+
+        /// <summary>A one-line word wider than its box (a long stance or preset name in the caption face, which is wider than
+        /// the stone kit's Cairo): shrunk to 80 %, then set on two lines in its box.</summary>
+        internal static void FitLine(Text t)
+        {
+            if (t == null) return;
+            var r = t.rectTransform.rect;
+            var n = (t.text ?? "").Length;
+            if (r.width < 2f || r.height < 2f || n == 0) return;
+            var sp = t.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing : 0f;
+            if (t.preferredWidth + sp * n <= r.width + 1f) return;
+            var size = t.fontSize;
+            // a word set at its box's top or bottom (a preset's name under its colour stripes) has no room for a second line
+            // above or below it: it only shrinks, further
+            var middle = t.alignment == TextAnchor.MiddleLeft || t.alignment == TextAnchor.MiddleCenter || t.alignment == TextAnchor.MiddleRight;
+            var min = Mathf.Max(9, Mathf.RoundToInt(size * (middle ? .8f : .6f)));
+            for (var s = size - 1; s >= min; s--)
+            {
+                t.fontSize = s;
+                if (t.preferredWidth + sp * n <= r.width + 1f) return;
+            }
+
+            if (!middle) return;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            for (var s = size; s > 9; s--)
+            {
+                t.fontSize = s;
+                if (t.preferredHeight <= r.height + 1f) break;
+            }
+
+            t.verticalOverflow = VerticalWrapMode.Truncate;
         }
 
         static void CosmosSwatchDress(Button b, bool selected)
@@ -478,6 +599,7 @@ namespace WRLDZ.UI
             {
                 if (im == null) continue;
                 if ((im.name == "Chosen" || im.name == "Wash") && im.sprite != Ring() && im.color.a < .2f) im.enabled = false;
+                else if (im.name == "Bar" && im.sprite == UiFoundation.WhiteSprite()) im.enabled = false;   // the rail's stone side bar (the plate is lit)
                 else if (im.name == "FlatPreview")
                 {
                     if (im.sprite == UiFoundation.WhiteSprite())
@@ -502,6 +624,16 @@ namespace WRLDZ.UI
                 var font = t.font == Display ? Display : t.font == Caps ? Caps : Body();
                 CosmosLetter(t, font, t.fontSize, t.color, t.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing : 0f, wrap);
             }
+
+            // one-line words wider than their box (the caption face is wider than Cairo): shrink, then two lines
+            foreach (var t in root.GetComponentsInChildren<Text>(true))
+                if (t != null && t.horizontalOverflow == HorizontalWrapMode.Overflow && !t.TryGetComponent(out AnimeFit _))
+                    FitLine(t);
+
+            // pictures drawn by their own shader (the face features) ignore the list's mask: shown only while wholly inside it
+            foreach (var ri in root.GetComponentsInChildren<RawImage>(true))
+                if (ri != null && ri.material != ri.defaultMaterial && !ri.TryGetComponent(out CzMaskCull _))
+                    ri.gameObject.AddComponent<CzMaskCull>();
         }
     }
 
@@ -520,6 +652,27 @@ namespace WRLDZ.UI
             if (TryGetComponent(out Image im)) im.enabled = true;
             CzKit.Place(Label, Below.x, Below.y, Below.width, Below.height);
             CzKit.FitCardName(Label, Px);
+        }
+    }
+
+    /// <summary>Q9m: a picture whose shader ignores RectMask2D (WRLDZ/AvatarAnimeFace on the face cards) is drawn only while it
+    /// lies wholly inside its list's mask, so a half-scrolled row never spills its strokes over the tabs or the detail strip.</summary>
+    public sealed class CzMaskCull : MonoBehaviour
+    {
+        RawImage _ri;
+        RectMask2D _mask;
+        static readonly Vector3[] A = new Vector3[4], B = new Vector3[4];
+
+        void LateUpdate()
+        {
+            if (_ri == null && !TryGetComponent(out _ri)) return;
+            if (_mask == null) _mask = GetComponentInParent<RectMask2D>();
+            if (_mask == null) return;
+            _ri.rectTransform.GetWorldCorners(A);
+            _mask.rectTransform.GetWorldCorners(B);
+            const float tol = 2f;
+            var inside = A[0].x >= B[0].x - tol && A[0].y >= B[0].y - tol && A[2].x <= B[2].x + tol && A[2].y <= B[2].y + tol;
+            if (_ri.enabled != inside) _ri.enabled = inside;
         }
     }
 

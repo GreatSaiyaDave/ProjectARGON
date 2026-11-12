@@ -497,7 +497,7 @@ namespace WRLDZ.UI
             sr.inertia = true; sr.decelerationRate = 0.12f; sr.scrollSensitivity = 36f;
             if (lip.HasValue)
             {
-                if (Cosmos) lip = new Color(CosmosPaint.GlassFill.r, CosmosPaint.GlassFill.g, CosmosPaint.GlassFill.b, 1f);   // Q9m
+                if (Cosmos) lip = new Color(.006f, .012f, .05f, 1f);   // Q9m: the glass slate's dark over the sky (the glass colour read teal)
                 var f = Img(vp.transform, "MoreLip", VFade(), lip.Value);
                 f.rectTransform.anchorMin = new Vector2(0f, 0f); f.rectTransform.anchorMax = new Vector2(1f, 0f);
                 f.rectTransform.pivot = new Vector2(0.5f, 0f); f.rectTransform.sizeDelta = new Vector2(0f, 34f);
