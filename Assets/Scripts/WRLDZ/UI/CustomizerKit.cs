@@ -502,6 +502,7 @@ namespace WRLDZ.UI
                 f.rectTransform.anchorMin = new Vector2(0f, 0f); f.rectTransform.anchorMax = new Vector2(1f, 0f);
                 f.rectTransform.pivot = new Vector2(0.5f, 0f); f.rectTransform.sizeDelta = new Vector2(0f, 34f);
                 f.rectTransform.anchoredPosition = Vector2.zero;
+                if (Cosmos) { f.rectTransform.sizeDelta = new Vector2(0f, 36f); f.rectTransform.anchoredPosition = new Vector2(0f, -2f); }   // Q9m: its last texel row below the mask (a 1 px sliver of the list showed under it)
                 var lipCtl = vp.gameObject.AddComponent<CzScrollLip>();
                 lipCtl.Lip = f; lipCtl.Scroll = sr;
             }

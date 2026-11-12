@@ -230,7 +230,8 @@ namespace WRLDZ.UI
         {
             if (slot == null) return;
             if (!slot.TryGetComponent(out RectMask2D m)) m = slot.gameObject.AddComponent<RectMask2D>();
-            m.softness = new Vector2Int(36, 56);
+            // portrait: the slot spans the screen, so its sides are the screen's edges (a shoe there faded into nothing)
+            m.softness = new Vector2Int(slot.rect.width > 1000f ? 0 : 36, 56);
             m.padding = new Vector4(0f, -56f, 0f, 0f);
         }
 
@@ -536,6 +537,18 @@ namespace WRLDZ.UI
                 CzKit.Refit(t);
             foreach (var v in new[] { _statDuels, _statCards, _statPath, _statSe, _prWallet0, _prWallet1, _prWallet2 })
                 CosmosFitValue(v);
+            // each column at one size (the longest value's fit), so the record reads as one column
+            foreach (var col in new[] { new[] { _statDuels, _statCards, _statPath, _statSe }, new[] { _prWallet0, _prWallet1, _prWallet2 } })
+            {
+                var size = int.MaxValue;
+                foreach (var v in col)
+                    if (v != null && !string.IsNullOrEmpty(v.text))
+                        size = Mathf.Min(size, v.fontSize);
+                if (size == int.MaxValue) continue;
+                foreach (var v in col)
+                    if (v != null)
+                        v.fontSize = size;
+            }
         }
 
         /// <summary>A record or wallet value keeps to the right of its caption's ink (SET ENERGY ran into 10,000,158) and is

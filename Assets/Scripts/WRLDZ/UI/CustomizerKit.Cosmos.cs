@@ -116,7 +116,8 @@ namespace WRLDZ.UI
         internal static void FigureFace(Text t)
         {
             if (t == null) return;
-            if ((t.text ?? "").IndexOfAny(Digits) >= 0) t.font = Caps;
+            if ((t.text ?? "").IndexOfAny(Digits) >= 0)
+                t.font = t.horizontalOverflow == HorizontalWrapMode.Wrap ? Body(500) : Caps;   // copy in mixed case: Cairo
             else
             {
                 var f = AnimeType.Caption(out _);
@@ -418,7 +419,7 @@ namespace WRLDZ.UI
             AnimeType.Sub(lab, px);
             lab.horizontalOverflow = HorizontalWrapMode.Wrap;
             lab.color = selected ? CardInk : AnimeType.SubCream;   // ink on the gold plate, like a chosen chip's word
-            if (selected && lab.TryGetComponent(out InkKeyline kl)) kl.Set(AnimeType.Cream, 1.4f);   // its keyline in cream, as on a chip
+            if (selected && lab.TryGetComponent(out InkKeyline kl)) kl.Set(new Color(CardInk.r, CardInk.g, CardInk.b, .9f), .5f);   // a hair of ink: the caption face's thin strokes read on gold (a cream ring outweighed them)
             lab.resizeTextForBestFit = false;
             FitCardName(lab, pic == null ? px + 2 : px);
             if (ts > 0)
@@ -630,10 +631,22 @@ namespace WRLDZ.UI
                 if (t != null && t.horizontalOverflow == HorizontalWrapMode.Overflow && !t.TryGetComponent(out AnimeFit _))
                     FitLine(t);
 
-            // pictures drawn by their own shader (the face features) ignore the list's mask: shown only while wholly inside it
+            // pictures drawn by their own shader (the face features) ignore the list's mask: trimmed to it (CzListTrim)
             foreach (var ri in root.GetComponentsInChildren<RawImage>(true))
-                if (ri != null && ri.material != ri.defaultMaterial && !ri.TryGetComponent(out CzMaskCull _))
-                    ri.gameObject.AddComponent<CzMaskCull>();
+                if (ri != null && ri.material != ri.defaultMaterial && !ri.TryGetComponent(out CzListTrim _))
+                    ri.gameObject.AddComponent<CzListTrim>();
+
+            // a button word set at the plate's foot (a preset's name under its stripes) keeps clear of the chamfered corners
+            foreach (var t in root.GetComponentsInChildren<Text>(true))
+            {
+                if (t == null || !(t.alignment == TextAnchor.LowerLeft || t.alignment == TextAnchor.LowerCenter || t.alignment == TextAnchor.LowerRight)) continue;
+                var host = t.transform.parent;
+                if (host == null || !host.TryGetComponent(out Button _) || host.Find("Plate") == null) continue;
+                var rt = t.rectTransform;
+                if (rt.anchorMin != Vector2.zero || rt.anchorMax != Vector2.one) continue;
+                rt.offsetMin = new Vector2(Mathf.Max(rt.offsetMin.x, 14f), Mathf.Max(rt.offsetMin.y, 7f));
+                rt.offsetMax = new Vector2(Mathf.Min(rt.offsetMax.x, -14f), rt.offsetMax.y);
+            }
         }
     }
 
@@ -655,24 +668,56 @@ namespace WRLDZ.UI
         }
     }
 
-    /// <summary>Q9m: a picture whose shader ignores RectMask2D (WRLDZ/AvatarAnimeFace on the face cards) is drawn only while it
-    /// lies wholly inside its list's mask, so a half-scrolled row never spills its strokes over the tabs or the detail strip.</summary>
-    public sealed class CzMaskCull : MonoBehaviour
+    /// <summary>Q9m: a picture whose shader ignores RectMask2D (WRLDZ/AvatarAnimeFace on the face cards) is trimmed to its list's
+    /// mask every frame: its rect shrinks to the part inside the list and its uvRect to the same part of the picture, so a
+    /// half-scrolled row shows the half of its feature that is in view and never spills strokes over the tabs or the detail
+    /// strip. The picture must fill its parent (anchors 0..1, as FeatureCard places it); anything else is left alone.</summary>
+    public sealed class CzListTrim : MonoBehaviour
     {
         RawImage _ri;
         RectMask2D _mask;
-        static readonly Vector3[] A = new Vector3[4], B = new Vector3[4];
+        bool _base;
+        Vector2 _min0, _max0;
+        Rect _uv0;
+        static readonly Vector3[] B = new Vector3[4];
 
         void LateUpdate()
         {
             if (_ri == null && !TryGetComponent(out _ri)) return;
+            var rt = _ri.rectTransform;
+            if (!(rt.parent is RectTransform parent) || rt.anchorMin != Vector2.zero || rt.anchorMax != Vector2.one) return;
             if (_mask == null) _mask = GetComponentInParent<RectMask2D>();
             if (_mask == null) return;
-            _ri.rectTransform.GetWorldCorners(A);
+            if (!_base)
+            {
+                _base = true;
+                _min0 = rt.offsetMin;
+                _max0 = rt.offsetMax;
+                _uv0 = _ri.uvRect;
+            }
+
+            var pr = parent.rect;
+            var full = Rect.MinMaxRect(pr.xMin + _min0.x, pr.yMin + _min0.y, pr.xMax + _max0.x, pr.yMax + _max0.y);
             _mask.rectTransform.GetWorldCorners(B);
-            const float tol = 2f;
-            var inside = A[0].x >= B[0].x - tol && A[0].y >= B[0].y - tol && A[2].x <= B[2].x + tol && A[2].y <= B[2].y + tol;
-            if (_ri.enabled != inside) _ri.enabled = inside;
+            var a = parent.InverseTransformPoint(B[0]);
+            var c = parent.InverseTransformPoint(B[2]);
+            var x0 = Mathf.Max(full.xMin, Mathf.Min(a.x, c.x));
+            var y0 = Mathf.Max(full.yMin, Mathf.Min(a.y, c.y));
+            var x1 = Mathf.Min(full.xMax, Mathf.Max(a.x, c.x));
+            var y1 = Mathf.Min(full.yMax, Mathf.Max(a.y, c.y));
+            var show = x1 - x0 > .5f && y1 - y0 > .5f && full.width > 1f && full.height > 1f;
+            if (_ri.enabled != show) _ri.enabled = show;
+            if (!show) return;
+            var min = new Vector2(x0 - pr.xMin, y0 - pr.yMin);
+            var max = new Vector2(x1 - pr.xMax, y1 - pr.yMax);
+            if ((rt.offsetMin - min).sqrMagnitude > .01f) rt.offsetMin = min;
+            if ((rt.offsetMax - max).sqrMagnitude > .01f) rt.offsetMax = max;
+            var u0 = (x0 - full.xMin) / full.width;
+            var u1 = (x1 - full.xMin) / full.width;
+            var v0 = (y0 - full.yMin) / full.height;
+            var v1 = (y1 - full.yMin) / full.height;
+            var uv = new Rect(_uv0.x + _uv0.width * u0, _uv0.y + _uv0.height * v0, _uv0.width * (u1 - u0), _uv0.height * (v1 - v0));
+            if (uv != _ri.uvRect) _ri.uvRect = uv;
         }
     }
 
