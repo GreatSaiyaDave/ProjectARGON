@@ -291,11 +291,14 @@ namespace WRLDZ.UI.Shell
             var port = !h.Spec.Land;
             var tbSlot = h.Spec.Text("rest", "SORT", "div.tbar", "span.tb");
             var size = Mathf.RoundToInt((tbSlot != null ? tbSlot.Size : port ? 20f : 16f) * 1.2f);
+            var chamfer = port ? 16f : 14f;
+            var words = new List<Text>();
+            var widths = new List<float>();
             for (var i = 0; i < body.childCount; i++)
             {
                 var k = body.GetChild(i);
                 if (!k.name.StartsWith("Tb_", StringComparison.Ordinal) || !k.TryGetComponent(out Button _)) continue;
-                HallCzCapsule(k, port ? 16f : 14f, false);
+                HallCzCapsule(k, chamfer, false);
                 var lab = k.Find("Label");
                 var t = lab != null ? lab.GetComponent<Text>() : null;
                 if (k.name == "Tb_⋯")
@@ -303,11 +306,29 @@ namespace WRLDZ.UI.Shell
                     HallCzDots(k, port ? 8f : 6f, port ? 14f : 11f);
                     if (t != null) t.enabled = false;   // the words stay (hidden): the dots are the glyph
                 }
-                else HallCzWord(t, size, AnimeType.Cream, 1.2f, 2f);
+                else if (t != null)
+                {
+                    // q9o2: the page's label box is the capsule's full height with the word at its top, which the display face
+                    // set on the capsule's top rim: the word sits beside the icon on the capsule's centre line instead, its
+                    // box ending clear of the right rim and the inner line (the slant and the keyline reach past the glyphs)
+                    t.alignment = (TextAnchor)(3 + (int)t.alignment % 3);   // Upper* / Lower* -> Middle*, same side
+                    HallCzPad(t, 0f, chamfer - 2f);
+                    HallCzWord(t, size, AnimeType.Cream, 1.2f, 2f);
+                    words.Add(t);
+                    var el = RJ.R(h.Spec.TextSpec("rest", k.name.Substring(3), "div.tbar", "span.tb"), "rect");
+                    widths.Add(HallCzStageOf(t.rectTransform, el).width);
+                }
 
                 var badge = k.Find("Badge");
-                if (badge != null) HallCzGoldBadge(badge, port ? 15 : 13);
+                if (badge != null)
+                {
+                    // FILTER's count sat on the top rim (4 px under the edge): just inside the inner line, once
+                    if (badge.Find("HallCz_Plate") == null) HallCzBelowRim(h.Spec, k, badge, 2f + 4f + 2f);
+                    HallCzGoldBadge(badge, port ? 15 : 13);
+                }
             }
+
+            HallCzShare(words, widths, size, 1.2f);
 
             var save = body.Find("Save");
             if (save != null && save.TryGetComponent(out Button _))
@@ -504,20 +525,44 @@ namespace WRLDZ.UI.Shell
             var onSlot = h.Spec.Text("rest", null, "div.tabs", "span.on");
             var size = Mathf.RoundToInt((onSlot != null ? onSlot.Size : port ? 24f : 19f) * 1.12f);
             var track = port ? 1.6f : 1.2f;
+            var words = new List<Text>();
+            var widths = new List<float>();
             for (var i = 0; i < h.Tabs.Count; i++)
             {
                 var (t, _) = h.Tabs[i];
                 if (t == null) continue;
                 HallCzWord(t, size, HallCzDead, track, 2f);
                 var num = i < h.TabCounts.Count ? h.TabCounts[i] : null;
-                if (num == null || i >= h.TabRects.Count) continue;
-                HallCzFigures(num, num.color, -1f, 1.4f, false);
-                // the count follows the word (HallTabs placed it after the stone face's width)
+                var r = i < h.TabRects.Count ? h.TabRects[i] : Rect.zero;
+                var wr = HallCzStageOf(t.rectTransform, r);
+                var room = wr.width;
+                if (num != null && r.width > 0f)
+                {
+                    HallCzFigures(num, num.color, -1f, 1.4f, false);
+                    // q9o2: the word, the gap and the count inside the tab's own rect, as the page has them (the display face
+                    // is wider: "EXTRA 0" ran into SIDE). Room for two digits (a count changes without a rebuild), which may
+                    // reach a third of the way into the gap before the next tab
+                    var next = i + 1 < h.TabRects.Count ? h.TabRects[i + 1].x - r.xMax : 0f;
+                    var countW = Mathf.Max(num.preferredWidth, num.fontSize * .9f);
+                    room = Mathf.Min(room, r.xMax + Mathf.Max(0f, next * .35f) - wr.x - 6f - countW - size * .12f);
+                }
+
+                if (r.width <= 0f) continue;   // no page rect: the word keeps its own fit
+                words.Add(t);
+                widths.Add(room);
+            }
+
+            // one size along the row (TOME and TRADE fit their own rects), then each count right after its word
+            HallCzShare(words, widths, size, track);
+            for (var i = 0; i < h.Tabs.Count; i++)
+            {
+                var (t, _) = h.Tabs[i];
+                var num = i < h.TabCounts.Count ? h.TabCounts[i] : null;
+                if (t == null || num == null || i >= h.TabRects.Count) continue;
                 var r = h.TabRects[i];
                 var wr = HallCzStageOf(t.rectTransform, r);
                 var nr = HallCzStageOf(num.rectTransform, r);
-                var ls = t.GetComponent<LetterSpacingEffect>();
-                var w = t.preferredWidth + (ls != null ? ls.Spacing * (t.text ?? "").Length : 0f) + t.fontSize * .12f;
+                var w = HallCzLineWidth(t) + t.fontSize * .12f;
                 MenuV6Layout.Place(num.rectTransform, new Rect(wr.x + w + 6f, nr.y, nr.width, nr.height), r);
             }
 
@@ -550,6 +595,8 @@ namespace WRLDZ.UI.Shell
                     if (num != null) num.color = active ? AnimeType.WarmGold : HallCzQuiet;
                 }
 
+                HallCzRuleReach(st);
+
                 foreach (var lab in new[] { st.ExtraCountLab, st.SideCountLab })
                 {
                     if (lab == null) continue;
@@ -558,6 +605,32 @@ namespace WRLDZ.UI.Shell
                 }
             }
             catch (Exception ex) { HallCzWarn("tab state", ex); }
+        }
+
+        /// <summary>q9o2: the active tab's gold rule (HallCz_Rule, inset 1.5 px in TabOn, which HallTabState has just placed) runs
+        /// on to its count's end when the count reaches past the tab: HallCzTabs lets a count into the gap before the next tab,
+        /// so a two-digit count (EXTRA 15) would hang past the rule. Back to its 1.5 px inset otherwise. Every HallTabState
+        /// call re-measures, so a count that grows or shrinks stays covered.</summary>
+        static void HallCzRuleReach(State st)
+        {
+            var h = st.Hall;
+            var rule = h?.TabOn != null ? h.TabOn.transform.Find("HallCz_Rule") as RectTransform : null;
+            if (rule == null) return;
+            var reach = -1.5f;
+            for (var i = 0; i < h.Tabs.Count && i < h.TabRects.Count; i++)
+            {
+                var (_, section) = h.Tabs[i];
+                if (section < 0 || (int)st.Section != section) continue;
+                var num = i < h.TabCounts.Count ? h.TabCounts[i] : null;
+                if (num == null || string.IsNullOrEmpty(num.text)) break;
+                var on = HallCzStageOf(h.TabOn.rectTransform, h.Hall.StageRect);
+                // the count is left-aligned in its box (HallCzTabs placed the box after its word); + its 1.4 px ink keyline
+                var end = HallCzStageOf(num.rectTransform, h.TabRects[i]).x + HallCzLineWidth(num) + 1.4f;
+                if (on.width > 0f) reach = Mathf.Max(-1.5f, end - on.xMax);
+                break;
+            }
+
+            if (!Mathf.Approximately(rule.offsetMax.x, reach)) rule.offsetMax = new Vector2(reach, rule.offsetMax.y);
         }
 
         /// <summary>The shape strip: MONSTER n · SPELL n · TRAP n in the caption face with display figures, the three colour keys
@@ -575,20 +648,31 @@ namespace WRLDZ.UI.Shell
                 HallCzCaption(t, size, HallCzQuiet, port ? 2f : 1.5f, figures: true);
             }
 
-            var keys = new[] { "shape_mo", "shape_sp", "shape_tr" };
-            for (var i = 0; i < keys.Length; i++)
+            // q9o2: the keys are the page's own squares, drawn by their Image as the Stone draws them (a separate graphic
+            // sampling the shot drew nothing in the capture), with the corners cut by a mesh effect
+            var squares = new RectTransform[3];
+            for (var i = 0; i < squares.Length; i++)
             {
-                var sq = phase.Find("Shape" + i);
-                if (sq == null || !sq.TryGetComponent(out Image img) || sq.Find("HallCz_Key") != null) continue;
-                var go = new GameObject("HallCz_Key", typeof(RectTransform), typeof(HallCzKey));
-                go.transform.SetParent(sq, false);
-                var key = go.GetComponent<HallCzKey>();
-                key.Source = img.sprite;
-                key.Chamfer = 3f;
-                key.raycastTarget = false;
-                HallCzOnElement(key.rectTransform, spec, keys[i]);
-                img.enabled = false;
+                var sq = phase.Find("Shape" + i) as RectTransform;
+                if (sq == null || !sq.TryGetComponent(out Image img)) continue;
+                squares[i] = sq;
+                UiFoundation.GetOrAdd<HallCzChamfer>(img.gameObject).Chamfer = 3f;
+                img.SetVerticesDirty();
             }
+
+            // the display face's figures are wider than the page's: each key follows the words before it at the page's gap
+            var items = spec.ElList("shapeItems");
+            var gap = 26f;
+            if (items != null && items.Count >= 2)
+            {
+                var r0 = DeckHallSpec.RectOf(RJ.L(items[0], "r"));
+                var r1 = DeckHallSpec.RectOf(RJ.L(items[1], "r"));
+                if (r1.x > r0.xMax) gap = r1.x - r0.xMax;
+            }
+
+            if (h.ShapeTexts.Count >= 3)
+                UiFoundation.GetOrAdd<HallCzShapeFlow>(phase.gameObject)
+                    .Init(squares, new[] { h.ShapeTexts[0], h.ShapeTexts[1], h.ShapeTexts[2] }, h.Hall.StageRect, gap);
 
             foreach (var bar in h.CurveBars)
             {
@@ -602,15 +686,17 @@ namespace WRLDZ.UI.Shell
             foreach (var lab in new[] { st.ExtraCountLab, st.SideCountLab })
             {
                 if (lab == null) continue;
+                // q9o2: Barlow figures ("EXTRA 0/15" always holds digits; FigureFace gave this wrapped Text Cairo), the size
+                // the caption had, so "0/15" ends well short of the first slot
                 var was = lab.color;
-                HallCzCaption(lab, Mathf.Max(11, lab.fontSize), was, port ? 2.4f : 2f);
-                CzKit.FigureFace(lab);
+                lab.fontSize = Mathf.Max(11, lab.fontSize);
+                HallCzFigures(lab, was, port ? 2.4f : 2f, 1.2f, false);
             }
         }
 
         /// <summary>The search band: a glass plate lit while the field has focus (the srch_focus shot's job), the Thoth ibis
-        /// kept, the placeholder and the typed query in the caption face (typed: no mesh effects, figures in Barlow so the
-        /// caret keeps its glyphs), the NAME / TEXT scope a glass pill with a gold segment under the active word, FILTER /
+        /// kept, the placeholder in the caption face, the typed query in its mixed-case Marcellus (no mesh effects, figures in
+        /// Barlow so the caret keeps its glyphs), the NAME / TEXT scope a glass pill with a gold segment under the active word, FILTER /
         /// SORT (landscape) glass capsules with FILTER's count on a gold badge.</summary>
         static void HallCzSearch(RectTransform phase, State st)
         {
@@ -633,7 +719,7 @@ namespace WRLDZ.UI.Shell
                 focus.Plate = plate;
                 focus.Typed = h.Field != null ? h.Field.textComponent : null;
                 focus.Shown = h.Mirror;
-                focus.Words = AnimeType.Caption(out _);
+                focus.Words = HallCzTypedFace();
                 focus.Figures = TextFx.FontFor("Barlow Condensed", 600, out _);
             }
 
@@ -645,7 +731,7 @@ namespace WRLDZ.UI.Shell
                 {
                     if (t == null) continue;
                     HallCzBare(t);
-                    t.font = AnimeType.Caption(out _);
+                    t.font = HallCzTypedFace();
                     t.fontStyle = FontStyle.Normal;
                 }
 
@@ -678,13 +764,21 @@ namespace WRLDZ.UI.Shell
                 HallCzOff(onImg);
                 var slot = DeckHallSpec.Slot(nameSpec);
                 var size = Mathf.RoundToInt((slot != null ? slot.Size : port ? 17f : 14f) * 1.15f);
+                var words = new List<Text>();
+                var widths = new List<float>();
                 foreach (var (node, which) in new[] { ("ScopeName", 1), ("ScopeText", 2) })
                 {
                     var tt = phase.Find(node);
                     if (tt == null || !tt.TryGetComponent(out Text t)) continue;
+                    // q9o2: each word's box inside the gold segment (4 px in, chamfer 8) and the pill's rim and inner line
+                    HallCzPad(t, port ? 10f : 8f, port ? 10f : 8f);
                     if (which == h.Scope) HallCzInk(t, size, 1f);
                     else HallCzWord(t, size, HallCzQuiet, 1f, 1.6f);
+                    words.Add(t);
+                    widths.Add(HallCzStageOf(t.rectTransform, stage).width);
                 }
+
+                HallCzShare(words, widths, size, 1f);
             }
 
             // FILTER / SORT on the band (landscape only: the portrait page keeps them in the thumb band)
@@ -739,7 +833,7 @@ namespace WRLDZ.UI.Shell
 
         // ------------------------------------------------------------------ the chips (rebuilt on every query)
 
-        /// <summary>P5: the quick chips (glass, lit when on instead of the teal shot), the active chips (glass; EXCLUDE in the
+        /// <summary>P5: the quick chips (glass; gold with ink words when on, instead of the teal shot), the active chips (glass; EXCLUDE in the
         /// danger look; their ✕ drawn) and CLEAR ALL as real words (its shot has the words baked in). Called after the editor
         /// builds them and after every HallRefreshChips.</summary>
         static void HallCzChips(State st)
@@ -754,17 +848,31 @@ namespace WRLDZ.UI.Shell
                 {
                     var slot = spec.Text("rest", "MONSTER", "div.chips");
                     var size = Mathf.RoundToInt((slot != null ? slot.Size : port ? 19f : 15f) * 1.2f);
+                    var chamfer = port ? 12f : 10f;
+                    var stage = h.Hall.StageRect;
+                    var words = new List<Text>();
+                    var widths = new List<float>();
                     for (var i = 0; i < h.ChipsRow.childCount; i++)
                     {
                         var b = h.ChipsRow.GetChild(i);
                         if (!b.name.StartsWith("Chip_", StringComparison.Ordinal)) continue;
                         var idx = Array.FindIndex(HallChipMap, m => "Chip_" + m.lab == b.name);
                         var on = idx >= 0 && ChipOn(st, idx);
-                        HallCzCapsule(b, port ? 12f : 10f, on);
+                        // q9o2: a chip that is on is a gold plate with ink words (the scope's segment, the kit's chips): a lit
+                        // glass chip read the same as its neighbours and as a hovered one
+                        HallCzCapsule(b, chamfer, on, goldOn: true);
                         var lab = b.Find("Label");
-                        if (lab != null && lab.TryGetComponent(out Text t))
-                            HallCzWord(t, size, on ? AnimeType.Cream : HallCzQuiet, 1f, 1.8f);
+                        if (lab == null || !lab.TryGetComponent(out Text t)) continue;
+                        // the word's box inside the rims and the inner line (the page's box is the whole chip): the keyline
+                        // and the slant reach ~4 px past it, the inner line sits 6 px in
+                        HallCzPad(t, chamfer + 1f, chamfer + 1f);
+                        if (on) HallCzInk(t, size, 1f);
+                        else HallCzWord(t, size, HallCzQuiet, 1f, 1.8f);
+                        words.Add(t);
+                        widths.Add(HallCzStageOf(t.rectTransform, HallCzStageOf(b as RectTransform, stage)).width);
                     }
+
+                    HallCzShare(words, widths, size, 1f);   // one size along the row
                 }
 
                 if (h.ActiveRow == null) return;
@@ -871,6 +979,11 @@ namespace WRLDZ.UI.Shell
                             var t = n != null ? n.GetComponent<Text>() : null;
                             var unowned = t != null && t.text == "×0";
                             HallCzBadge(k, unowned ? CosmosPlate.Style.Glass : CosmosPlate.Style.Gold, false);
+                            // q9o2: the count in Barlow ink inside its badge (glass: quiet cream), the badge grown to the right
+                            // for a long count
+                            if (t != null)
+                                HallCzBadgeNumber(k, t, unowned ? HallCzQuiet : AnimeType.Ink, unowned ? 1f : 0f, spec.Land ? 4f : 5f,
+                                    spec.GridCw * .45f, spec.GridCw);
                             break;
                         }
                         case "Badge":
@@ -881,8 +994,10 @@ namespace WRLDZ.UI.Shell
                             HallCzBadge(k, limit ? CosmosPlate.Style.Gold : CosmosPlate.Style.Glass, !limit);
                             if (t != null)
                             {
-                                HallCzFigures(t, limit ? AnimeType.Ink : AnimeType.WarmGold, -1f, 0f, false);
                                 t.fontSize = Mathf.Max(t.fontSize, spec.Land ? 13 : 16);
+                                // q9o2: MAX / LIMIT n inside its badge (it hangs off the card's top-right corner: never grown)
+                                HallCzBadgeNumber(k, t, limit ? AnimeType.Ink : AnimeType.WarmGold, 0f, spec.Land ? 4f : 5f, 0f,
+                                    spec.GridCw);
                             }
 
                             break;
@@ -924,6 +1039,23 @@ namespace WRLDZ.UI.Shell
             TextFx.FitWidth(t, w + 8f, 12);
             while (HallCzLineWidth(t) > w + 10f && t.text.Length > 4)
                 t.text = t.text.Substring(0, t.text.Length - 2).TrimEnd() + "…";
+        }
+
+        /// <summary>The size a word fits <paramref name="width"/> at, fitted down from <paramref name="size"/> with
+        /// <paramref name="tracking"/> (TextFx.FitWidth's measure); the word is put back as it was.</summary>
+        static int HallCzFitSize(Text t, int size, float tracking, float width)
+        {
+            if (t == null) return size;
+            var was = t.fontSize;
+            var ls = t.GetComponent<LetterSpacingEffect>();
+            var wasTrack = ls != null ? ls.Spacing : 0f;
+            t.fontSize = size;
+            if (ls != null) ls.Spacing = tracking;
+            TextFx.FitWidth(t, Mathf.Max(1f, width), Mathf.Max(9, Mathf.RoundToInt(size * .6f)));
+            var fit = t.fontSize;
+            t.fontSize = was;
+            if (ls != null) ls.Spacing = wasTrack;
+            return fit;
         }
 
         /// <summary>A one-line Text's drawn width with its letter spacing (TextFx.FitWidth's own measure).</summary>
@@ -1027,14 +1159,30 @@ namespace WRLDZ.UI.Shell
         }
 
         /// <summary>A capsule on a hall button: its stone "Plate" shot off, a glass (lit when on) plate under the words, lit
-        /// under the pointer too.</summary>
-        static void HallCzCapsule(Transform b, float chamfer, bool on)
+        /// under the pointer too; with <paramref name="goldOn"/> an "on" capsule is a gold plate instead (lit under the pointer).</summary>
+        static void HallCzCapsule(Transform b, float chamfer, bool on, bool goldOn = false)
         {
-            var plate = HallCzPlate(b, "HallCz_Plate", CosmosPlate.Style.Glass, chamfer, 2f);
+            var gold = on && goldOn;
+            var plate = HallCzPlate(b, "HallCz_Plate", gold ? CosmosPlate.Style.Gold : CosmosPlate.Style.Glass, chamfer, 2f);
             var hover = UiFoundation.GetOrAdd<CosmosPlateHover>(b.gameObject);
             hover.Plate = plate;
-            hover.Rest(on);
+            hover.Rest(on && !gold);
             HallCzOff(b.Find("Plate"));
+        }
+
+        /// <summary>A badge pinned near a capsule's top edge moved down until it is <paramref name="want"/> stage px under that
+        /// edge (clear of the rim and the inner line). Measured from the page's own rects, not the live layout: the band is
+        /// dressed before its first layout pass. Call once per badge.</summary>
+        static void HallCzBelowRim(DeckHallSpec spec, Transform button, Transform badge, float want)
+        {
+            if (!(badge is RectTransform b) || button.name.Length < 4) return;
+            var el = RJ.R(spec.TextSpec("rest", button.name.Substring(3), "div.tbar", "span.tb"), "rect");
+            if (el.height <= 0f) return;
+            var gap = (1f - b.anchorMax.y) * el.height - b.offsetMax.y;   // the badge's top under the button's top
+            var dy = want - gap;
+            if (dy <= 0f) return;
+            b.offsetMin -= new Vector2(0f, dy);
+            b.offsetMax -= new Vector2(0f, dy);
         }
 
         /// <summary>A small count badge on gold (FILTER's active count): its shot off, the number in Barlow ink.</summary>
@@ -1045,6 +1193,41 @@ namespace WRLDZ.UI.Shell
             if (n == null || !n.TryGetComponent(out Text t)) return;
             HallCzFigures(t, AnimeType.Ink, -1f, 0f, false);
             t.fontSize = Mathf.Max(t.fontSize, minSize);
+        }
+
+        /// <summary>
+        /// A card badge's number filling its own badge. The Stone places it from the card cell's rect but parents it to the badge
+        /// (HallDecorator.Pool: DeckLabel(node, …, cell)), which shrinks it to a 4 × 3 px box at the badge's corner and prints the
+        /// number off the badge; here it fills the badge, centred, in Barlow figures. A number wider than the badge grows the
+        /// badge to the right up to <paramref name="maxWidth"/> (0: never grown), then shrinks. Sizes in the chip's units
+        /// (stage px), read from the anchors and the page's grid cell, not the live layout (the chip may not be laid out yet).
+        /// </summary>
+        static void HallCzBadgeNumber(Transform node, Text t, Color color, float key, float pad, float maxWidth, float cellW)
+        {
+            if (!(node is RectTransform brt) || t == null) return;
+            var nrt = t.rectTransform;
+            nrt.anchorMin = Vector2.zero;
+            nrt.anchorMax = Vector2.one;
+            nrt.pivot = new Vector2(.5f, .5f);
+            nrt.offsetMin = Vector2.zero;
+            nrt.offsetMax = Vector2.zero;
+            HallCzFigures(t, color, -1f, key, false);
+            t.alignment = TextAnchor.MiddleCenter;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.transform.SetAsLastSibling();   // over the plate
+            // the badge's width in the chip's units: its anchors are fractions of the page's grid cell (the chip's own size)
+            var w = (brt.anchorMax.x - brt.anchorMin.x) * cellW + brt.offsetMax.x - brt.offsetMin.x;
+            if (cellW <= 0f || w <= 0f) return;
+            var need = Mathf.Ceil(HallCzLineWidth(t)) + 2f * pad;
+            var cap = Mathf.Max(w, maxWidth);
+            if (need > cap)
+            {
+                TextFx.FitWidth(t, cap - 2f * pad, Mathf.Max(8, Mathf.RoundToInt(t.fontSize * .6f)));
+                need = Mathf.Ceil(HallCzLineWidth(t)) + 2f * pad;
+            }
+
+            if (need > w + .5f) brt.offsetMax = new Vector2(brt.offsetMax.x + Mathf.Min(need, cap) - w, brt.offsetMax.y);
         }
 
         /// <summary>A badge node's stone "Plate" shot off and a small chamfered plate in its place (its text untouched).</summary>
@@ -1203,6 +1386,42 @@ namespace WRLDZ.UI.Shell
             AnimeFit.Attach(t, size, Mathf.Max(9, Mathf.RoundToInt(size * .6f)));
         }
 
+        /// <summary>A label's box inset from its button's sides (stage px). The Stone places every hall label by anchors with zero
+        /// offsets (MenuV6Layout.Place), so the inset is absolute: a re-dress gives the same box.</summary>
+        static void HallCzPad(Text t, float left, float right)
+        {
+            if (t == null) return;
+            var rt = t.rectTransform;
+            rt.offsetMin = new Vector2(left, rt.offsetMin.y);
+            rt.offsetMax = new Vector2(-right, rt.offsetMax.y);
+        }
+
+        /// <summary>One size for side-by-side words (HubChrome.CosmosShareFit's rule): the size each word fits its box at, fitted
+        /// down from <paramref name="baseSize"/> with <paramref name="tracking"/>, and then all words at the smallest of them,
+        /// their tracking scaled with it, so no word in a row stands bigger than its neighbours. The boxes' widths come from the
+        /// page's stage rects (<paramref name="widths"/>), not the live layout: the hall is dressed before its first layout pass.</summary>
+        static void HallCzShare(List<Text> words, List<float> widths, int baseSize, float tracking)
+        {
+            if (words == null || widths == null || words.Count != widths.Count || baseSize <= 0) return;
+            var s = baseSize;
+            for (var i = 0; i < words.Count; i++)
+                if (words[i] != null && widths[i] > 1f)
+                    s = Mathf.Min(s, HallCzFitSize(words[i], baseSize, tracking, widths[i]));
+            if (s >= baseSize) return;
+            foreach (var t in words) HallCzResize(t, s, baseSize, tracking);
+        }
+
+        /// <summary>A display word set at <paramref name="size"/> (its tracking scaled from <paramref name="baseSize"/>'s), its
+        /// AnimeFit starting from that size from now on.</summary>
+        static void HallCzResize(Text t, int size, int baseSize, float tracking)
+        {
+            if (t == null) return;
+            var min = t.TryGetComponent(out AnimeFit f) ? Mathf.Min(f.MinSize, size) : Mathf.Max(9, Mathf.RoundToInt(size * .6f));
+            if (t.TryGetComponent(out LetterSpacingEffect ls)) ls.Spacing = tracking * size / baseSize;
+            AnimeFit.Attach(t, size, min);
+            if (t.fontSize > size) t.fontSize = size;   // AnimeFit waits for a laid-out rect; the size already fits the page's box
+        }
+
         /// <summary>Ink words on a gold plate (the universe's CTA lettering: SAVE, the active scope word).</summary>
         static void HallCzInk(Text t, int size, float tracking)
         {
@@ -1276,6 +1495,14 @@ namespace WRLDZ.UI.Shell
                     UnityEngine.Object.DestroyImmediate(e);
         }
 
+        /// <summary>q9o2: the typed query's face: Marcellus, the caption face's own family in upper and lower case (Marcellus SC
+        /// turned "-a-assault" into small caps, hiding the case the player typed); same glyph set as the caption face.</summary>
+        static Font HallCzTypedFace()
+        {
+            var f = TextFx.FontFor("Marcellus", 400, out _);
+            return f != null ? f : AnimeType.Caption(out _);
+        }
+
         static bool HallCzHasDigit(string s)
         {
             if (string.IsNullOrEmpty(s)) return false;
@@ -1313,7 +1540,7 @@ namespace WRLDZ.UI.Shell
         // ------------------------------------------------------------------ small live parts
 
         /// <summary>The search plate lit while the field has focus; the typed query's face (the field's own glyphs and the
-        /// mirror together) Barlow while it holds a digit, the caption face otherwise.</summary>
+        /// mirror together) Barlow while it holds a digit, mixed-case Marcellus otherwise.</summary>
         sealed class HallCzFocus : MonoBehaviour
         {
             public InputField Field;
@@ -1387,38 +1614,127 @@ namespace WRLDZ.UI.Shell
             }
         }
 
-        /// <summary>A shape strip colour key as a small chamfered mark in its own hue: the shot sprite's flat fill sampled at its
-        /// centre (the card-frame colour the page drew), so no colour is retyped here.</summary>
-        sealed class HallCzKey : MaskableGraphic
+        /// <summary>A shape strip colour key as a small chamfered mark in its own hue: the page's square as its Image draws it
+        /// (sprite, colour and material untouched, so no colour is retyped here) with the quad turned into an octagon, the
+        /// sprite's UVs carried across it. Anything but a plain four-vertex quad is left as the Image built it (the square).</summary>
+        [DisallowMultipleComponent]
+        sealed class HallCzChamfer : BaseMeshEffect
         {
-            public Sprite Source;
             public float Chamfer = 3f;
+            readonly UIVertex[] _quad = new UIVertex[4];
 
-            public override Texture mainTexture => Source != null ? Source.texture : s_WhiteTexture;
-
-            protected override void OnPopulateMesh(VertexHelper vh)
+            public override void ModifyMesh(VertexHelper vh)
             {
-                vh.Clear();
-                var r = rectTransform.rect;
-                if (r.width < 1f || r.height < 1f) return;
-                var uv = new Vector2(.5f, .5f);
-                if (Source != null)
+                if (!IsActive() || vh.currentVertCount != 4) return;
+                int lo = 0, hi = 0;
+                for (var i = 0; i < 4; i++)
                 {
-                    var o = UnityEngine.Sprites.DataUtility.GetOuterUV(Source);
-                    uv = new Vector2((o.x + o.z) * .5f, (o.y + o.w) * .5f);
+                    vh.PopulateUIVertex(ref _quad[i], i);
+                    var s = _quad[i].position.x + _quad[i].position.y;
+                    if (s < _quad[lo].position.x + _quad[lo].position.y) lo = i;
+                    if (s > _quad[hi].position.x + _quad[hi].position.y) hi = i;
                 }
 
+                var a = _quad[lo];
+                var b = _quad[hi];
+                var r = Rect.MinMaxRect(a.position.x, a.position.y, b.position.x, b.position.y);
+                if (r.width < 2f || r.height < 2f) return;
                 var c = Mathf.Min(Chamfer, Mathf.Min(r.width, r.height) * .3f);
-                var col = (Color32)color;
-                vh.AddVert(r.center, col, uv);
-                var pts = new[]
+                vh.Clear();
+                Add(vh, a, b, r, r.center);
+                Add(vh, a, b, r, new Vector2(r.xMin + c, r.yMin));
+                Add(vh, a, b, r, new Vector2(r.xMax - c, r.yMin));
+                Add(vh, a, b, r, new Vector2(r.xMax, r.yMin + c));
+                Add(vh, a, b, r, new Vector2(r.xMax, r.yMax - c));
+                Add(vh, a, b, r, new Vector2(r.xMax - c, r.yMax));
+                Add(vh, a, b, r, new Vector2(r.xMin + c, r.yMax));
+                Add(vh, a, b, r, new Vector2(r.xMin, r.yMax - c));
+                Add(vh, a, b, r, new Vector2(r.xMin, r.yMin + c));
+                for (var i = 0; i < 8; i++) vh.AddTriangle(0, 1 + i, 1 + (i + 1) % 8);
+            }
+
+            /// <summary>A vertex of the octagon: the quad's corner vertex moved to <paramref name="p"/>, its UV lerped the same way.</summary>
+            static void Add(VertexHelper vh, UIVertex a, UIVertex b, Rect r, Vector2 p)
+            {
+                var v = a;
+                var tx = (p.x - r.xMin) / r.width;
+                var ty = (p.y - r.yMin) / r.height;
+                v.position = new Vector3(p.x, p.y, a.position.z);
+                v.uv0 = new Vector4(Mathf.Lerp(a.uv0.x, b.uv0.x, tx), Mathf.Lerp(a.uv0.y, b.uv0.y, ty), a.uv0.z, a.uv0.w);
+                vh.AddVert(v);
+            }
+        }
+
+        /// <summary>The shape strip laid out again whenever its words change (HallShapeCounts writes them; SubFigures swaps their
+        /// face): the first key stays where the page put it, each word follows its key at the page's distance, and each next
+        /// key follows the word before it at the page's gap. Only x moves; the nodes keep their rects' sizes.</summary>
+        sealed class HallCzShapeFlow : MonoBehaviour
+        {
+            RectTransform[] _keys;
+            Text[] _texts;
+            Vector2[] _keyAt, _textAt;
+            float[] _keyX, _textX;
+            float _gap;
+            readonly string[] _seenText = new string[3];
+            readonly Font[] _seenFont = new Font[3];
+            readonly int[] _seenSize = new int[3];
+            bool _ready;
+
+            public void Init(RectTransform[] keys, Text[] texts, Rect stage, float gap)
+            {
+                if (_ready || keys == null || texts == null || keys.Length < 3 || texts.Length < 3) return;
+                for (var i = 0; i < 3; i++)
+                    if (keys[i] == null || texts[i] == null)
+                        return;
+                _keys = keys;
+                _texts = texts;
+                _gap = gap;
+                _keyAt = new Vector2[3];
+                _textAt = new Vector2[3];
+                _keyX = new float[3];
+                _textX = new float[3];
+                for (var i = 0; i < 3; i++)
                 {
-                    new Vector2(r.xMin + c, r.yMin), new Vector2(r.xMax - c, r.yMin), new Vector2(r.xMax, r.yMin + c),
-                    new Vector2(r.xMax, r.yMax - c), new Vector2(r.xMax - c, r.yMax), new Vector2(r.xMin + c, r.yMax),
-                    new Vector2(r.xMin, r.yMax - c), new Vector2(r.xMin, r.yMin + c)
-                };
-                foreach (var p in pts) vh.AddVert(p, col, uv);
-                for (var i = 0; i < pts.Length; i++) vh.AddTriangle(0, 1 + i, 1 + (i + 1) % pts.Length);
+                    _keyAt[i] = keys[i].anchoredPosition;
+                    _textAt[i] = texts[i].rectTransform.anchoredPosition;
+                    _keyX[i] = HallCzStageOf(keys[i], stage).x;
+                    _textX[i] = HallCzStageOf(texts[i].rectTransform, stage).x;
+                }
+
+                _ready = true;
+                Flow();
+            }
+
+            void LateUpdate()
+            {
+                if (!_ready) return;
+                for (var i = 0; i < 3; i++)
+                {
+                    var t = _texts[i];
+                    if (t == null) return;
+                    if (t.text != _seenText[i] || t.font != _seenFont[i] || t.fontSize != _seenSize[i])
+                    {
+                        Flow();
+                        return;
+                    }
+                }
+            }
+
+            void Flow()
+            {
+                var end = 0f;
+                for (var i = 0; i < 3; i++)
+                {
+                    var t = _texts[i];
+                    if (t == null || _keys[i] == null) return;
+                    _seenText[i] = t.text;
+                    _seenFont[i] = t.font;
+                    _seenSize[i] = t.fontSize;
+                    var dx = i == 0 ? 0f : end + _gap - _keyX[i];
+                    _keys[i].anchoredPosition = _keyAt[i] + new Vector2(dx, 0f);
+                    t.rectTransform.anchoredPosition = _textAt[i] + new Vector2(dx, 0f);
+                    end = _textX[i] + dx + HallCzLineWidth(t) + t.fontSize * .12f;
+                }
             }
         }
     }

@@ -120,6 +120,10 @@ namespace WRLDZ.UI.MenuV6
             _fadeDur = dur;
         }
 
+        /// <summary>P5: the held frame's alpha now, on its own fade's curve (<see cref="HoldAndFade"/>; 1 while the clip plays,
+        /// 0 before its first frame): the universe title raises its puzzle and wordmark only as it clears.</summary>
+        public float HeldAlpha => _img != null ? _img.color.a : 0f;
+
         void Update()
         {
             if (_vp == null) return;

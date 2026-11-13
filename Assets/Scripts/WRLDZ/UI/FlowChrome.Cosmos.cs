@@ -51,6 +51,16 @@ namespace WRLDZ.UI
 
         static Font FlowCzCairo() => TextFx.FontFor("Cairo", 500, out _);
 
+        /// <summary>
+        /// P5 (q9o2): Cairo's line box is 1.87 em (its ascent and descent leave room for Arabic marks), so wrapped copy in it
+        /// stood almost a line apart and its fitter shrank it to the smallest words on the screen (DOB's age line at 15 px
+        /// under 22-px caps). Its line spacing is scaled by this, a 1.25-em pitch: the caption face's (1.25 em) and Barlow's
+        /// (1.2 em × 1.05).
+        /// </summary>
+        internal const float FlowCzCairoPitch = .67f;
+
+        internal static bool FlowCzIsCairo(Font f) => f != null && f.name.StartsWith("Cairo", StringComparison.Ordinal);
+
         // ------------------------------------------------------------------ the step and the backdrop
 
         /// <summary>BeginStep: the ambient dust stays off (the action bursts keep their layer, re-seated over the backdrop).</summary>
@@ -578,6 +588,11 @@ namespace WRLDZ.UI
         /// <summary>The letter spacing at <see cref="BaseSize"/>.</summary>
         public float Tracking;
 
+        /// <summary>P5 (q9o2): the Text's line spacing in the faces it was lettered for; with <see cref="Faces"/>, Cairo takes
+        /// it × <see cref="FlowChrome.FlowCzCairoPitch"/> (its tall line box). A caller that re-spaces the copy sets this and
+        /// refits.</summary>
+        public float LineSpacing = 1.05f;
+
         Text _t;
         string _seen;
         float _w = -1f, _h = -1f;
@@ -591,6 +606,7 @@ namespace WRLDZ.UI
             var had = t.TryGetComponent(out FlowCzText f);
             var tracking = had && f._attached ? f.Tracking
                 : t.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing : 0f;
+            var spacing = had && f._attached ? f.LineSpacing : t.lineSpacing;   // a fitter already set Cairo's pitch
             if (!had) f = t.gameObject.AddComponent<FlowCzText>();
             f._t = t;
             f.BaseSize = Mathf.Max(1, baseSize);
@@ -598,6 +614,7 @@ namespace WRLDZ.UI
             f.Wrap = wrap;
             f.Faces = faces;
             f.Tracking = tracking;
+            f.LineSpacing = spacing;
             f._attached = true;
             f.Hook();
             f.Refit();
@@ -665,7 +682,12 @@ namespace WRLDZ.UI
                 _w = r.width;
                 _h = r.height;
                 _seen = _t.text;
-                if (Faces) FlowChrome.FlowCzFace(_t, Wrap);
+                if (Faces)
+                {
+                    FlowChrome.FlowCzFace(_t, Wrap);
+                    _t.lineSpacing = FlowChrome.FlowCzIsCairo(_t.font) ? LineSpacing * FlowChrome.FlowCzCairoPitch : LineSpacing;
+                }
+
                 _t.fontSize = BaseSize;
                 if (_t.TryGetComponent(out LetterSpacingEffect ls)) ls.Spacing = Tracking;
                 if (r.width <= 1f || string.IsNullOrEmpty(_t.text)) return;

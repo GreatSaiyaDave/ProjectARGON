@@ -1245,6 +1245,7 @@ namespace WRLDZ.UI
             FlowChrome.Place(next.GetComponent<RectTransform>(), 0.15f, 0.06f, 0.85f, 0.22f);
 
             FooterNote("We only store your age gate on this device.");
+            BootCzDob(box);   // P5: landscape gives the age line its room (BootFlowUI.Cosmos.cs)
         }
 
         static void EnsureDropdownOnTop(Dropdown dd)
@@ -1371,6 +1372,7 @@ namespace WRLDZ.UI
             _error = FlowChrome.Label(box, "G", note,
                 11, FlowChrome.Soft, TextAnchor.MiddleCenter, false);
             FlowChrome.Place(_error.rectTransform, 0.04f, 0.00f, 0.96f, 0.12f);
+            BootCzAuthChoice(box);   // P5: the lab note in the free glass, off the rim (BootFlowUI.Cosmos.cs)
         }
 
         // ── Login ───────────────────────────────────────────────────────────
@@ -1407,6 +1409,7 @@ namespace WRLDZ.UI
             var back = FlowChrome.Btn(Panels, "Back", "BACK", new Color(0.25f, 0.25f, 0.32f, 1f),
                 () => Go(Step.AuthChoice));
             FlowChrome.Place(back.GetComponent<RectTransform>(), 0.25f, 0.18f, 0.75f, 0.26f);
+            BootCzLoginBack(back);   // P5: BACK smaller than the gold LOG IN (BootFlowUI.Cosmos.cs)
         }
 
         /// <summary>
@@ -1576,6 +1579,7 @@ namespace WRLDZ.UI
             var back = FlowChrome.Btn(Panels, "Back", "BACK", new Color(0.25f, 0.25f, 0.32f, 1f),
                 () => Go(Step.AuthChoice));
             FlowChrome.Place(back.GetComponent<RectTransform>(), 0.25f, 0.20f, 0.75f, 0.28f);
+            BootCzCreate(box, back);   // P5: the form's insets, REGISTER over a smaller BACK (BootFlowUI.Cosmos.cs)
         }
 
         /// <summary>
@@ -2289,6 +2293,7 @@ namespace WRLDZ.UI
                 Go(Step.WorldLoad);
             }, SealState.Sealed);
             FlowChrome.Place(skip.GetComponent<RectTransform>(), 0.1f, 0.04f, 0.9f, 0.14f);
+            BootCzTutorialAsk(box, ring);   // P5: the rune ring behind Referobot, the slate's room (BootFlowUI.Cosmos.cs)
         }
 
         static IEnumerator SpinCo(RectTransform rt, float degPerSec)

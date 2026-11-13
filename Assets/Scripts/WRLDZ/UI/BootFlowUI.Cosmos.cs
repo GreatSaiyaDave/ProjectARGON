@@ -187,6 +187,43 @@ namespace WRLDZ.UI
             d.localEulerAngles = new Vector3(0f, 0f, 45f);
         }
 
+        /// <summary>
+        /// q9o2: a light of <paramref name="c"/> on the glass: a square kept inside the slot <paramref name="x0"/>..
+        /// <paramref name="y1"/> of <paramref name="host"/> (round marks stay round on a wide chip and on a tall one, and size
+        /// with it), carrying a soft glow of the colour at <paramref name="glow"/> alpha. Drawn from CzKit's white procedural
+        /// sprites, so the tint shows as itself. Returns the square: the caller seats its disc or portrait in it.
+        /// </summary>
+        static RectTransform BootCzLight(RectTransform host, string name, Color c, float x0, float y0, float x1, float y1,
+            float glow)
+        {
+            var slot = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            slot.SetParent(host, false);
+            FlowChrome.Place(slot, x0, y0, x1, y1);
+            var square = new GameObject("Square", typeof(RectTransform), typeof(AspectRatioFitter)).GetComponent<RectTransform>();
+            square.SetParent(slot, false);
+            var fit = square.GetComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fit.aspectRatio = 1f;
+            if (glow > 0f)
+            {
+                var g = FlowChrome.MakeImage(square, "Glow", CzKit.Soft(), new Color(c.r, c.g, c.b, glow));
+                FlowChrome.Place(g, -0.22f, -0.22f, 1.22f, 1.22f);
+            }
+
+            return square;
+        }
+
+        /// <summary>q9o2: a thin ink edge round a drawn mark (a disc, a diamond), so a light colour keeps its shape on the
+        /// gold and on the glass.</summary>
+        static void BootCzInk(RectTransform mark, float px)
+        {
+            if (mark == null) return;
+            var o = mark.gameObject.AddComponent<Outline>();
+            o.effectColor = new Color(AnimeType.Ink.r, AnimeType.Ink.g, AnimeType.Ink.b, .9f);
+            o.effectDistance = new Vector2(Mathf.Max(1f, px), -Mathf.Max(1f, px));
+            o.useGraphicAlpha = true;
+        }
+
         /// <summary>A placed, clear Image under <paramref name="parent"/> (a tile, a well, a chip's hit area).</summary>
         static RectTransform BootCzBox(RectTransform parent, string name, float x0, float y0, float x1, float y1)
         {
@@ -273,7 +310,9 @@ namespace WRLDZ.UI
         /// </summary>
         void BootCzTermsLatch(ArcaneButton accept, RectTransform box)
         {
-            if (!FlowChrome.Universe || accept == null || accept.Button == null) return;
+            if (!FlowChrome.Universe) return;
+            BootCzTermsBody(box);
+            if (accept == null || accept.Button == null) return;
             var b = accept.Button;
             var slate = box != null ? box.Find(DuelCosmos.SlatePlate) : null;
             var plate = slate != null ? slate.GetComponent<CosmosPlate>() : null;
@@ -297,6 +336,144 @@ namespace WRLDZ.UI
             });
         }
 
+        /// <summary>q9o2 (BootCzTermsLatch): the five promises fill their slate instead of a quarter of it: the caption face
+        /// set them in a fifth of the stone's rect (≈ 480 px of bare glass under them in portrait). They stand 1.6 lines
+        /// apart, centred down the rect, and the portrait slate gives up the bottom of its empty glass (its lede and its
+        /// accept keep their shares of it).</summary>
+        static void BootCzTermsBody(RectTransform box)
+        {
+            if (box == null) return;
+            if (!FlowChrome.CosmosLand) box.anchorMin = new Vector2(box.anchorMin.x, 0.34f);
+            if (!(box.Find("Body") is RectTransform rt) || !rt.TryGetComponent(out Text body)) return;
+            body.alignment = TextAnchor.MiddleLeft;
+            if (!body.TryGetComponent(out FlowCzText fit)) return;
+            fit.LineSpacing = 1.6f;
+            fit.Refit();
+        }
+
+        /// <summary>q9o2 (end of BuildAuthChoice): the lab note (Editor / Development builds) in the free glass under the
+        /// last door, clear of the slate's bottom rim: in the stone's band (0-.12) it fitted down to 13 px and still ran its
+        /// last line, the database path, across the rim.</summary>
+        void BootCzAuthChoice(RectTransform box)
+        {
+            if (!FlowChrome.Universe || box == null || _error == null) return;
+            var floor = 1f;
+            foreach (var n in new[] { "Create", "Login", "Google", "DeskLab", "TestDuel" })
+                if (box.Find(n) is RectTransform door)
+                    floor = Mathf.Min(floor, door.anchorMin.y);
+            float y0 = 0.05f, y1 = floor - 0.03f;
+            if (y1 - y0 < 0.10f)
+            {
+                y0 = 0.025f;
+                y1 = floor - 0.015f;
+            }
+
+            FlowChrome.Place(_error.rectTransform, 0.05f, y0, 0.95f, y1);
+            if (_error.TryGetComponent(out FlowCzText fit)) fit.Refit();
+        }
+
+        /// <summary>q9o2 (end of BuildDob): landscape gives the age line (the step's one instruction) the room for its two
+        /// lines at the copy size: 57 px held them only at 15 px, under the 22-px MONTH / DAY / YEAR. The caps, the bars and
+        /// the error band move down into the error band's spare glass; CONTINUE stays. Portrait has the room already.</summary>
+        static void BootCzDob(RectTransform box)
+        {
+            if (!FlowChrome.Universe || !FlowChrome.CosmosLand || box == null) return;
+            BootCzPlace(box, "H", 0.06f, 0.76f, 0.94f, 0.96f);
+            BootCzPlace(box, "Lm", 0.04f, 0.66f, 0.40f, 0.75f);
+            BootCzPlace(box, "Ld", 0.41f, 0.66f, 0.62f, 0.75f);
+            BootCzPlace(box, "Ly", 0.63f, 0.66f, 0.96f, 0.75f);
+            BootCzPlace(box, "Month", 0.04f, 0.44f, 0.40f, 0.65f);
+            BootCzPlace(box, "Day", 0.41f, 0.44f, 0.62f, 0.65f);
+            BootCzPlace(box, "Year", 0.63f, 0.44f, 0.96f, 0.65f);
+            BootCzPlace(box, "Err", 0.06f, 0.24f, 0.94f, 0.42f);
+        }
+
+        /// <summary>
+        /// q9o2 (end of BuildCreate): the form inside its slate with real insets (the slate a little lower, clear of the
+        /// header's diamond; the first well 35 px under the top rim, REGISTER 20 px over the bottom one), REGISTER the larger
+        /// chip, and BACK below the slate a smaller glass one (<see cref="BootCzLoginBack"/>): the gold CTA was 51 px tall
+        /// under a 81-px BACK, so its words came out smaller than the secondary's.
+        /// </summary>
+        void BootCzCreate(RectTransform box, Button back)
+        {
+            if (!FlowChrome.Universe || box == null) return;
+            box.anchorMin = new Vector2(box.anchorMin.x, 0.33f);
+            box.anchorMax = new Vector2(box.anchorMax.x, 0.825f);
+            BootCzPlace(box, "Disp", 0.06f, 0.81f, 0.94f, 0.93f);
+            BootCzPlace(box, "User", 0.06f, 0.67f, 0.94f, 0.79f);
+            BootCzPlace(box, "Pass", 0.06f, 0.53f, 0.94f, 0.65f);
+            BootCzPlace(box, "Pass2", 0.06f, 0.39f, 0.94f, 0.51f);
+            BootCzPlace(box, "Email", 0.06f, 0.25f, 0.94f, 0.37f);
+            BootCzPlace(box, "Err", 0.05f, 0.17f, 0.95f, 0.245f);
+            if (box.Find("Google") != null)
+            {
+                BootCzPlace(box, "Go", 0.08f, 0.045f, 0.48f, 0.165f);
+                BootCzPlace(box, "Google", 0.52f, 0.045f, 0.92f, 0.165f);
+            }
+            else
+                BootCzPlace(box, "Go", 0.22f, 0.045f, 0.78f, 0.165f);
+
+            if (back != null) FlowChrome.Place((RectTransform)back.transform, 0.30f, 0.225f, 0.70f, 0.27f);
+        }
+
+        /// <summary>q9o2 (end of BuildLogin): BACK under the slate as a smaller glass chip than the gold LOG IN (it was the
+        /// larger of the two), as on REGISTER.</summary>
+        void BootCzLoginBack(Button back)
+        {
+            if (!FlowChrome.Universe || back == null) return;
+            FlowChrome.Place((RectTransform)back.transform, 0.30f, 0.205f, 0.70f, 0.25f);
+        }
+
+        /// <summary>
+        /// q9o2 (end of BuildTutorialAsk): the rune ring stands behind Mr. Referobot inside the slate (behind the slate's glass
+        /// it never showed, and its rune texture is a faint dark one): a warm-gold ring with eight small gold diamonds on it,
+        /// turning on the stone's spin. Landscape also gives the slate room: it was packed to its rims (the copy 8 px over
+        /// DUEL MR. REFEROBOT, SKIP 17 px over the bottom rim).
+        /// </summary>
+        void BootCzTutorialAsk(RectTransform box, RectTransform rune)
+        {
+            if (!FlowChrome.Universe || box == null) return;
+            if (FlowChrome.CosmosLand)
+            {
+                box.anchorMin = new Vector2(box.anchorMin.x, 0.24f);
+                box.anchorMax = new Vector2(box.anchorMax.x, 0.78f);
+                BootCzPlace(box, "Referobot", 0.30f, 0.60f, 0.70f, 0.95f);
+                BootCzPlace(box, "B", 0.06f, 0.38f, 0.94f, 0.58f);
+                BootCzPlace(box, "Duel", 0.10f, 0.20f, 0.90f, 0.34f);
+                BootCzPlace(box, "Skip", 0.10f, 0.07f, 0.90f, 0.16f);
+            }
+
+            var robot = box.Find("Referobot") as RectTransform;
+            if (rune == null || robot == null || !rune.TryGetComponent(out Image ring)) return;
+            rune.SetParent(box, false);
+            rune.SetSiblingIndex(robot.GetSiblingIndex());   // under the portrait
+            FlowChrome.Place(rune, robot.anchorMin.x, robot.anchorMin.y + 0.02f, robot.anchorMax.x, robot.anchorMax.y - 0.02f);
+            var wg = AnimeType.WarmGold;
+            ring.sprite = CzKit.Ring();
+            ring.color = new Color(wg.r, wg.g, wg.b, .5f);
+            ring.preserveAspect = true;
+
+            // the runes: a square kept inside the ring's rect (the ring is drawn as its largest circle), so they sit on it
+            var runes = new GameObject("Runes", typeof(RectTransform), typeof(AspectRatioFitter)).GetComponent<RectTransform>();
+            runes.SetParent(rune, false);
+            var fit = runes.GetComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fit.aspectRatio = 1f;
+            for (var i = 0; i < 8; i++)
+            {
+                var a = i * Mathf.PI / 4f;
+                var c = new Vector2(.5f + .45f * Mathf.Cos(a), .5f + .45f * Mathf.Sin(a));
+                var d = FlowChrome.MakeImage(runes, "R" + i, CzKit.Diamond(), new Color(wg.r, wg.g, wg.b, .8f));
+                FlowChrome.Place(d, c.x - .03f, c.y - .03f, c.x + .03f, c.y + .03f);
+            }
+        }
+
+        /// <summary>q9o2: re-place <paramref name="host"/>'s child <paramref name="name"/>, when it exists.</summary>
+        static void BootCzPlace(RectTransform host, string name, float x0, float y0, float x1, float y1)
+        {
+            if (host != null && host.Find(name) is RectTransform rt) FlowChrome.Place(rt, x0, y0, x1, y1);
+        }
+
         /// <summary>P5 (BuildPrologue, before the beats): the violet epigraphy rail goes (the universe has no hieroglyph
         /// chrome) and the slate becomes its own window of the universe, whose two Tesla cracks open as the story of the seal
         /// that failed is told (the universe's own crack language; no new words).</summary>
@@ -304,7 +481,20 @@ namespace WRLDZ.UI
         {
             if (!FlowChrome.Universe) return;
             if (rail != null) rail.gameObject.SetActive(false);
-            if (box != null && box.TryGetComponent(out Image face)) DuelCosmos.Panel(face, 22f, sky: true, crest: false);
+            if (box == null || !box.TryGetComponent(out Image face)) return;
+            DuelCosmos.Panel(face, 22f, sky: true, crest: false);
+            // q9o2: the window keeps its nebula, stars and two cracks, not its constellation lanes: a figure drawn behind the
+            // story ran its lines through the words (a star read as a stop in "into.Egypt"), and the backdrop's own lanes
+            // already draw beside the slate (a second Kuriboh inside it doubled them). The ghost is the lane's sibling, and the
+            // lane's tick re-enables the ghost's RawImage each appearance: both GameObjects go.
+            var sky = box.GetComponentInChildren<CosmosSky>(true);
+            if (sky == null) return;
+            foreach (var lane in new[] { sky.Figures, sky.Figures2 })
+            {
+                if (lane == null) continue;
+                if (lane.Ghost != null) lane.Ghost.gameObject.SetActive(false);
+                lane.gameObject.SetActive(false);
+            }
         }
 
         // ------------------------------------------------------------------ PickKuriboh
@@ -322,12 +512,25 @@ namespace WRLDZ.UI
             ab.name = "Navi_" + team;
             FlowChrome.Place(ab.Rect, x0, y0, x1, y1);
 
-            var ring = FlowChrome.MakeImage(ab.transform, "Ring", DuelystUi.OrbRing(), Color.Lerp(tint, Color.white, .35f));
-            FlowChrome.Place(ring, 0.03f, 0.1f, 0.30f, 0.9f);
-            ring.GetComponent<Image>().preserveAspect = true;
-            var port = FlowChrome.MakeImage(ab.transform, "Port",
+            // q9o2: the portrait in a round window ringed in the team's light, on a soft glow of it (the stone's OrbRing is a
+            // faint sprite: on the near-opaque glass it never showed, and the three cards read alike). The glow at full
+            // alpha: the Ring covers its core (d < .64 of the Soft falloff), so what shows is its ~10 % tail fading to
+            // ~2 % at the card's rim. The band is .06 of the square (~9 px at the landscape 153 px, ~15 px at 247 px).
+            var lightC = Color.Lerp(tint, Color.white, .35f);
+            var medal = BootCzLight(ab.Rect, "Medal", lightC, 0.03f, 0.08f, 0.30f, 0.92f, 1f);
+            var ring = FlowChrome.MakeImage(medal, "Ring", CzKit.Circle(), new Color(lightC.r, lightC.g, lightC.b, 1f));
+            FlowChrome.Place(ring, 0.04f, 0.04f, 0.96f, 0.96f);
+            var well = FlowChrome.MakeImage(medal, "Well", CzKit.Circle(), new Color(.012f, .016f, .045f, 1f));
+            FlowChrome.Place(well, 0.10f, 0.10f, 0.90f, 0.90f);
+            // a stencil Mask clips hard (alpha > .001, no anti-aliasing): it sits a hair inside the Well, so its stepped
+            // edge falls on the dark Well (the portrait's own dark-violet ground) and the Well's anti-aliased disc is
+            // what meets the bright ring
+            var window = FlowChrome.MakeImage(well, "Window", CzKit.Circle(), Color.white);
+            FlowChrome.Place(window, 0.03f, 0.03f, 0.97f, 0.97f);
+            window.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+            var port = FlowChrome.MakeImage(window, "Port",
                 portrait != null ? portrait : WrldzPresentation.SpiritEye(), Color.white);
-            FlowChrome.Place(port, 0.06f, 0.18f, 0.27f, 0.82f);
+            FlowChrome.Stretch(port);
             port.GetComponent<Image>().preserveAspect = true;
 
             if (ab.Title != null) FlowChrome.Place(ab.Title.rectTransform, 0.34f, 0.52f, 0.96f, 0.88f);
@@ -392,7 +595,7 @@ namespace WRLDZ.UI
 
         /// <summary>
         /// P5 (end of BuildGiftSummary): the pieces the stone drew on seal plates (none in the universe, so the stone build
-        /// skipped them): "whole" as the one gold plate with ink lettering, the six granted artifacts as glass tiles (their
+        /// skipped them): "whole" as the one lit plate with gold lettering, the six granted artifacts as glass tiles (their
         /// glyphs in warm gold) arriving one by one with a little Millennium gold, and the economy rules in a dark well, the
         /// stone's own body line moved into it. Landscape sets the tiles three across, so the well has room for its words.
         /// The words are BuildGiftSummary's, verbatim; its CONTINUE (the badge and the save) is untouched.
@@ -403,14 +606,14 @@ namespace WRLDZ.UI
             var land = FlowChrome.CosmosLand;
             var k = DuelCosmos.K(box);
 
+            // q9o2: lit glass, its words in the display gold: a gold plate beside CONTINUE read as a second call to action
             var eraz = BootCzBox(box, "Eraz", 0.06f, 0.670f, 0.94f, 0.750f);
-            FlowChrome.FlowCzPlate(eraz, CosmosPlate.Style.Gold, 10f * k, k, "Plate");
+            FlowChrome.FlowCzPlate(eraz, CosmosPlate.Style.Glass, 10f * k, k, "Plate").Lit = true;
             var et = DuelCosmos.NewText(eraz, "T", "Original ERAZ  ·  whole");
             FlowChrome.Place(et.rectTransform, 0.04f, 0.05f, 0.96f, 0.95f);
             var px = Mathf.Max(8, Mathf.RoundToInt(CosmosPaint.CapSize(DuelCosmos.Port(box)) * k));
             TextFx.Spacing(et, 0f);   // before the bands, slant, keyline and drop (Title re-adds those after it)
-            AnimeType.Title(et, px, Mathf.Max(1f, 1.4f * k), CosmosPaint.InkBands, tracking: 1.2f * k,
-                keyline: AnimeType.Cream, upper: false);
+            AnimeType.Title(et, px, Mathf.Max(1f, 1.4f * k), tracking: 1.2f * k, upper: false);
             et.alignment = TextAnchor.MiddleCenter;
             FlowChrome.FlowCzSafeFace(et);   // the display face has no middle dot
             FlowCzText.Attach(et, px, Mathf.Max(8, Mathf.RoundToInt(px * .6f)), wrap: false, faces: false);
@@ -451,9 +654,10 @@ namespace WRLDZ.UI
 
             Fx(BootCzTilesIn(tiles));
 
-            // the rules are reference, not ceremony: a dark well in the slate, the stone's body line inside it
-            var well = BootCzBox(box, "Rules", 0.05f, 0.155f, 0.95f, land ? 0.385f : 0.265f);
-            well.GetComponent<Image>().color = CosmosPaint.GlassFillLow;
+            // the rules are reference, not ceremony: a quiet chamfered well in the slate (q9o2: its gold rim at .7, clear of
+            // the tile row above it), the stone's body line inside it
+            var well = BootCzBox(box, "Rules", 0.05f, 0.155f, 0.95f, land ? 0.385f : 0.255f);
+            FlowChrome.FlowCzPlate(well, CosmosPlate.Style.Glass, 10f * k, k, "Plate").color = new Color(1f, 1f, 1f, .7f);
             if (box.Find("B") is RectTransform body)
             {
                 body.SetParent(well, false);
@@ -481,9 +685,10 @@ namespace WRLDZ.UI
 
         /// <summary>
         /// P5 (end of BuildSpiritMagic): the six lights the stone drew on seal plates (none in the universe, so its loop made
-        /// none): glass chips in the same 3×2 places, each with its colour's ring and, on the light that holds the player's
-        /// fragment, a small gold diamond and a lit plate (not gold: a gold plate would drown the swatch). A tap runs the stone
-        /// handler (SelectSpiritMagic: the accent saved, the select sound) and moves the light and the diamond.
+        /// none): glass chips in the same 3×2 places, each showing its colour as a light (<see cref="BootCzLight"/>: a soft
+        /// glow, a ring and a disc of the colour itself) and, on the light that holds the player's fragment, a small gold
+        /// diamond on the disc and a lit plate (not gold: a gold plate would drown the light). A tap runs the stone handler
+        /// (SelectSpiritMagic: the accent saved, the select sound) and moves the light and the diamond.
         /// </summary>
         void BootCzSpiritMagic(RectTransform box)
         {
@@ -494,8 +699,6 @@ namespace WRLDZ.UI
             var stones = new BarrierStone[presets.Length];   // SelectSpiritMagic's seal handles: none in the universe
             var ticks = new GameObject[presets.Length];
             var chips = new Button[presets.Length];
-            var ring = EldritchAssets.RuneRing();
-            if (ring == null) ring = DuelystUi.OrbRing();
             var k = DuelCosmos.K(box);
 
             for (var i = 0; i < presets.Length; i++)
@@ -518,16 +721,16 @@ namespace WRLDZ.UI
                 FlowChrome.FlowCzCell(btn, on, 14f);
                 chips[i] = btn;
 
-                var swatch = FlowChrome.MakeImage(chip, "Swatch", ring, EldritchPalette.WithAlpha(tint, 0.95f));
-                swatch.GetComponent<Image>().preserveAspect = true;
+                // q9o2: the colour as a light (the stone's rune ring is a dark, faint texture: tinted, it read near-black)
+                var light = BootCzLight(chip, "Light", tint, 0.08f, 0.10f, 0.92f, 0.90f, 0.50f);
+                var swatch = FlowChrome.MakeImage(light, "Swatch", CzKit.Circle(), new Color(tint.r, tint.g, tint.b, 1f));
                 FlowChrome.Place(swatch, 0.20f, 0.20f, 0.80f, 0.80f);
+                BootCzInk(swatch, 1.4f * k);   // the white and the gold lights stay apart from the gold rim and the glass
 
-                var tick = FlowChrome.MakeImage(chip, "Tick", null, AnimeType.WarmGold);
-                tick.anchorMin = tick.anchorMax = new Vector2(.5f, .5f);
-                tick.pivot = new Vector2(.5f, .5f);
-                tick.sizeDelta = Vector2.one * Mathf.Max(6f, 14f * k);
-                tick.anchoredPosition = Vector2.zero;
-                tick.localEulerAngles = new Vector3(0f, 0f, 45f);
+                // the diamond on the disc, edged in ink so it reads on the gold and the white lights too
+                var tick = FlowChrome.MakeImage(light, "Tick", CzKit.Diamond(), AnimeType.WarmGold);
+                FlowChrome.Place(tick, 0.35f, 0.35f, 0.65f, 0.65f);
+                BootCzInk(tick, 1.6f * k);
                 tick.gameObject.SetActive(on);
                 ticks[i] = tick.gameObject;
 

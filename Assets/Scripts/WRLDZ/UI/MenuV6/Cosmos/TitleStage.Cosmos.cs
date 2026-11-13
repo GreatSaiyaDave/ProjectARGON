@@ -24,8 +24,9 @@ namespace WRLDZ.UI.MenuV6
     /// </list>
     /// Nut, the Stone, the old sky and ground, the Items, the blue Ring (Q7), the 2D slot puzzle, the fog, the Tears and the
     /// placeholder strip go, as on the universe menu. The Genesis clip is unchanged: its last frame (the Stone) dissolves into
-    /// the universe over <see cref="CosmosHandover"/> s, and the universe's clock (<see cref="MenuV6Clock"/>) starts with the
-    /// live title. Decided once per build, play mode only: edit mode, the kill switches and missing shaders build the Stone.
+    /// the universe over <see cref="CosmosHandover"/> s, the puzzle and the wordmark rising only as it clears (never two
+    /// wordmarks at once), and the universe's clock (<see cref="MenuV6Clock"/>) starts with the live title. Decided once per
+    /// build, play mode only: edit mode, the kill switches and missing shaders build the Stone.
     /// </summary>
     public sealed partial class TitleStage
     {
@@ -37,8 +38,19 @@ namespace WRLDZ.UI.MenuV6
         /// there. Null on the Stone.</summary>
         public RectTransform PuzzleRest { get; private set; }
 
-        /// <summary>P5: the held last frame of the Genesis (the Stone) fades over this long into the universe (s, eased).</summary>
+        /// <summary>P5: the held last frame of the Genesis (the Stone) fades over this long into the universe (s, eased). Its
+        /// own curve (<see cref="GenesisVideo.HoldAndFade"/>, the Stone's arithmetic) is drawn through
+        /// <see cref="MenuV6Linear.Fade"/> here (<see cref="CosmosLate"/>): a straight Linear-space blend leaves the Stone
+        /// readable at a few % (q9o: its wordmark and shrines still showed at alpha .02, 1 s in), the a^2.2 one dissolves
+        /// as the page's sRGB blend does and is gone ≈ 1.05 s in.</summary>
         public const float CosmosHandover = 1.2f;
+
+        /// <summary>q9o: the puzzle and the wordmark rise only as the held Stone frame clears (its two wordmarks, puzzle and
+        /// Item row never read together): from the moment the frame's own fade reaches <see cref="TitleCzRiseAt"/> (≈ .69 s
+        /// into the 1.2 s handover; the frame then draws at .3^2.2 ≈ .07) over <see cref="TitleCzRise"/> s (eased, a^2.2 as
+        /// the page's fades), whole as the handover ends (≈ 1.19 s). Modelled on the q9o frames: where the two cross, each
+        /// is at ≈ 10 % of its strength (the landed dissolve crossed at ≈ 70 %).</summary>
+        const float TitleCzRiseAt = .3f, TitleCzRise = .5f;
 
         /// <summary>The wordmark gives way over this long from TOUCH (s), as the flash rises.</summary>
         const float TitleCzNameFade = .45f;
@@ -48,12 +60,14 @@ namespace WRLDZ.UI.MenuV6
         const float TitleCzSway = 6f, TitleCzSwayRate = .5f;
 
         /// <summary>The credit line's colour (title_&lt;layout&gt;.json texts[] #copy, rgba(184, 150, 106, .7)); its opacity is the
-        /// schedule's (SetA), the colour's own .7 rides on a CanvasGroup (<see cref="TitleCzCreditA"/>).</summary>
+        /// schedule's (SetA), the colour's own alpha rides on a CanvasGroup (<see cref="TitleCzCreditA"/>).</summary>
         static readonly Color TitleCzCredit = new(.722f, .588f, .416f, 1f);
 
-        /// <summary>The #copy colour's own alpha: the schedule's opacity multiplies it, both in Linear-space terms (the
-        /// sprite's _lin twin carried it per pixel, MenuV6Linear.Fade).</summary>
-        const double TitleCzCreditA = .7;
+        /// <summary>The #copy colour's alpha: the schedule's opacity multiplies it, both in Linear-space terms (the sprite's
+        /// _lin twin carried it per pixel, MenuV6Linear.Fade). q9o: the DOM's .7 measured 2.5:1 over the universe's sky
+        /// (its nebula is ~2x the Stone ground's level) against the Stone line's 2.9:1, so it is lifted to .8 here
+        /// (≈ 3:1, estimated from the q9o capture: no capture of it yet).</summary>
+        const double TitleCzCreditA = .8;
 
         /// <summary>The words of the Stone's carved wordmark (the legacy cascade's own, BootFlowUI.BuildTitle).</summary>
         const string TitleCzSeries = "DUEL MONSTERS", TitleCzName = "WRLDZ";
@@ -105,6 +119,10 @@ namespace WRLDZ.UI.MenuV6
             public int CreditSize;
             public float CreditTrack;
             public float CreditCy = float.NaN;   // NaN: the DOM rect's own centre
+
+            /// <summary>q9o: the credit's rect may grow leftward to here (stage px) so its planned size fits (the DOM rect is
+            /// narrower than Marcellus SC at the DOM's size and tracking: the fitter took 13 → 12 px, 18 → 17 px).</summary>
+            public float CreditMinX;
         }
 
         static readonly TitleCzPlan TitleCzLand = new()
@@ -113,10 +131,17 @@ namespace WRLDZ.UI.MenuV6
             SeriesSize = 38, SeriesTrack = 11f, SeriesY = 700f,   // stone.js: Marcellus SC 38, tracking 11
             RuleY = 746f, RuleIn = 22f, RuleOut = 140f, RuleH = 2f, Diamond = 12f,
             NameSize = 160, NameTrack = 4f, NameKey = 5f, NameY = 838f,
-            TouchSize = 30, TouchTrack = 12.6f, TouchGap = 26f, TouchRule = 90f, TouchRuleH = 2f,   // the DOM's 30 px, 12.6 px
-            CapSize = 30, CapY = 1005.5f, CapW = 600f,
-            SubSize = 18, SubTrack = 4f, SubY = 1056f, BackingY = 1020f,
-            CreditSize = 13, CreditTrack = 3.9f   // the DOM's 13 px, 3.9 px
+            // the DOM's 30 px, 12.6 px; its 90 px rules (x 638-728 / 1191-1281, y 1021) came within 12 / 14 px of the bottom
+            // stems (q9o raw24.9, outline included: the left stem at (627, 1017), the right stem's lower branch tip at (1276,
+            // 1036), which reaches under the rule's end; the trunks themselves stop at x 625 / 1305 on that row). 60 px rules
+            // (x 668-728 / 1191-1251) keep 36 px off the left stem's inner branch (637, 1003) and 29 px off that branch tip
+            TouchSize = 30, TouchTrack = 12.6f, TouchGap = 26f, TouchRule = 60f, TouchRuleH = 2f,
+            // q9o: 10 px higher (its second line's ink ended 14 px over the sub-line's, the rects overlapping by 4 px): 24 px; the
+            // backing follows half way
+            CapSize = 30, CapY = 995.5f, CapW = 600f,
+            SubSize = 18, SubTrack = 4f, SubY = 1056f, BackingY = 1015f,
+            CreditSize = 13, CreditTrack = 3.9f,   // the DOM's 13 px, 3.9 px
+            CreditMinX = 1400f   // the nearest stem ends at x 1346 with its halo (the plan's notes)
         };
 
         static readonly TitleCzPlan TitleCzPort = new()
@@ -129,12 +154,27 @@ namespace WRLDZ.UI.MenuV6
             CapSize = 40, CapY = 2054f, CapW = 1048f,
             SubSize = 24, SubTrack = 6f, SubY = 2128f, BackingY = 2076f,
             CreditSize = 18, CreditTrack = 5.4f,   // the DOM's 18 px, 5.4 px
-            CreditCy = 2180f   // over the bottom stems' tips (the plan's notes)
+            CreditCy = 2180f,   // over the bottom stems' tips (the plan's notes)
+            CreditMinX = 440f   // the middle stem's tip (x ≈ 340-420) rises to y ≈ 2186 (q9o): its words stay right of x ≈ 470
         };
 
         RawImage _czPuzzle;
         CanvasGroup _czMark;
         bool _czHandoff;
+
+        /// <summary>q9o: the puzzle's rest (<see cref="PuzzleRest"/>) rises with the wordmark (<see cref="TitleCzFigure"/>).</summary>
+        CanvasGroup _czRest;
+
+        /// <summary>The held Genesis frame's own group: its fade drawn at a^2.2 (<see cref="CosmosLate"/>).</summary>
+        CanvasGroup _czHeldGroup;
+
+        /// <summary>When the puzzle and the wordmark started to rise (unscaled s; NaN: not yet), and their alpha last frame
+        /// (held from TOUCH).</summary>
+        float _czRiseT0 = float.NaN, _czFigure;
+
+        /// <summary>A held Stone frame was handed over (<see cref="CosmosHeldVideo"/>): the rise waits for it, and starts at
+        /// once if it went before its fade was seen to cross <see cref="TitleCzRiseAt"/> (a long hitch).</summary>
+        bool _czHeldFrame;
 
         /// <summary>This title's <see cref="Freeze"/> holds the universe's clock, at <see cref="_czClockAt"/>. A freeze anyone
         /// else set (a capture's own MenuV6Clock.Freeze) stays theirs: never overwritten, never released here.</summary>
@@ -202,6 +242,9 @@ namespace WRLDZ.UI.MenuV6
                 made.Add(rest.gameObject);
                 var puzzle = AssembledPuzzle.Medallion(rest, "TitlePuzzle", 0f);
                 if (puzzle == null) throw new InvalidOperationException("the assembled puzzle did not build");
+                var restGroup = rest.gameObject.AddComponent<CanvasGroup>();   // q9o: it rises as the held Stone frame clears
+                restGroup.blocksRaycasts = false;
+                restGroup.interactable = false;
 
                 var group = TitleCzNode(Stage, "TitleCosmos");
                 UiTheme.Stretch(group);
@@ -217,6 +260,7 @@ namespace WRLDZ.UI.MenuV6
                 _copy = copy;
                 PuzzleRest = rest;
                 _czPuzzle = puzzle;
+                _czRest = restGroup;
 
                 // the Stone last, kept off (its rigs' ticks go with it; the Tears stop rendering: Render)
                 foreach (var go in stone)
@@ -255,6 +299,7 @@ namespace WRLDZ.UI.MenuV6
                 (_cap, _touch, _copy) = was;
                 PuzzleRest = null;
                 _czPuzzle = null;
+                _czRest = null;
                 _czMark = null;
                 _czLate = null;
                 _czFollow.Clear();
@@ -293,8 +338,8 @@ namespace WRLDZ.UI.MenuV6
             AnimeFit.Attach(name, p.NameSize, Mathf.RoundToInt(p.NameSize * .6f));
         }
 
-        /// <summary>TOUCH TO BEGIN at its DOM rect, in the caption face, between two gold rules (the DOM line's own: 90 px, 26 px
-        /// off its words).</summary>
+        /// <summary>TOUCH TO BEGIN at its DOM rect, in the caption face, between two gold rules (p.TouchRule: the DOM line's own
+        /// 90 px, 60 in landscape to clear the bottom stems; 26 px off its words).</summary>
         Text TitleCzTouch(RectTransform group, TitleCzPlan p)
         {
             var el = TitleCzDom("touch");
@@ -320,7 +365,7 @@ namespace WRLDZ.UI.MenuV6
         }
 
         /// <summary>The credit at its DOM rect (right-aligned; portrait: raised over the bottom stems, the plan's notes), in the
-        /// caption face (Marcellus SC has its "·"), muted gold at the DOM colour's own .7.</summary>
+        /// caption face (Marcellus SC has its "·"), muted gold at <see cref="TitleCzCreditA"/> (the DOM colour's .7, lifted).</summary>
         Text TitleCzCreditLine(RectTransform group, TitleCzPlan p)
         {
             var el = TitleCzDom("copy");
@@ -328,8 +373,17 @@ namespace WRLDZ.UI.MenuV6
             if (!float.IsNaN(p.CreditCy)) r.y = p.CreditCy - r.height * .5f;
             var t = TitleCzText(group, "Credit", RJ.S(el, "text") ?? "", r, TextAnchor.MiddleRight);
             TitleCzLetter(t, p.CreditSize, p.CreditTrack, TitleCzClear(TitleCzCredit));
+            // q9o: the words at their planned size (as the fitter measures them, TextFx.FitWidth, + the keyline) widen the
+            // rect leftward, the right edge kept, no further than the plan's CreditMinX
+            var need = t.preferredWidth + p.CreditTrack * t.text.Length + 4f;
+            if (need > r.width && p.CreditMinX > 0f)
+            {
+                r.xMin = Mathf.Max(p.CreditMinX, r.xMax - need);
+                MenuV6Layout.Place(t.rectTransform, r, _stageRect);
+            }
+
             AnimeFit.Attach(t, p.CreditSize, Mathf.Max(9, Mathf.RoundToInt(p.CreditSize * .6f)));
-            // the colour's alpha is the schedule's (SetDom writes it every frame): the DOM's own .7 multiplies on a group
+            // the colour's alpha is the schedule's (SetDom writes it every frame): TitleCzCreditA multiplies on a group
             var g = t.gameObject.AddComponent<CanvasGroup>();
             g.alpha = MenuV6Linear.Fade(TitleCzCreditA);
             g.blocksRaycasts = false;
@@ -532,11 +586,16 @@ namespace WRLDZ.UI.MenuV6
             if (!Cosmos) return;
             if (_czLate != null && raw >= GenEndRaw - TitleCzSkyLead) TitleCzSkyOn();
             foreach (var (g, lead, k) in _czFollow) SetA(g, lead != null ? lead.color.a * k : 0);
+            var fig = _czFigure = TitleCzFigure();
             if (_czMark != null)
             {
                 var a = HasLeft ? 1f - (float)MenuV6Math.InOut(MenuV6Math.Seg(raw, _leaving, _leaving + TitleCzNameFade)) : 1f;
+                a *= fig;
                 if (Mathf.Abs(_czMark.alpha - a) > 1e-4f) _czMark.alpha = a;
             }
+
+            // from TOUCH the hand-off owns the puzzle's alpha (CosmosHandoff puts it whole)
+            if (_czRest != null && !HasLeft && Mathf.Abs(_czRest.alpha - fig) > 1e-4f) _czRest.alpha = fig;
 
             if (!Application.isPlaying) return;
             // the puzzle faces as the menu's rests (so TOUCH hands over without a turn), swaying gently; held under Battery Saver.
@@ -546,12 +605,37 @@ namespace WRLDZ.UI.MenuV6
                                           (WrldzTheme.BatterySaver ? 0f : TitleCzSway * Mathf.Sin(MenuV6Clock.Now * TitleCzSwayRate));
         }
 
+        /// <summary>The puzzle's and the wordmark's alpha now (Linear-space): 0 under the clip and while the held Stone frame
+        /// is still strong, then rising over <see cref="TitleCzRise"/> s once its fade reaches <see cref="TitleCzRiseAt"/>;
+        /// whole at once without a held frame (no clip, a skip under its dip, a capture's freeze, a failed clip). From TOUCH
+        /// it holds (the wordmark leaves from where it was).</summary>
+        float TitleCzFigure()
+        {
+            if (HasLeft) return _czFigure;
+            if (!_live) return 0f;
+            if (float.IsNaN(_czRiseT0))
+            {
+                if (_czHeldVideo != null && _czHeldVideo.HeldAlpha > TitleCzRiseAt) return 0f;
+                if (_czHeldVideo == null && !_czHeldFrame) return 1f;
+                _czRiseT0 = Time.unscaledTime;
+            }
+
+            return MenuV6Linear.Fade(MenuV6Math.InOut((Time.unscaledTime - _czRiseT0) / TitleCzRise));
+        }
+
         /// <summary>LateUpdate: the ascent's own puzzle takes this one's place (the same texture at the same place) in its
-        /// coroutine, which resumes after every Update; hidden here, in that same frame, so one copy draws.</summary>
+        /// coroutine, which resumes after every Update; hidden here, in that same frame, so one copy draws. q9o: the held
+        /// Stone frame's group turns its fade (this frame's, every Update done) into a^2.2: frame alpha a x group a^1.2.</summary>
         void CosmosLate()
         {
             if (_czHandoff && _czPuzzle != null && SkyAscent.Lifted && _czPuzzle.gameObject.activeSelf)
                 _czPuzzle.gameObject.SetActive(false);
+            if (_czHeldVideo != null && _czHeldGroup != null)
+            {
+                var h = _czHeldVideo.HeldAlpha;
+                var g = h > 0f ? Mathf.Clamp01(MenuV6Linear.Fade(h) / h) : 0f;
+                if (Mathf.Abs(_czHeldGroup.alpha - g) > 1e-4f) _czHeldGroup.alpha = g;
+            }
         }
 
         /// <summary>
@@ -579,7 +663,11 @@ namespace WRLDZ.UI.MenuV6
 
             if (a == null) return false;
             _czHandoff = true;
-            if (_czHeldVideo != null) _czHeldVideo.FadeOutWithin(TitleCzHeldCut);   // the Stone frame clears before the glow
+            // q9o: the ascent's own puzzle takes this one's place whole from its next frame: a TOUCH during the rise puts it
+            // whole now (the wordmark holds where it was and leaves)
+            if (_czRest != null) _czRest.alpha = 1f;
+            // the Stone frame clears before the glow (its group keeps this frame's a^2.2 factor: no step)
+            if (_czHeldVideo != null) _czHeldVideo.FadeOutWithin(TitleCzHeldCut);
             _czHeldVideo = null;
             Leave();
             return true;
@@ -591,10 +679,17 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>The Genesis clip GoLive left fading over the universe title (null on the Stone, or once it is gone).</summary>
         GenesisVideo _czHeldVideo;
 
-        /// <summary>P5 (GoLive): the universe keeps the fading clip so TOUCH can clear it (the Stone lets it fade alone).</summary>
+        /// <summary>P5 (GoLive): the universe keeps the fading clip so TOUCH can clear it (the Stone lets it fade alone). q9o: a
+        /// group on it draws its fade at a^2.2 (<see cref="CosmosLate"/>; its own alpha stays the Stone's curve).</summary>
         void CosmosHeldVideo(GenesisVideo v)
         {
-            if (Cosmos) _czHeldVideo = v;
+            if (!Cosmos || v == null) return;
+            _czHeldVideo = v;
+            _czHeldFrame = true;
+            _czHeldGroup = UiFoundation.GetOrAdd<CanvasGroup>(v.gameObject);
+            _czHeldGroup.blocksRaycasts = false;
+            _czHeldGroup.interactable = false;
+            _czHeldGroup.alpha = 1f;
         }
 
         /// <summary>The title gone: a clock it still held runs on (the next screen's sky never stays frozen). Without the ascent
