@@ -24,7 +24,7 @@ namespace WRLDZ.UI.MenuV6
     /// </list>
     /// Nut, the Stone, the old sky and ground, the Items, the blue Ring (Q7), the 2D slot puzzle, the fog, the Tears and the
     /// placeholder strip go, as on the universe menu. The Genesis clip is unchanged: its last frame (the Stone) dissolves into
-    /// the universe over <see cref="CosmosHandover"/> s, the puzzle and the wordmark rising only as it clears (never two
+    /// the universe over <see cref="CosmosHandover"/> s, the puzzle and then the wordmark rising only as it clears (never two
     /// wordmarks at once), and the universe's clock (<see cref="MenuV6Clock"/>) starts with the live title. Decided once per
     /// build, play mode only: edit mode, the kill switches and missing shaders build the Stone.
     /// </summary>
@@ -45,12 +45,33 @@ namespace WRLDZ.UI.MenuV6
         /// as the page's sRGB blend does and is gone ≈ 1.05 s in.</summary>
         public const float CosmosHandover = 1.2f;
 
-        /// <summary>q9o: the puzzle and the wordmark rise only as the held Stone frame clears (its two wordmarks, puzzle and
-        /// Item row never read together): from the moment the frame's own fade reaches <see cref="TitleCzRiseAt"/> (≈ .69 s
-        /// into the 1.2 s handover; the frame then draws at .3^2.2 ≈ .07) over <see cref="TitleCzRise"/> s (eased, a^2.2 as
-        /// the page's fades), whole as the handover ends (≈ 1.19 s). Modelled on the q9o frames: where the two cross, each
-        /// is at ≈ 10 % of its strength (the landed dissolve crossed at ≈ 70 %).</summary>
-        const float TitleCzRiseAt = .3f, TitleCzRise = .5f;
+        /// <summary>q9o: the puzzle rises only as the held Stone frame clears: from the moment the frame's own fade reaches
+        /// <see cref="TitleCzRiseAt"/> over <see cref="TitleCzRise"/> s (smoothstep, a^2.2 as the page's fades). q9o3: at .3 /
+        /// .5 s (cubic in-out, with the wordmark) the rise began ≈ .69 s in and the Stone was down to the sky by ≈ .80 s, so
+        /// the sky stood empty (f49-f50) and the figure then came 14 % → 86 % in .18 s (f51-f56, a pop). Now the puzzle alone
+        /// from .45 (≈ .62 s in) over .58 s with a gentler ease (max slope 1.5, not 3): ≈ 10 % at .75 s, 20 % at .80 s, whole
+        /// ≈ 1.20 s. Like for like (the frame draws at h^2.2 linear, so it reads as h; the puzzle at SStep^2.2, so it reads as
+        /// SStep) it crosses the Stone at ≈ .78 s, ≈ 17 % each: over the Stone's faint wordmark, which is why the wordmark
+        /// keeps a later start of its own (<see cref="TitleCzMarkAt"/>).</summary>
+        const float TitleCzRiseAt = .45f, TitleCzRise = .58f;
+
+        /// <summary>q9o3: the wordmark (DUEL MONSTERS, its rules, WRLDZ) rises after the puzzle, from the frame's fade at
+        /// <see cref="TitleCzMarkAt"/> (q9o2's .3, ≈ .69 s in) over <see cref="TitleCzMarkRise"/> s with smootherstep (max
+        /// slope 1.875; q9o2's cubic in-out had 3), a^2.2 as the page's fades. Modelled on the q9o2 held-alpha curve, like for
+        /// like: it crosses the Stone at ≈ .83 s, ≈ 12 % each (q9o2: ≈ .85 s, ≈ 10 %; the two are never both at 12 % or more),
+        /// so two WRLDZ never read together; 14 % → 86 % over ≈ .22 s (q9o2 .18 s), whole ≈ 1.18 s as the handover ends.</summary>
+        const float TitleCzMarkAt = .3f, TitleCzMarkRise = .5f;
+
+        /// <summary>q9o3 (landscape: the caption raised 10 px for its sub-line cut through the Stone frame's bottom ledge, y
+        /// 961-983, while the frame was still at .6-.95): the caption and its backing sit <see cref="TitleCzPlan.CapLift"/> px
+        /// lower while the held frame is strong and rise to their plan place as its own fade runs from
+        /// <see cref="TitleCzLiftFrom"/> to <see cref="TitleCzLiftTo"/> (≈ .56 → .92 s in, smoothstep): through .55 s their
+        /// caps stand at y 990 (7 px under the ledge's black edge), at .65 s (the frame at .12) at 982, and they reach the
+        /// ledge's light rows (≤ 976) only once the frame's own fade is under .3 (it draws at ≈ .07). The sub-line shows once
+        /// they have risen half way (SStep .5 → 1: ≈ .68 → .90 s), so the low caption never crowds it (at 10 % it already
+        /// stands 15 px under the caption's second line; the place's own gap is 24 px). The price: the sub-line is at 90 % for
+        /// ≈ .60 s before the schedule's fade-out (q9o2: ≈ .88 s; at 50 %: ≈ .79 s, was ≈ 1.15 s).</summary>
+        const float TitleCzLiftFrom = .6f, TitleCzLiftTo = .05f;
 
         /// <summary>The wordmark gives way over this long from TOUCH (s), as the flash rises.</summary>
         const float TitleCzNameFade = .45f;
@@ -123,6 +144,10 @@ namespace WRLDZ.UI.MenuV6
             /// <summary>q9o: the credit's rect may grow leftward to here (stage px) so its planned size fits (the DOM rect is
             /// narrower than Marcellus SC at the DOM's size and tracking: the fitter took 13 → 12 px, 18 → 17 px).</summary>
             public float CreditMinX;
+
+            /// <summary>q9o3: how far under its place the caption (and its backing) waits while the held Stone frame is strong
+            /// (stage px; 0: it never moves, its sub-line follows it at once). Portrait: nothing of the frame lies there.</summary>
+            public float CapLift;
         }
 
         static readonly TitleCzPlan TitleCzLand = new()
@@ -141,7 +166,10 @@ namespace WRLDZ.UI.MenuV6
             CapSize = 30, CapY = 995.5f, CapW = 600f,
             SubSize = 18, SubTrack = 4f, SubY = 1056f, BackingY = 1015f,
             CreditSize = 13, CreditTrack = 3.9f,   // the DOM's 13 px, 3.9 px
-            CreditMinX = 1400f   // the nearest stem ends at x 1346 with its halo (the plan's notes)
+            CreditMinX = 1400f,   // the nearest stem ends at x 1346 with its halo (the plan's notes)
+            // q9o3 (q9o2 live+0.45, genesis_pre): the frame's ledge is a full-width band at y 961-976 with a black edge to
+            // 983; the caption's caps start at y 966 → 24 px lower = 990
+            CapLift = 24f
         };
 
         static readonly TitleCzPlan TitleCzPort = new()
@@ -162,15 +190,18 @@ namespace WRLDZ.UI.MenuV6
         CanvasGroup _czMark;
         bool _czHandoff;
 
-        /// <summary>q9o: the puzzle's rest (<see cref="PuzzleRest"/>) rises with the wordmark (<see cref="TitleCzFigure"/>).</summary>
+        /// <summary>q9o: the puzzle's rest (<see cref="PuzzleRest"/>) rises as the Stone clears (<see cref="TitleCzFigure"/>);
+        /// q9o3: the wordmark after it (<see cref="TitleCzMarkFigure"/>).</summary>
         CanvasGroup _czRest;
 
         /// <summary>The held Genesis frame's own group: its fade drawn at a^2.2 (<see cref="CosmosLate"/>).</summary>
         CanvasGroup _czHeldGroup;
 
-        /// <summary>When the puzzle and the wordmark started to rise (unscaled s; NaN: not yet), and their alpha last frame
-        /// (held from TOUCH).</summary>
+        /// <summary>When the puzzle started to rise (unscaled s; NaN: not yet), and its alpha last frame (held from TOUCH).</summary>
         float _czRiseT0 = float.NaN, _czFigure;
+
+        /// <summary>q9o3: the same for the wordmark, which starts later (<see cref="TitleCzMarkAt"/>).</summary>
+        float _czMarkT0 = float.NaN, _czMarkFig;
 
         /// <summary>A held Stone frame was handed over (<see cref="CosmosHeldVideo"/>): the rise waits for it, and starts at
         /// once if it went before its fade was seen to cross <see cref="TitleCzRiseAt"/> (a long hitch).</summary>
@@ -192,8 +223,27 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>The sky comes on this long before the clip's end (raw s).</summary>
         const double TitleCzSkyLead = 1.0;
 
-        /// <summary>Lines that follow a scheduled line's opacity (TOUCH's rules, the caption's sub-line and backing): x k.</summary>
+        /// <summary>Lines that follow a scheduled line's opacity (TOUCH's rules, the caption's backing): x k. The caption's
+        /// sub-line follows it in <see cref="TitleCzCaptionLift"/> (q9o3).</summary>
         readonly List<(Graphic g, Graphic lead, float k)> _czFollow = new();
+
+        /// <summary>q9o3: the caption and its backing (lifted together, <see cref="TitleCzCaptionLift"/>), the sub-line (it
+        /// shows as they rise), how far they wait under their place (stage px) and how far they have risen (0-1; held from
+        /// TOUCH).</summary>
+        RectTransform _czCapRt, _czBackRt;
+
+        Graphic _czCapSub;
+        float _czCapLift, _czLifted = 1f;
+
+        /// <summary>q9o3: the wordmark's mesh-drawn ink (<see cref="TitleCzInkFade"/>): a keyline (its colour and width as
+        /// set) and a drop (its colour as set), per line.</summary>
+        readonly List<(InkKeyline key, Color keyC, float px, Shadow drop, Color dropC)> _czInk = new();
+
+        /// <summary>The wordmark alpha its ink was last thinned for (1: the lettering's own ink).</summary>
+        float _czInkAt = 1f;
+
+        /// <summary>InkKeyline draws its ink this many times (its 8 directions) under the face.</summary>
+        const int TitleCzKeyCopies = 8;
 
         /// <summary>The Genesis's held last frame fades over 1.2 s in the universe, 0.4 s on the Stone.</summary>
         float CosmosVideoFade => Cosmos ? CosmosHandover : VideoHandover;
@@ -303,6 +353,9 @@ namespace WRLDZ.UI.MenuV6
                 _czMark = null;
                 _czLate = null;
                 _czFollow.Clear();
+                _czInk.Clear();
+                _czCapRt = _czBackRt = null;
+                _czCapSub = null;
                 Cosmos = false;
             }
         }
@@ -321,6 +374,7 @@ namespace WRLDZ.UI.MenuV6
             var series = TitleCzLine(mark, "Series", TitleCzSeries, p.Cx, p.SeriesY, w, p.SeriesSize * 1.4f, p.SeriesTrack);
             TitleCzLetter(series, p.SeriesSize, p.SeriesTrack, AnimeType.Cream);
             AnimeFit.Attach(series, p.SeriesSize, Mathf.RoundToInt(p.SeriesSize * .6f));
+            TitleCzInkTrack(series, AnimeType.Ink, TitleCzKeyPx(p.SeriesSize));   // q9o3: as TitleCzLetter set it
 
             var gold = CosmosPaint.Rim;
             TitleCzBar(mark, "RuleL", new Rect(p.Cx - p.RuleOut, p.RuleY - p.RuleH * .5f, p.RuleOut - p.RuleIn, p.RuleH),
@@ -336,6 +390,18 @@ namespace WRLDZ.UI.MenuV6
             TextFx.Spacing(name, 0f);   // the tracking runs before the bands, slant, keyline and drop (component order)
             AnimeType.Title(name, p.NameSize, p.NameKey, TitleCzBands, p.NameTrack);
             AnimeFit.Attach(name, p.NameSize, Mathf.RoundToInt(p.NameSize * .6f));
+            TitleCzInkTrack(name, AnimeType.Ink, p.NameKey);   // q9o3: AnimeType.Title's keyline (Ink, key) and its drop
+        }
+
+        /// <summary>q9o3: remember a line's keyline (as set: <paramref name="keyC"/>, <paramref name="px"/>; InkKeyline
+        /// keeps both private) and its drop, so <see cref="TitleCzInkFade"/> can thin them and put them back exactly.</summary>
+        void TitleCzInkTrack(Text t, Color keyC, float px)
+        {
+            if (t == null) return;
+            t.TryGetComponent(out InkKeyline key);
+            t.TryGetComponent(out Shadow drop);   // AnimeType.Title's drop (Sub strips every Shadow: none on DUEL MONSTERS)
+            if (key == null && drop == null) return;
+            _czInk.Add((key, keyC, px, drop, drop != null ? drop.effectColor : default));
         }
 
         /// <summary>TOUCH TO BEGIN at its DOM rect, in the caption face, between two gold rules (p.TouchRule: the DOM line's own
@@ -417,13 +483,17 @@ namespace WRLDZ.UI.MenuV6
             AnimeFit.Attach(t, p.CapSize, Mathf.RoundToInt(p.CapSize * .6f));
             t.color = TitleCzClear(t.color);
             _czFollow.Add((back, t, .7f));
+            // q9o3: lifted into place as the held Stone frame clears (TitleCzCaptionLift)
+            _czCapRt = t.rectTransform;
+            _czBackRt = back.rectTransform;
+            _czCapLift = Mathf.Max(0f, p.CapLift);
 
             if (subWords.Length > 0)
             {
                 var sub = TitleCzLine(group, "CaptionSub", subWords, p.Cx, p.SubY, p.Hi - p.Lo, p.SubSize * 1.4f, p.SubTrack);
                 TitleCzLetter(sub, p.SubSize, p.SubTrack, TitleCzClear(CosmosLetters.CapGold));
                 AnimeFit.Attach(sub, p.SubSize, Mathf.RoundToInt(p.SubSize * .6f));
-                _czFollow.Add((sub, t, 1f));
+                _czCapSub = sub;   // q9o3: it follows the caption's opacity as it rises (TitleCzCaptionLift)
             }
 
             return t;
@@ -486,10 +556,12 @@ namespace WRLDZ.UI.MenuV6
             AnimeType.Sub(t, size);
             var ls = t.GetComponent<LetterSpacingEffect>();
             if (ls != null) ls.Spacing = track;
-            if (t.TryGetComponent(out InkKeyline key))
-                key.Set(AnimeType.Ink, Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, size / 18f)));
+            if (t.TryGetComponent(out InkKeyline key)) key.Set(AnimeType.Ink, TitleCzKeyPx(size));
             t.color = c;
         }
+
+        /// <summary>The caption face's keyline width at <paramref name="size"/> (CosmosLetters' rule: thinner on small type).</summary>
+        static float TitleCzKeyPx(int size) => Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, size / 18f));
 
         /// <summary>The words on one line when they fit <paramref name="maxW"/>, else on two: broken after a word that ends a
         /// clause ("," "…" ";" ":") when such a break fits, the most even one; else the most even break.</summary>
@@ -586,12 +658,15 @@ namespace WRLDZ.UI.MenuV6
             if (!Cosmos) return;
             if (_czLate != null && raw >= GenEndRaw - TitleCzSkyLead) TitleCzSkyOn();
             foreach (var (g, lead, k) in _czFollow) SetA(g, lead != null ? lead.color.a * k : 0);
+            TitleCzCaptionLift();
             var fig = _czFigure = TitleCzFigure();
+            var markFig = _czMarkFig = TitleCzMarkFigure();   // q9o3: the wordmark rises after the puzzle
             if (_czMark != null)
             {
                 var a = HasLeft ? 1f - (float)MenuV6Math.InOut(MenuV6Math.Seg(raw, _leaving, _leaving + TitleCzNameFade)) : 1f;
-                a *= fig;
+                a *= markFig;
                 if (Mathf.Abs(_czMark.alpha - a) > 1e-4f) _czMark.alpha = a;
+                TitleCzInkFade(_czMark.alpha);
             }
 
             // from TOUCH the hand-off owns the puzzle's alpha (CosmosHandoff puts it whole)
@@ -605,22 +680,90 @@ namespace WRLDZ.UI.MenuV6
                                           (WrldzTheme.BatterySaver ? 0f : TitleCzSway * Mathf.Sin(MenuV6Clock.Now * TitleCzSwayRate));
         }
 
-        /// <summary>The puzzle's and the wordmark's alpha now (Linear-space): 0 under the clip and while the held Stone frame
-        /// is still strong, then rising over <see cref="TitleCzRise"/> s once its fade reaches <see cref="TitleCzRiseAt"/>;
-        /// whole at once without a held frame (no clip, a skip under its dip, a capture's freeze, a failed clip). From TOUCH
-        /// it holds (the wordmark leaves from where it was).</summary>
+        /// <summary>The puzzle's alpha now (Linear-space): 0 under the clip and while the held Stone frame is still strong,
+        /// then rising over <see cref="TitleCzRise"/> s once its fade reaches <see cref="TitleCzRiseAt"/> (smoothstep); whole
+        /// at once without a held frame (no clip, a skip under its dip, a capture's freeze, a failed clip). From TOUCH it
+        /// holds.</summary>
         float TitleCzFigure()
         {
             if (HasLeft) return _czFigure;
+            var u = TitleCzRiseU(ref _czRiseT0, TitleCzRiseAt, TitleCzRise);
+            return MenuV6Linear.Fade(MenuV6Math.SStep(0, 1, u));   // q9o3: smoothstep
+        }
+
+        /// <summary>q9o3: the wordmark's alpha now (Linear-space), as <see cref="TitleCzFigure"/> but from
+        /// <see cref="TitleCzMarkAt"/> over <see cref="TitleCzMarkRise"/> s (smootherstep). From TOUCH it holds (the wordmark
+        /// leaves from where it was).</summary>
+        float TitleCzMarkFigure()
+        {
+            if (HasLeft) return _czMarkFig;
+            var u = TitleCzRiseU(ref _czMarkT0, TitleCzMarkAt, TitleCzMarkRise);
+            return MenuV6Linear.Fade(u * u * u * (u * (6f * u - 15f) + 10f));
+        }
+
+        /// <summary>How far a rise has run (0-1): 0 before go-live and while the held Stone frame's fade is above
+        /// <paramref name="at"/>; then over <paramref name="dur"/> s of real time from the first frame it is not (kept in
+        /// <paramref name="t0"/>, NaN: not yet); 1 at once without a held frame. A frame gone before its fade was seen to
+        /// cross <paramref name="at"/> (a long hitch) starts the rise at once.</summary>
+        float TitleCzRiseU(ref float t0, float at, float dur)
+        {
             if (!_live) return 0f;
-            if (float.IsNaN(_czRiseT0))
+            if (float.IsNaN(t0))
             {
-                if (_czHeldVideo != null && _czHeldVideo.HeldAlpha > TitleCzRiseAt) return 0f;
+                if (_czHeldVideo != null && _czHeldVideo.HeldAlpha > at) return 0f;
                 if (_czHeldVideo == null && !_czHeldFrame) return 1f;
-                _czRiseT0 = Time.unscaledTime;
+                t0 = Time.unscaledTime;
             }
 
-            return MenuV6Linear.Fade(MenuV6Math.InOut((Time.unscaledTime - _czRiseT0) / TitleCzRise));
+            return Mathf.Clamp01((Time.unscaledTime - t0) / dur);
+        }
+
+        /// <summary>q9o3: how far the caption has risen into place (0-1): with the held Stone frame on screen, by its own fade
+        /// (<see cref="TitleCzLiftFrom"/> → <see cref="TitleCzLiftTo"/>, smoothstep); in place without one (no clip, a skip,
+        /// a capture's freeze, the frame gone); held from TOUCH (the caption keeps its schedule and its place).</summary>
+        float TitleCzLiftK()
+        {
+            if (HasLeft) return _czLifted;
+            if (_czHeldVideo != null) return (float)MenuV6Math.SStep(TitleCzLiftFrom, TitleCzLiftTo, _czHeldVideo.HeldAlpha);
+            return 1f;
+        }
+
+        /// <summary>q9o3: the caption and its backing at <see cref="TitleCzPlan.CapLift"/> x (1 - lifted) px under their place
+        /// (anchors from MenuV6Layout.Place, so a y offset in stage px), and the sub-line at the caption's opacity once they
+        /// have risen half way (it waited under the low caption's second line). No lift planned (portrait): the sub-line
+        /// simply follows the caption, as before.</summary>
+        void TitleCzCaptionLift()
+        {
+            var k = _czLifted = _czCapLift > 0f ? TitleCzLiftK() : 1f;
+            var at = new Vector2(0f, -_czCapLift * (1f - k));
+            if (_czCapRt != null && (_czCapRt.anchoredPosition - at).sqrMagnitude > 1e-4f) _czCapRt.anchoredPosition = at;
+            if (_czBackRt != null && (_czBackRt.anchoredPosition - at).sqrMagnitude > 1e-4f) _czBackRt.anchoredPosition = at;
+            if (_czCapSub != null)
+                SetA(_czCapSub, _cap != null ? _cap.color.a * (_czCapLift > 0f ? MenuV6Math.SStep(.5, 1, k) : 1) : 0);
+        }
+
+        /// <summary>
+        /// q9o3 (q9o2 f51-f54: WRLDZ first showed as a dark smudge over the nebula): a group's alpha multiplies every copy a
+        /// mesh effect drew, so at a low alpha the keyline's 8 overlapping ink copies and the drop's 9 cover far more than
+        /// the face (alpha .07: ink .44, drop .42, gold .07). While the wordmark is part-way (its rise, its leave on TOUCH)
+        /// each keyline copy draws at 1 / (8 - 7g) of its ink and the drop at (r + (1 - r) g²) of its own (r = .5 / its
+        /// alpha), so both cover about what the face does (g = .07: .072 / .071; .5: .61 / .59) and reach the lettering's
+        /// own ink smoothly as g → 1 (an exact match needs a root that jumps on the last frame). Whole (or gone): the ink
+        /// exactly as set, once.
+        /// </summary>
+        void TitleCzInkFade(float g)
+        {
+            var at = g > 0f && g < 1f ? g : 1f;
+            if (at == _czInkAt || (at < 1f && Mathf.Abs(at - _czInkAt) < .002f)) return;
+            _czInkAt = at;
+            var key = 1f / (TitleCzKeyCopies - (TitleCzKeyCopies - 1) * at);
+            foreach (var (k, keyC, px, drop, dropC) in _czInk)
+            {
+                if (k != null) k.Set(new Color(keyC.r, keyC.g, keyC.b, keyC.a * key), px);
+                if (drop == null) continue;
+                var r = k != null && dropC.a > .5f ? .5f / dropC.a : 1f;
+                drop.effectColor = new Color(dropC.r, dropC.g, dropC.b, dropC.a * (r + (1f - r) * at * at));
+            }
         }
 
         /// <summary>LateUpdate: the ascent's own puzzle takes this one's place (the same texture at the same place) in its

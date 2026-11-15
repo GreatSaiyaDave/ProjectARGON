@@ -57,6 +57,16 @@ namespace WRLDZ.UI.Shell
             '©', '®', '™'
         };
 
+        /// <summary>The altar's and the House of Life's slate corner cut (stage px).</summary>
+        const float HallCzSlabChamfer = 26f;
+
+        /// <summary>q9o3: the clear gap between the two slates when they stand side by side (6 px read as one doubled rim).</summary>
+        const float HallCzSlabGap = 16f;
+
+        /// <summary>q9o3: where a card's printed name starts, as a share of the card's height down from its top edge (measured on
+        /// the captures: 11 of 192 px landscape, 18 of 318 portrait). The own badge ends above it.</summary>
+        const float HallCzNameTop = .057f;
+
         static readonly HashSet<string> HallCzWarned = new();
 
         /// <summary>A dress that failed leaves the stone part it was dressing (logged once per place; never breaks a hall hook).</summary>
@@ -354,8 +364,12 @@ namespace WRLDZ.UI.Shell
             var body = hall.BodyWell;
             var strip = body != null ? body.Find("Placeholder") : null;
             if (strip == null) return;
-            HallCzPlate(strip, "HallCz_Plate", CosmosPlate.Style.Glass, 6f, 1.4f);
+            var plate = HallCzPlate(strip, "HallCz_Plate", CosmosPlate.Style.Glass, 6f, 1.4f);
             HallCzOff(strip);
+            // q9o3: landscape's strip starts 2 px under the thumb band's capsules, its top rim one doubled line with their
+            // bottom rims: its plate's top comes down to leave a clear gap, the words and the mark centred in it again
+            var drop = HallCzClearBelow(st, strip, 8f, 20f);
+            if (plate != null) plate.rectTransform.offsetMax = new Vector2(plate.rectTransform.offsetMax.x, -drop);
             var tt = body.Find("PlaceholderText");
             if (tt == null || !tt.TryGetComponent(out Text t)) return;
             var ph = st.Hall.Spec.D("ph5");
@@ -369,6 +383,7 @@ namespace WRLDZ.UI.Shell
             var track = st.Hall.Spec.Land ? .4f : 1.2f;
             HallCzCaption(t, size, new Color(HallCzQuiet.r, HallCzQuiet.g, HallCzQuiet.b, .8f), track);
             var dsz = Mathf.Round(size * .8f);
+            lr.y += drop * .5f;
             var dia = new Rect(lr.x, lr.center.y - dsz * .5f, dsz, dsz);
             var tr = new Rect(dia.xMax + 6f, lr.y, Mathf.Max(20f, r.xMax - dia.xMax - 12f), lr.height);
             MenuV6Layout.Place(t.rectTransform, tr, hall.StageRect);
@@ -380,6 +395,32 @@ namespace WRLDZ.UI.Shell
             mark.raycastTarget = false;
             mark.Stroke = Mathf.Max(1f, size / 11f);
             MenuV6Layout.Place(mark.rectTransform, dia, r);
+        }
+
+        /// <summary>How far <paramref name="strip"/>'s top must come down (stage px) to stand <paramref name="gap"/> px clear of the
+        /// lowest thumb-band button above it that it runs under (0 when it already does), keeping it at least
+        /// <paramref name="minHeight"/> tall. Read from the stage rects the band was placed at (BodyWell children, before the
+        /// portrait SafeArea wraps them).</summary>
+        static float HallCzClearBelow(State st, Transform strip, float gap, float minHeight)
+        {
+            var hall = st.Hall.Hall;
+            var body = hall.BodyWell;
+            if (body == null || !(strip is RectTransform srt)) return 0f;
+            var s = HallCzStageOf(srt, hall.StageRect);
+            var above = float.NegativeInfinity;
+            for (var i = 0; i < body.childCount; i++)
+            {
+                var k = body.GetChild(i);
+                if (k == strip || !(k is RectTransform kr) || !k.gameObject.activeSelf) continue;
+                if (!k.name.StartsWith("Tb_", StringComparison.Ordinal) && k.name != "Save") continue;
+                var b = HallCzStageOf(kr, hall.StageRect);
+                if (b.xMax <= s.xMin || b.xMin >= s.xMax || b.yMax > s.y + 1f) continue;
+                above = Mathf.Max(above, b.yMax);
+            }
+
+            if (float.IsNegativeInfinity(above)) return 0f;
+            var need = gap - (s.y - above);
+            return need <= 0f ? 0f : Mathf.Min(need, Mathf.Max(0f, s.height - minHeight));
         }
 
         // ------------------------------------------------------------------ the editor (BuildHallEditor, every rebuild)
@@ -424,6 +465,21 @@ namespace WRLDZ.UI.Shell
             var spec = h.Spec;
             var stage = h.Hall.StageRect;
             var srch = spec.El("srch");
+            // the House of Life's rect first (the altar keeps a gap from it), the slates made altar first as before
+            var panel = st.PoolScroll != null ? st.PoolScroll.transform as RectTransform : null;
+            var house = Rect.zero;
+            var g = Rect.zero;
+            if (panel != null)
+            {
+                g = HallCzStageOf(panel, stage);
+                var hol = spec.El("hol");
+                var act = spec.El("act");
+                var top = g.yMin;
+                if (hol.height > 0f) top = Mathf.Min(top, hol.y - 10f);
+                if (act.height > 0f && act.yMax < g.yMin) top = Mathf.Max(top, act.yMax + 4f);
+                house = Rect.MinMaxRect(g.xMin, top, g.xMax, g.yMax);
+            }
+
             var board = phase.Find("ConstructionBoard") as RectTransform;
             if (board != null)
             {
@@ -432,19 +488,17 @@ namespace WRLDZ.UI.Shell
                 // portrait: the search band starts right under the shared row
                 if (srch.width > 0f && srch.y > b.yMin && srch.xMin < r.xMax && srch.xMax > r.xMin)
                     r.yMax = Mathf.Min(r.yMax, srch.y - 4f);
+                // q9o3: side by side (landscape) the altar's right rim ran 6 px from the House's left rim, one doubled gold line
+                // 460 px long: the altar's outset on that side gives way to a clear gap (its slots still end 13 px inside it)
+                if (house.width > 0f && house.yMin < r.yMax && house.yMax > r.yMin && house.center.x > r.center.x)
+                    r.xMax = Mathf.Min(r.xMax, house.xMin - HallCzSlabGap);
                 HallCzSlab(phase, "HallCz_Altar", r, stage);
             }
 
-            var panel = st.PoolScroll != null ? st.PoolScroll.transform as RectTransform : null;
             if (panel != null)
             {
-                var g = HallCzStageOf(panel, stage);
-                var hol = spec.El("hol");
-                var act = spec.El("act");
-                var top = g.yMin;
-                if (hol.height > 0f) top = Mathf.Min(top, hol.y - 10f);
-                if (act.height > 0f && act.yMax < g.yMin) top = Mathf.Max(top, act.yMax + 4f);
-                HallCzSlab(phase, "HallCz_House", Rect.MinMaxRect(g.xMin, top, g.xMax, g.yMax), stage);
+                HallCzSlab(phase, "HallCz_House", house, stage);
+                HallCzPoolInset(st.PoolScroll.viewport, spec, g);
             }
 
             // the trays' and the grid panel's leftover L-brackets (their faces are already clear), and the 1 % white hit fills of
@@ -457,6 +511,28 @@ namespace WRLDZ.UI.Shell
                     UiFoundation.GetOrAdd<CosmosHitArea>(slots.parent.gameObject);
             var vp = st.PoolScroll != null ? st.PoolScroll.viewport : null;
             if (vp != null && vp.TryGetComponent(out Image _)) UiFoundation.GetOrAdd<CosmosHitArea>(vp.gameObject);
+            var watch = UiFoundation.GetOrAdd<HallCzWatch>(phase.gameObject);
+            watch.St = st;
+        }
+
+        /// <summary>
+        /// q9o3: the pool's square mask ended on the House slab's bottom edge, so the tiles of the row below the cut showed in
+        /// its corner cuts (portrait: the bottom row's art past both chamfers) and, in landscape, the next row's badges and frame
+        /// tops sat on the bottom rim, their figures cut in half. The viewport's bottom now ends far enough above the slab's edge
+        /// that the tiles' leftmost part (the own badge, 10 px in from the mask's side) clears the corner cut: 18 px, which in
+        /// landscape also falls between the second row's names and the third row's badges at rest. The viewport's bottom only
+        /// (the content hangs from its top: the scroll and the rows stay where they were; the scroll range grows by the inset).
+        /// </summary>
+        static void HallCzPoolInset(RectTransform vp, DeckHallSpec spec, Rect panel)
+        {
+            if (vp == null || panel.width <= 0f) return;
+            var v = HallCzStageOf(vp, panel);
+            var g0 = spec.Grid.Count > 0 ? spec.Grid[0] : new Rect(944, 476, 132, 192);
+            var own = spec.ChromeEl("cc_own");
+            var left = g0.x - v.xMin + (own.width > 0f ? Mathf.Min(0f, own.x - g0.x) : 0f);
+            var inset = Mathf.Max(0f, HallCzSlabChamfer - Mathf.Max(0f, left)) + 2f;
+            if (inset >= v.height * .25f) return;
+            vp.offsetMin = new Vector2(vp.offsetMin.x, inset);
         }
 
         /// <summary>The deck name's cartouche: a glass plate with the cartouche's gold tie kept at its end, the name in the display
@@ -904,6 +980,10 @@ namespace WRLDZ.UI.Shell
                     {
                         HallCzCaption(t, acSize, ink, 1.2f);
                         CzKit.FigureFace(t);
+                        // q9o3: a chip holding the player's own lower case (EXCLUDE's typed term, an archetype's name) in
+                        // the caption face's mixed-case Marcellus, as the field shows it: Marcellus SC set "a-assault" as
+                        // A-ASSAULT. Its capitals are the caption face's own; digits keep the figures face FigureFace gave.
+                        if (HallCzHasLower(t.text) && !HallCzHasDigit(t.text)) t.font = HallCzTypedFace();
                         AnimeFit.Attach(t, acSize, Mathf.RoundToInt(acSize * .7f));
                     }
 
@@ -978,12 +1058,25 @@ namespace WRLDZ.UI.Shell
                             var n = k.Find("N");
                             var t = n != null ? n.GetComponent<Text>() : null;
                             var unowned = t != null && t.text == "×0";
+                            // q9o3: the badge's bottom lifted clear of the printed name (it straddled the frame's top edge
+                            // down into the name's first glyphs), before its plate reads its corner from the new height
+                            var high = HallCzOwnLift(k, spec.GridCw, spec.GridCh);
                             HallCzBadge(k, unowned ? CosmosPlate.Style.Glass : CosmosPlate.Style.Gold, false);
                             // q9o2: the count in Barlow ink inside its badge (glass: quiet cream), the badge grown to the right
-                            // for a long count
+                            // for a long count; q9o3: grown to a third of the card at most (×10002 had reached 47 % of it),
+                            // past that its figures shrink, and never taller than the lifted badge holds
                             if (t != null)
+                            {
+                                if (high > 0f) t.fontSize = Mathf.Min(t.fontSize, Mathf.Max(9, Mathf.FloorToInt((high - 5.5f) / .70f)));
                                 HallCzBadgeNumber(k, t, unowned ? HallCzQuiet : AnimeType.Ink, unowned ? 1f : 0f, spec.Land ? 4f : 5f,
-                                    spec.GridCw * .45f, spec.GridCw);
+                                    spec.GridCw * .34f, spec.GridCw);
+                                // Unity centres Barlow's 1.2 em line box (its baseline 1 em under the box's top, the figures
+                                // .7 em tall): the figures sit .05 em low, which the shorter badge shows; lifted back
+                                var lift = Mathf.Round(t.fontSize * .05f * 10f) / 10f;
+                                t.rectTransform.offsetMin = new Vector2(0f, lift);
+                                t.rectTransform.offsetMax = new Vector2(0f, lift);
+                            }
+
                             break;
                         }
                         case "Badge":
@@ -1087,19 +1180,36 @@ namespace WRLDZ.UI.Shell
         }
 
         /// <summary>P5: an empty altar slot as a faint glass outline (the dashed shots' job); the first empty MAIN slot's "+"
-        /// drawn in gold.</summary>
+        /// drawn in gold. q9o3: the first empty slot of EXTRA and of SIDE too (DESIGN §3: an empty is a ring and a "+"; the
+        /// shared row had rings only), its "+" at the row's .7 scale and quieter than MAIN's.</summary>
         static void HallCzGhost(State st, Transform c, bool plus, bool xrow)
         {
             if (!HallCzOn(st) || c == null) return;
             try
             {
                 HallCzOnShot(c.Find(xrow ? "xrow_side" : "slot_empty"), "HallCz_Frame", CosmosPlate.Style.Glass, 5f, 1.2f, true, .5f, 0f);
-                if (!plus || c.Find("HallCz_Plus") != null) return;
-                var len = st.Hall.Spec.Land ? 18f : 22f;
-                HallCzCross(c, "HallCz_Plus", len, st.Hall.Spec.Land ? 2.4f : 2.8f, 0f, CosmosPaint.Rim);
+                var quiet = !plus && xrow && HallCzFirstGhost(c);
+                if ((!plus && !quiet) || c.Find("HallCz_Plus") != null) return;
+                var land = st.Hall.Spec.Land;
+                var k = quiet ? DeckBoardLayout.XRowScale : 1f;
+                var rim = CosmosPaint.Rim;
+                HallCzCross(c, "HallCz_Plus", (land ? 18f : 22f) * k, Mathf.Max(1.6f, (land ? 2.4f : 2.8f) * k),
+                    0f, quiet ? new Color(rim.r, rim.g, rim.b, rim.a * .7f) : rim);
                 HallCzOff(c.Find("Plus"));
             }
             catch (Exception ex) { HallCzWarn("empty slot", ex); }
+        }
+
+        /// <summary>No empty slot before this one in its pile (the first is where the next card goes).</summary>
+        static bool HallCzFirstGhost(Transform c)
+        {
+            var p = c.parent;
+            if (p == null) return true;
+            var at = c.GetSiblingIndex();
+            for (var i = 0; i < at; i++)
+                if (p.GetChild(i).name == "Ghost")
+                    return false;
+            return true;
         }
 
         // ------------------------------------------------------------------ plates and drawn glyphs
@@ -1154,7 +1264,7 @@ namespace WRLDZ.UI.Shell
         static void HallCzSlab(RectTransform phase, string name, Rect r, Rect stage)
         {
             if (r.width <= 0f || r.height <= 0f || phase.Find(name) != null) return;
-            var p = HallCzPlateAt(phase, name, r, stage, CosmosPlate.Style.Glass, 26f, 2.2f, 0);
+            var p = HallCzPlateAt(phase, name, r, stage, CosmosPlate.Style.Glass, HallCzSlabChamfer, 2.2f, 0);
             p.transform.SetAsFirstSibling();
         }
 
@@ -1228,6 +1338,24 @@ namespace WRLDZ.UI.Shell
             }
 
             if (need > w + .5f) brt.offsetMax = new Vector2(brt.offsetMax.x + Mathf.Min(need, cap) - w, brt.offsetMax.y);
+        }
+
+        /// <summary>
+        /// q9o3: the own badge (pinned 8 px over the card's top-left corner, 24 / 30 px tall) reached down into the card's printed
+        /// name, and once it grew for a long count it hid the name's first glyphs. Its top stays (clear of COLLECTION's rule and of
+        /// the row above's names); its bottom rises to 1.5 px above where the name's glyphs start (<see cref="HallCzNameTop"/>),
+        /// so it sits on the frame's corner and the name bar's upper edge only. In the chip's units (the page's grid cell, the
+        /// card's art filling it), from the anchors: the chip may not be laid out yet. Returns the badge's height (0: a plan with
+        /// no room for the lift, the page's badge kept).
+        /// </summary>
+        static float HallCzOwnLift(Transform node, float cellW, float cellH)
+        {
+            if (!(node is RectTransform brt) || cellW <= 0f || cellH <= 0f) return 0f;
+            var r = HallCzStageOf(brt, new Rect(0f, 0f, cellW, cellH));
+            var d = r.yMax - (cellH * HallCzNameTop - 1.5f);
+            if (r.height <= 0f || r.height - d < 12f) return 0f;   // a plan with no room for it keeps the page's badge
+            if (d > 0f) brt.offsetMin = new Vector2(brt.offsetMin.x, brt.offsetMin.y + d);
+            return Mathf.Min(r.height, r.height - d);
         }
 
         /// <summary>A badge node's stone "Plate" shot off and a small chamfered plate in its place (its text untouched).</summary>
@@ -1512,6 +1640,15 @@ namespace WRLDZ.UI.Shell
             return false;
         }
 
+        static bool HallCzHasLower(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            foreach (var ch in s)
+                if (char.IsLower(ch))
+                    return true;
+            return false;
+        }
+
         static bool HallCzNear(Color a, Color b) =>
             Mathf.Abs(a.r - b.r) < .01f && Mathf.Abs(a.g - b.g) < .01f && Mathf.Abs(a.b - b.b) < .01f;
 
@@ -1578,6 +1715,220 @@ namespace WRLDZ.UI.Shell
                 if (want == null || t.font == want) return;
                 t.font = want;
                 if (refit && t.TryGetComponent(out DuelTextFit fit)) fit.Refit();
+            }
+        }
+
+        /// <summary>
+        /// q9o3: two live jobs of the editor's phase, every frame while the universe dress is on (nothing at all otherwise).
+        /// (1) The +1 flight hides its landing slot until the card lands (DeckFlight.Plus1: the slot's CanvasGroup at 0, its
+        /// outline with it), which left bare sky in the altar: the empty slot's own look (a faint glass ring and the gold "+")
+        /// marks the spot while the card flies, drawn in the slot's well over its rect (under the pile: the landed card covers
+        /// it), gone once the slot shows again. Its "+" is the pile's only one meanwhile: the next empty's "+" (the refresh
+        /// before the flight already moved it there) waits until the card lands.
+        /// (2) A sheet over the House of Life (the inspect sheet, DRAW 5) whose top leaves only a sliver of the pool above it
+        /// (portrait: 20 px under COLLECTION, the first row's badges and frame tops cut in half by the sheet's rim) hides that
+        /// sliver: the pool's mask top comes down to the sheet's slate while the sheet is open across the pool, and back after;
+        /// once the sheet's clip spans the pool, down past the slate's top corner cuts too (the opaque slate covers the rest).
+        /// A sheet lower down (landscape: whole rows show above it) leaves the pool alone.
+        /// </summary>
+        sealed class HallCzWatch : MonoBehaviour
+        {
+            [NonSerialized] public State St;
+            RectTransform _ring;
+            RectMask2D _mask;
+            Canvas _canvas;
+            RectTransform _for;          // the landing slot the next empty was looked up for
+            Transform _next, _quiet;     // that pile's first empty after it, and the "+" held back on it
+            readonly Vector3[] _a = new Vector3[4];
+            readonly Vector3[] _v = new Vector3[4];
+
+            void LateUpdate()
+            {
+                var h = St?.Hall;
+                if (h == null || !h.Cosmos) return;
+                try { Pending(h); }
+                catch (Exception ex) { HallCzWarn("pending slot", ex); }
+
+                try { Sliver(h); }
+                catch (Exception ex) { HallCzWarn("pool under a sheet", ex); }
+            }
+
+            void Pending(HallState h)
+            {
+                RectTransform target = null;
+                if (h.FlightPending)
+                {
+                    target = Landing(St.MainSlots);
+                    if (target == null) target = Landing(St.ExtraSlots);
+                    if (target == null) target = Landing(St.SideSlots);
+                }
+
+                var well = target != null && target.parent != null ? target.parent.parent as RectTransform : null;
+                if (well == null)
+                {
+                    Hide();
+                    return;
+                }
+
+                target.GetWorldCorners(_a);
+                var lo = (Vector2)well.InverseTransformPoint(_a[0]);
+                var hi = (Vector2)well.InverseTransformPoint(_a[2]);
+                var size = new Vector2(Mathf.Abs(hi.x - lo.x), Mathf.Abs(hi.y - lo.y));
+                if (size.x < 4f || size.y < 4f)
+                {
+                    Hide();
+                    return;
+                }
+
+                if (_ring == null || _ring.parent != well) Build(well, size.x);
+                if (!_ring.gameObject.activeSelf) _ring.gameObject.SetActive(true);
+                _ring.sizeDelta = size;
+                _ring.anchoredPosition = (lo + hi) * .5f - well.rect.center;
+                QuietNext(target);
+            }
+
+            /// <summary>The slot the flight is landing in: a filled slot of <paramref name="pile"/> hidden by its group (the last such,
+            /// the flight's target is the pile's last card). The cheap tests first: a name is read only for a hidden slot.</summary>
+            static RectTransform Landing(Transform pile)
+            {
+                if (pile == null) return null;
+                for (var i = pile.childCount - 1; i >= 0; i--)
+                {
+                    var c = pile.GetChild(i) as RectTransform;
+                    if (c == null || !c.gameObject.activeInHierarchy || !c.TryGetComponent(out CanvasGroup g) || g.alpha >= .01f)
+                        continue;
+                    if (c.name == "Ghost") continue;
+                    return c;
+                }
+
+                return null;
+            }
+
+            /// <summary>Holds back the "+" of the first empty after <paramref name="target"/> in its pile while the landing slot
+            /// shows its own (looked up once per landing slot; the "+" is looked for again until the decorator has drawn it).</summary>
+            void QuietNext(RectTransform target)
+            {
+                if (target != _for)
+                {
+                    Wake();
+                    _for = target;
+                    var pile = target.parent;
+                    for (var i = target.GetSiblingIndex() + 1; i < pile.childCount; i++)
+                    {
+                        var c = pile.GetChild(i);
+                        if (c.name != "Ghost") continue;
+                        _next = c;
+                        break;
+                    }
+                }
+
+                if (_quiet == null && _next != null) _quiet = _next.Find("HallCz_Plus");
+                if (_quiet != null && _quiet.gameObject.activeSelf) _quiet.gameObject.SetActive(false);
+            }
+
+            /// <summary>The held-back "+" shows again (if its empty slot is still there).</summary>
+            void Wake()
+            {
+                if (_quiet != null && !_quiet.gameObject.activeSelf) _quiet.gameObject.SetActive(true);
+                _quiet = _next = null;
+                _for = null;
+            }
+
+            /// <summary>The ring and its "+" (HallCzGhost's look: glass rim only at half, the slot's chamfer, MAIN's gold "+")
+            /// sized from the slot's width (MAIN 78 px: chamfer 5, "+" 18 px; the shared row's at its .7).</summary>
+            void Build(RectTransform well, float w)
+            {
+                if (_ring != null) Destroy(_ring.gameObject);
+                var go = new GameObject("HallCz_Pending", typeof(RectTransform), typeof(LayoutElement));
+                go.GetComponent<LayoutElement>().ignoreLayout = true;
+                _ring = (RectTransform)go.transform;
+                _ring.SetParent(well, false);
+                _ring.SetAsFirstSibling();   // under the pile: shows through the hidden slot, the landed card covers it
+                _ring.anchorMin = _ring.anchorMax = _ring.pivot = new Vector2(.5f, .5f);
+                HallCzPlate(_ring, "Ring", CosmosPlate.Style.Glass, Mathf.Clamp(w * .064f, 3f, 6f), 1.2f, true, .5f);
+                var len = Mathf.Clamp(w * .23f, 10f, 26f);
+                HallCzCross(_ring, "Plus", len, Mathf.Max(1.6f, len * .133f), 0f, CosmosPaint.Rim);
+            }
+
+            void Hide()
+            {
+                if (_ring != null && _ring.gameObject.activeSelf) _ring.gameObject.SetActive(false);
+                Wake();
+            }
+
+            void Sliver(HallState h)
+            {
+                var vp = St.PoolScroll != null ? St.PoolScroll.viewport : null;
+                if (vp == null) return;
+                if ((_mask == null || _mask.transform != vp) && !vp.TryGetComponent(out _mask)) return;
+                if (_canvas == null)
+                {
+                    var cs = vp.GetComponentsInParent<Canvas>(true);
+                    _canvas = cs.Length > 0 ? cs[cs.Length - 1] : null;
+                }
+
+                var want = 0f;
+                var sy = Mathf.Abs(vp.lossyScale.y);
+                if (sy > 1e-6f)
+                {
+                    vp.GetWorldCorners(_v);
+                    var tol = Mathf.Abs(vp.lossyScale.x);   // 1 stage px
+                    var top = SheetTop(h.InspectSheet != null ? h.InspectSheet.Root : null, tol, out var whole);
+                    var top5 = SheetTop(h.DrawFive != null && h.DrawFive.Root != null ? h.DrawFive.Root.transform : null, tol,
+                        out var whole5);
+                    if (float.IsNaN(top) || (!float.IsNaN(top5) && top5 > top))   // the higher of two open sheets
+                    {
+                        top = top5;
+                        whole = whole5;
+                    }
+
+                    if (!float.IsNaN(top))
+                    {
+                        // the pool above the sheet in stage px (the viewport's own units); the sheet's clip opens 2 px above its
+                        // slate, whose rim is 2.2 px: the mask ends under that rim. Once the clip spans the pool the slate's
+                        // top corner cuts (26, HallCzSlab's; 22 on a slate not snapped to the slab) are open over it, the
+                        // first column's badge and the last one's MAX / LIMIT in them: the mask ends past the cuts and their
+                        // rim (2 + 26 + 2), where the opaque slate already covers the pool's whole width.
+                        var band = (_v[1].y - top) / sy;
+                        if (band < h.Spec.GridCh * .25f) want = band + (whole ? 2f + HallCzSlabChamfer + 2f : 5f);
+                    }
+                }
+
+                // RectMask2D pads in its outermost canvas's units
+                var k = 1f;
+                if (_canvas != null && Mathf.Abs(_canvas.transform.lossyScale.y) > 1e-6f)
+                    k = Mathf.Abs(vp.lossyScale.y / _canvas.transform.lossyScale.y);
+                var p = _mask.padding;
+                var w = want * k;
+                if (Mathf.Abs(p.w - w) > .01f) _mask.padding = new Vector4(p.x, p.y, p.z, w);
+            }
+
+            /// <summary>The world y of a sheet's top while it is open across the pool's width with its top inside the pool's
+            /// height; NaN otherwise (shut, opening or closing narrower than the pool, or over another part of the hall).
+            /// <paramref name="whole"/>: the clip, as its mask opens it (PopCzSnapSheet pads it out to the slate's sides, in the
+            /// outermost canvas's units), spans the pool's whole width (<paramref name="tol"/> = 1 stage px in world units): the
+            /// unfurl / fold has reached the sides and nothing of the pool beside the sheet is left showing.</summary>
+            float SheetTop(Transform root, float tol, out bool whole)
+            {
+                whole = false;
+                if (root == null || !root.gameObject.activeInHierarchy) return float.NaN;
+                var clip = root.Find("Clip") as RectTransform;
+                if (clip == null || !clip.gameObject.activeInHierarchy) return float.NaN;
+                clip.GetWorldCorners(_a);
+                var vw = _v[2].x - _v[0].x;
+                if (vw <= 0f || _a[2].x - _a[0].x < vw * .9f) return float.NaN;
+                if (_a[2].x < _v[0].x || _a[0].x > _v[2].x) return float.NaN;
+                if (_a[1].y >= _v[1].y || _a[1].y <= _v[0].y) return float.NaN;
+                float lo = _a[0].x, hi = _a[2].x;
+                if (_canvas != null && clip.TryGetComponent(out RectMask2D cm))
+                {
+                    var cs = Mathf.Abs(_canvas.transform.lossyScale.x);
+                    lo += cm.padding.x * cs;
+                    hi -= cm.padding.z * cs;
+                }
+
+                whole = lo <= _v[0].x + tol && hi >= _v[2].x - tol;
+                return _a[1].y;
             }
         }
 

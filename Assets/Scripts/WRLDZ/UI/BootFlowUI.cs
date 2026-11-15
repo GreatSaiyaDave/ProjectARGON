@@ -1825,6 +1825,7 @@ namespace WRLDZ.UI
 
         void SkipPrologue(BarrierStone seal, Text[] lines)
         {
+            BootCzSkipCracks(lines);   // P5: the window's cracks open with the skipped story (BootFlowUI.Cosmos.cs)
             if (_beatCo != null) { StopCoroutine(_beatCo); _beatCo = null; }
             if (seal != null)
             {

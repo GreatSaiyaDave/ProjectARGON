@@ -216,7 +216,9 @@ namespace WRLDZ.UI
         /// </summary>
         internal static void FlowCzSafeFace(Text t)
         {
-            if (t == null || (t.text ?? "").IndexOfAny(FlowCzNotInDisplay) < 0) return;
+            if (t == null) return;
+            FlowCzBaselineDots(t);
+            if ((t.text ?? "").IndexOfAny(FlowCzNotInDisplay) < 0) return;
             var display = AnimeType.Display(out var local);
             if (!local || t.font != display) return;
             var barlow = MenuV6Art.Font(AnimeType.DisplayFallback);
@@ -225,6 +227,20 @@ namespace WRLDZ.UI
             if (!t.TryGetComponent(out AnimeSlant _)) t.gameObject.AddComponent<AnimeSlant>().Shear = .2f;
             if (t.TryGetComponent(out DuelTextFit dfit)) dfit.Refit();
             if (t.TryGetComponent(out FlowCzText ffit)) ffit.Refit();
+        }
+
+        /// <summary>
+        /// q9o3: DFG SouGei's ellipsis is the CJK one, three dots centred at mid-cap ("WAKING THE SPIRITS···"); its full stop
+        /// sits on the baseline, so a display-face line shows its "…" as three of them. Only the lettered Text changes (the
+        /// caller's words stay as written), only in the local display face (the fallback Barlow draws "…" on the baseline).
+        /// </summary>
+        static void FlowCzBaselineDots(Text t)
+        {
+            var s = t.text;
+            if (string.IsNullOrEmpty(s) || s.IndexOf('…') < 0) return;
+            var display = AnimeType.Display(out var local);
+            if (!local || t.font != display) return;
+            t.text = s.Replace("…", "...");
         }
 
         /// <summary>
@@ -322,7 +338,15 @@ namespace WRLDZ.UI
             var look = state == SealState.Condemned ? CosmosPlate.Style.Danger
                 : loud ? CosmosPlate.Style.Gold
                 : CosmosPlate.Style.Glass;
-            if (ab.Button != null) DuelCosmos.Chip(ab.Button, look);
+            // q9o3: a danger door its caller quieted (TEST DUEL (LAB), Sealed) keeps the glass of its neighbours but its words
+            // in carnelian, as the stone's coral label set the lab escape hatch apart from DESKTOP LAB
+            var hatch = look == CosmosPlate.Style.Glass && tier == EldritchTier.Danger;
+            var plate = ab.Button != null ? DuelCosmos.Chip(ab.Button, hatch ? CosmosPlate.Style.Danger : look) : null;
+            if (hatch && plate != null)
+            {
+                plate.Look = CosmosPlate.Style.Glass;
+                plate.SetVerticesDirty();
+            }
             // a swatch glyph is its colour sample (the stone's rule)
             if (swatch && ab.Title != null) ab.Title.color = new Color(tint.r, tint.g, tint.b, 1f);
             FlowCzSafeFace(ab.Title);

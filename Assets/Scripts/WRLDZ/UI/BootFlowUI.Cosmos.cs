@@ -413,7 +413,7 @@ namespace WRLDZ.UI
             else
                 BootCzPlace(box, "Go", 0.22f, 0.045f, 0.78f, 0.165f);
 
-            if (back != null) FlowChrome.Place((RectTransform)back.transform, 0.30f, 0.225f, 0.70f, 0.27f);
+            BootCzBack(back, 0.225f, 0.27f, 0.21f, 0.275f);
         }
 
         /// <summary>q9o2 (end of BuildLogin): BACK under the slate as a smaller glass chip than the gold LOG IN (it was the
@@ -421,7 +421,37 @@ namespace WRLDZ.UI
         void BootCzLoginBack(Button back)
         {
             if (!FlowChrome.Universe || back == null) return;
-            FlowChrome.Place((RectTransform)back.transform, 0.30f, 0.205f, 0.70f, 0.25f);
+            BootCzBack(back, 0.205f, 0.25f, 0.19f, 0.255f);
+        }
+
+        /// <summary>
+        /// q9o3: BACK under the slate, quieter than the gold CTA (glass, narrower, smaller words) but still a full tap target.
+        /// Portrait keeps <paramref name="py0"/>..<paramref name="py1"/> (105 px). Landscape takes a 66-px hit band
+        /// (<paramref name="ly0"/>..<paramref name="ly1"/>: at 46 px it was the smallest target of the flow) and draws its
+        /// glass chip 52 px tall in the middle of it, the words at the size they had (22 px against the CTA's 30).
+        /// </summary>
+        static void BootCzBack(Button back, float py0, float py1, float ly0, float ly1)
+        {
+            if (back == null) return;
+            var rt = (RectTransform)back.transform;
+            if (!FlowChrome.CosmosLand)
+            {
+                FlowChrome.Place(rt, 0.30f, py0, 0.70f, py1);
+                return;
+            }
+
+            FlowChrome.Place(rt, 0.30f, ly0, 0.70f, ly1);
+            var pad = 7f * DuelCosmos.K(rt);
+            if (rt.Find(DuelCosmos.ChipPlate) is RectTransform plate)
+            {
+                plate.offsetMin = new Vector2(plate.offsetMin.x, pad);
+                plate.offsetMax = new Vector2(plate.offsetMax.x, -pad);
+            }
+
+            var fit = back.GetComponentInChildren<DuelTextFit>(true);
+            if (fit == null) return;
+            fit.HeightShare = .34f;   // of the 66-px band: 22 px, the words q9o2's 46-px chip had (Chip's .48 share)
+            fit.Refit();
         }
 
         /// <summary>
@@ -447,13 +477,20 @@ namespace WRLDZ.UI
             if (rune == null || robot == null || !rune.TryGetComponent(out Image ring)) return;
             rune.SetParent(box, false);
             rune.SetSiblingIndex(robot.GetSiblingIndex());   // under the portrait
-            FlowChrome.Place(rune, robot.anchorMin.x, robot.anchorMin.y + 0.02f, robot.anchorMax.x, robot.anchorMax.y - 0.02f);
-            var wg = AnimeType.WarmGold;
-            ring.sprite = CzKit.Ring();
-            ring.color = new Color(wg.r, wg.g, wg.b, .5f);
+            // q9o3: a crisp gold rune circle round Mr. Referobot, not a muddy disc behind him: the ring is the portrait's whole
+            // rect (its largest circle: 1.3x the drawn robot, which stands 3/4 of its rect), a thin filament at full alpha
+            // with a faint second hairline inside it (CzKit.Ring's band was a tenth of the ring, upscaled from 128 px at half
+            // alpha, so the robot's head, arms and feet crossed it), and the robot a little smaller inside it
+            FlowChrome.Place(rune, robot.anchorMin.x, robot.anchorMin.y, robot.anchorMax.x, robot.anchorMax.y);
+            BootCzShrink(robot, .92f);
+            var rim = CosmosPaint.Rim;
+            ring.sprite = BootCzRuneRing();
+            ring.color = new Color(rim.r, rim.g, rim.b, 1f);
             ring.preserveAspect = true;
 
-            // the runes: a square kept inside the ring's rect (the ring is drawn as its largest circle), so they sit on it
+            // the runes: a square kept inside the ring's rect (the ring is drawn as its largest circle), so they sit on its
+            // filament; each a small rhombus pointing out from the centre, so it reads as a diamond at any turn of the spin
+            var wg = AnimeType.WarmGold;
             var runes = new GameObject("Runes", typeof(RectTransform), typeof(AspectRatioFitter)).GetComponent<RectTransform>();
             runes.SetParent(rune, false);
             var fit = runes.GetComponent<AspectRatioFitter>();
@@ -462,10 +499,59 @@ namespace WRLDZ.UI
             for (var i = 0; i < 8; i++)
             {
                 var a = i * Mathf.PI / 4f;
-                var c = new Vector2(.5f + .45f * Mathf.Cos(a), .5f + .45f * Mathf.Sin(a));
-                var d = FlowChrome.MakeImage(runes, "R" + i, CzKit.Diamond(), new Color(wg.r, wg.g, wg.b, .8f));
-                FlowChrome.Place(d, c.x - .03f, c.y - .03f, c.x + .03f, c.y + .03f);
+                var c = new Vector2(.5f + BootCzRuneR * Mathf.Cos(a), .5f + BootCzRuneR * Mathf.Sin(a));
+                var d = FlowChrome.MakeImage(runes, "R" + i, CzKit.Diamond(), new Color(wg.r, wg.g, wg.b, 1f));
+                FlowChrome.Place(d, c.x - .016f, c.y - .03f, c.x + .016f, c.y + .03f);   // 6 x 12 px landscape
+                d.localEulerAngles = new Vector3(0f, 0f, a * Mathf.Rad2Deg - 90f);
             }
+        }
+
+        /// <summary>The rune ring's filament, as a fraction of its square (its band's middle).</summary>
+        const float BootCzRuneR = .492f;
+
+        static Sprite _bootCzRuneRing;
+
+        /// <summary>q9o3: the rune circle, drawn once at 256 px (sharp at the 192-px landscape ring and the 380-px portrait
+        /// one): an anti-aliased gold filament 3.2 texels wide at the rim and a 1.5-texel hairline at .915 of the radius,
+        /// at 45 % alpha. White: the Image's colour tints it.</summary>
+        static Sprite BootCzRuneRing()
+        {
+            if (_bootCzRuneRing != null) return _bootCzRuneRing;
+            const int size = 256;
+            const float tpu = size * .5f;   // texels per unit of radius
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "BootCzRuneRing", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave
+            };
+            var px = new Color[size * size];
+            float Band(float r, float r0, float r1) =>
+                Mathf.Clamp01(Mathf.Min((r1 - r) * tpu + .5f, (r - r0) * tpu + .5f));
+            for (var j = 0; j < size; j++)
+            for (var i = 0; i < size; i++)
+            {
+                var x = (i + .5f) / size * 2f - 1f;
+                var y = (j + .5f) / size * 2f - 1f;
+                var r = Mathf.Sqrt(x * x + y * y);
+                var a = Mathf.Max(Band(r, 1f - 3.2f / tpu, 1f), .45f * Band(r, .915f, .915f + 1.5f / tpu));
+                px[j * size + i] = new Color(1f, 1f, 1f, a);
+            }
+
+            tex.SetPixels(px);
+            tex.Apply(false, true);
+            _bootCzRuneRing = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(.5f, .5f), 100f);
+            _bootCzRuneRing.name = "BootCzRuneRing";
+            _bootCzRuneRing.hideFlags = HideFlags.DontSave;
+            return _bootCzRuneRing;
+        }
+
+        /// <summary>Shrink an anchored rect to <paramref name="s"/> of its size about its centre.</summary>
+        static void BootCzShrink(RectTransform rt, float s)
+        {
+            var c = (rt.anchorMin + rt.anchorMax) * .5f;
+            var h = (rt.anchorMax - rt.anchorMin) * (.5f * s);
+            rt.anchorMin = c - h;
+            rt.anchorMax = c + h;
         }
 
         /// <summary>q9o2: re-place <paramref name="host"/>'s child <paramref name="name"/>, when it exists.</summary>
@@ -495,6 +581,143 @@ namespace WRLDZ.UI
                 if (lane.Ghost != null) lane.Ghost.gameObject.SetActive(false);
                 lane.gameObject.SetActive(false);
             }
+
+            // q9o3: the stars quieter behind the story: a bright spiked star beside a word read as its punctuation
+            // ("realities." + a star). The group alpha reaches the additive star shader as vertex alpha and scales LINEAR
+            // light, so .4 showed as ~.66 and left that star's clipped core at full white beside the cream words (~205). At
+            // .15 (~.42 on screen) a core like that one (~1-1.5 linear) falls to ~110-130 of 255, about half the words, and
+            // the diffraction spikes (what made it read as a mark) sink into the nebula; the faint field stays as texture.
+            if (sky.Stars != null)
+            {
+                if (!sky.Stars.TryGetComponent(out CanvasGroup stars)) stars = sky.Stars.gameObject.AddComponent<CanvasGroup>();
+                stars.alpha = BootCzWindowStars;
+                stars.blocksRaycasts = false;
+                stars.interactable = false;
+            }
+
+            var window = box.Find("SlateSky") as RectTransform;
+            var slate = box.Find(DuelCosmos.SlatePlate);
+            if (window == null || slate == null || !slate.TryGetComponent(out CosmosPlate plate)) return;
+            BootCzPrologueWindow(box, window, plate);
+            BootCzPrologueCracks(window, !WrldzTheme.BatterySaver);
+        }
+
+        /// <summary>q9o3: the window's star field alpha (linear light: see BootCzPrologue).</summary>
+        const float BootCzWindowStars = .15f;
+
+        /// <summary>
+        /// q9o3 (SkipPrologue, the full-screen tap): the story shows whole at once, so the window's cracks open with it now
+        /// (they are timed to its third and fourth lines), not 2-4 s after the words they belong to. Re-built open (same
+        /// seed and terminals, so the same branches) only while one is still growing; a later tap leaves them be.
+        /// </summary>
+        void BootCzSkipCracks(Text[] lines)
+        {
+            if (!FlowChrome.Universe || lines == null || lines.Length == 0 || lines[0] == null) return;
+            var box = lines[0].transform.parent;
+            if (box == null || !(box.Find("SlateSky") is RectTransform window)) return;
+            if (BootCzCracksGrowing(window)) BootCzPrologueCracks(window, false);
+        }
+
+        /// <summary>True while a growing crack under <paramref name="window"/> has a branch point still to arrive (each
+        /// branch's arrival times rise along it, in the sky clock the crack shader reads).</summary>
+        static bool BootCzCracksGrowing(RectTransform window)
+        {
+            var now = CosmosSky.SkyTime;
+            foreach (var c in window.GetComponentsInChildren<TeslaCracks>())
+            {
+                if (c == null || !c.Grow) continue;
+                foreach (var b in c.Branches)
+                    if (b.A.Count > 0 && b.A[b.A.Count - 1] > now) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// q9o3: the window fills the slate to its rim, cut at the slate's chamfers: SlateSky's square window sat 16 px inside
+        /// the rim (clear of the cut corners), so a band of dark glass and four square corners framed it, a box inside the
+        /// frame. The window now reaches under the rim, a stencil mask in the slate's own chamfered shape clips it there
+        /// (the sky's shaders take the stencil), and the slate's rim and inner hairline are drawn again over its edge (a
+        /// stencil edge is not anti-aliased: the rim covers it).
+        /// </summary>
+        static void BootCzPrologueWindow(RectTransform box, RectTransform window, CosmosPlate plate)
+        {
+            var d = plate.RimPx * .5f;
+            window.offsetMin = new Vector2(d, d);
+            window.offsetMax = new Vector2(-d, -d);
+            if (!window.TryGetComponent(out CanvasRenderer _)) window.gameObject.AddComponent<CanvasRenderer>();
+            if (!window.TryGetComponent(out CosmosPlate shape)) shape = window.gameObject.AddComponent<CosmosPlate>();
+            shape.Look = CosmosPlate.Style.Glass;
+            shape.RimOnly = false;   // the mask writes where the plate draws: its whole fill
+            shape.Chamfer = Mathf.Max(0f, plate.Chamfer - d * (2f - Mathf.Sqrt(2f)));   // the slate's cut, d inside it
+            shape.RimPx = plate.RimPx;
+            shape.raycastTarget = false;
+            shape.color = Color.white;
+            shape.SetVerticesDirty();
+            if (!window.TryGetComponent(out Mask mask)) mask = window.gameObject.AddComponent<Mask>();
+            mask.showMaskGraphic = false;
+            // the mask draws each sky graphic with a stencil copy of its material, made once: the sky's live scale, centre
+            // and aspect (written to the graphics' own materials every resize, rotation and stagger frame) are carried over
+            if (!window.TryGetComponent(out BootCzSkySync _)) window.gameObject.AddComponent<BootCzSkySync>();
+
+            var go = new GameObject("BootCzRim", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate),
+                typeof(LayoutElement));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(box, false);
+            rt.SetSiblingIndex(window.GetSiblingIndex() + 1);
+            go.GetComponent<LayoutElement>().ignoreLayout = true;
+            FlowChrome.Stretch(rt);
+            var rim = go.GetComponent<CosmosPlate>();
+            rim.Look = plate.Look;
+            rim.RimOnly = true;
+            rim.Chamfer = plate.Chamfer;
+            rim.RimPx = plate.RimPx;
+            rim.raycastTarget = false;
+            rim.color = plate.color;
+        }
+
+        /// <summary>
+        /// q9o3: the window's two Tesla cracks in the free glass right of the story, not through its words (SlateSky's opened
+        /// from the left edge across the first two beats, and from the lower right behind CONTINUE), and opening with it: the
+        /// first as the rift is told (PrologueBeats' third line, 3.0 s in), the second as the Tears open (the fourth, 4.6 s).
+        /// Same branches, shader and growth (<paramref name="grow"/> false: open at once; Battery Saver, a skipped story).
+        /// </summary>
+        static void BootCzPrologueCracks(RectTransform window, bool grow)
+        {
+            var sh = CosmosShaders.Get(TeslaCracks.ShaderName);
+            if (sh == null) return;
+            foreach (var old in window.GetComponentsInChildren<TeslaCracks>(true))
+            {
+                old.gameObject.SetActive(false);
+                Destroy(old.gameObject);
+            }
+
+            var size = window.rect.size;
+            var port = size.y > size.x;
+            if (size.x < 32f || size.y < 32f) size = new Vector2(port ? 1000f : 900f, port ? 1700f : 860f);
+            float w = size.x, h = size.y;
+            // the delays count from GrowStart (.25 s) after now: the beats land 1.4 s, then 1.6 s apart
+            var terms = port
+                ? new[]
+                {
+                    // level, in the glass between the beats (portrait's lines end ~.2 w short of the right edge)
+                    new TeslaCracks.Terminal(w, h * .17f, 183f, w * .24f, 13f, 2, 2.75f),
+                    new TeslaCracks.Terminal(w, h * .545f, 183f, w * .22f, 12f, 2, 4.35f),
+                }
+                : new[]
+                {
+                    // the column right of the words (landscape's longest line ends at .66 w), clear of CONTINUE
+                    new TeslaCracks.Terminal(w, h * .10f, 192f, w * .21f, 12f, 2, 2.75f),
+                    new TeslaCracks.Terminal(w, h * .58f, 186f, w * .19f, 11f, 2, 4.35f),
+                };
+            try
+            {
+                TeslaCracks.CreateWith(window, sh, new Rect(0f, 0f, w, h), terms, TeslaCracks.Seed + 17, grow);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WRLDZ] Boot: the prologue's cracks were skipped: " + ex.Message);
+            }
         }
 
         // ------------------------------------------------------------------ PickKuriboh
@@ -516,22 +739,7 @@ namespace WRLDZ.UI
             // faint sprite: on the near-opaque glass it never showed, and the three cards read alike). The glow at full
             // alpha: the Ring covers its core (d < .64 of the Soft falloff), so what shows is its ~10 % tail fading to
             // ~2 % at the card's rim. The band is .06 of the square (~9 px at the landscape 153 px, ~15 px at 247 px).
-            var lightC = Color.Lerp(tint, Color.white, .35f);
-            var medal = BootCzLight(ab.Rect, "Medal", lightC, 0.03f, 0.08f, 0.30f, 0.92f, 1f);
-            var ring = FlowChrome.MakeImage(medal, "Ring", CzKit.Circle(), new Color(lightC.r, lightC.g, lightC.b, 1f));
-            FlowChrome.Place(ring, 0.04f, 0.04f, 0.96f, 0.96f);
-            var well = FlowChrome.MakeImage(medal, "Well", CzKit.Circle(), new Color(.012f, .016f, .045f, 1f));
-            FlowChrome.Place(well, 0.10f, 0.10f, 0.90f, 0.90f);
-            // a stencil Mask clips hard (alpha > .001, no anti-aliasing): it sits a hair inside the Well, so its stepped
-            // edge falls on the dark Well (the portrait's own dark-violet ground) and the Well's anti-aliased disc is
-            // what meets the bright ring
-            var window = FlowChrome.MakeImage(well, "Window", CzKit.Circle(), Color.white);
-            FlowChrome.Place(window, 0.03f, 0.03f, 0.97f, 0.97f);
-            window.gameObject.AddComponent<Mask>().showMaskGraphic = false;
-            var port = FlowChrome.MakeImage(window, "Port",
-                portrait != null ? portrait : WrldzPresentation.SpiritEye(), Color.white);
-            FlowChrome.Stretch(port);
-            port.GetComponent<Image>().preserveAspect = true;
+            BootCzNaviMedal(ab.Rect, "Medal", portrait, tint, 0.03f, 0.08f, 0.30f, 0.92f, 1f);
 
             if (ab.Title != null) FlowChrome.Place(ab.Title.rectTransform, 0.34f, 0.52f, 0.96f, 0.88f);
             if (ab.Blurb != null) FlowChrome.Place(ab.Blurb.rectTransform, 0.34f, 0.12f, 0.96f, 0.55f);
@@ -552,6 +760,42 @@ namespace WRLDZ.UI
             });
             return true;
         }
+
+        /// <summary>
+        /// The navi's medal, kept square inside the slot <paramref name="x0"/>..<paramref name="y1"/> of <paramref name="host"/>:
+        /// a soft glow of the team's light (<paramref name="glow"/> alpha), a ring of it, a dark well and the portrait in a
+        /// round window. The navi card and the gift summary share it, so the chosen navi reads the same on both steps.
+        /// </summary>
+        static RectTransform BootCzNaviMedal(RectTransform host, string name, Sprite portrait, Color tint, float x0, float y0,
+            float x1, float y1, float glow)
+        {
+            var lightC = Color.Lerp(tint, Color.white, .35f);
+            var medal = BootCzLight(host, name, lightC, x0, y0, x1, y1, glow);
+            var ring = FlowChrome.MakeImage(medal, "Ring", CzKit.Circle(), new Color(lightC.r, lightC.g, lightC.b, 1f));
+            FlowChrome.Place(ring, 0.04f, 0.04f, 0.96f, 0.96f);
+            var well = FlowChrome.MakeImage(medal, "Well", CzKit.Circle(), new Color(.012f, .016f, .045f, 1f));
+            FlowChrome.Place(well, 0.10f, 0.10f, 0.90f, 0.90f);
+            // a stencil Mask clips hard (alpha > .001, no anti-aliasing): it sits a hair inside the Well, so its stepped
+            // edge falls on the dark Well (the portrait's own dark-violet ground) and the Well's anti-aliased disc is
+            // what meets the bright ring
+            var window = FlowChrome.MakeImage(well, "Window", CzKit.Circle(), Color.white);
+            FlowChrome.Place(window, 0.03f, 0.03f, 0.97f, 0.97f);
+            window.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+            var port = FlowChrome.MakeImage(window, "Port",
+                portrait != null ? portrait : WrldzPresentation.SpiritEye(), Color.white);
+            FlowChrome.Stretch(port);
+            port.GetComponent<Image>().preserveAspect = true;
+            return medal;
+        }
+
+        /// <summary>q9o3: a team's light, as BuildPickKuriboh tints its three navi cards (no team: Kuribandit's, the navi
+        /// WrldzPresentation.NaviForTeam shows then).</summary>
+        static Color BootCzTeamTint(KuribohTeam t) => t switch
+        {
+            KuribohTeam.Galactikuriboh => new Color(0.25f, 0.35f, 0.75f, 1f),
+            KuribohTeam.Junkuriboh => new Color(0.35f, 0.4f, 0.25f, 1f),
+            _ => new Color(0.55f, 0.35f, 0.15f, 1f)
+        };
 
         /// <summary>P5 (the navi card's tap): the chosen card turns gold and lit and throws its team's light, the other two
         /// latch and dim, and the same 0.35 s later OnKuribohPicked runs as on the stone (it persists the team and the kit).</summary>
@@ -606,6 +850,19 @@ namespace WRLDZ.UI
             var land = FlowChrome.CosmosLand;
             var k = DuelCosmos.K(box);
 
+            // q9o3: the navi in the round medal of the step before (team ring, dark well, round window), not the bare square
+            // portrait jammed under the slate's top rim; kept square, 24 px under the rim in landscape. The stone's own
+            // sprite (WrldzPresentation.NaviForTeam of the same team) is the portrait.
+            if (box.Find("Navi") is RectTransform stoneNavi)
+            {
+                var spr = stoneNavi.TryGetComponent(out Image naviImg) ? naviImg.sprite : null;
+                stoneNavi.gameObject.SetActive(false);
+                var acc = AppSession.Ensure().Account;
+                var team = (KuribohTeam)(acc?.progress?.kuribohTeam ?? 0);
+                BootCzNaviMedal(box, "NaviMedal", spr, BootCzTeamTint(team), land ? 0.40f : 0.36f, 0.772f,
+                    land ? 0.60f : 0.64f, 0.962f, .6f);
+            }
+
             // q9o2: lit glass, its words in the display gold: a gold plate beside CONTINUE read as a second call to action
             var eraz = BootCzBox(box, "Eraz", 0.06f, 0.670f, 0.94f, 0.750f);
             FlowChrome.FlowCzPlate(eraz, CosmosPlate.Style.Glass, 10f * k, k, "Plate").Lit = true;
@@ -655,15 +912,20 @@ namespace WRLDZ.UI
             Fx(BootCzTilesIn(tiles));
 
             // the rules are reference, not ceremony: a quiet chamfered well in the slate (q9o2: its gold rim at .7, clear of
-            // the tile row above it), the stone's body line inside it
-            var well = BootCzBox(box, "Rules", 0.05f, 0.155f, 0.95f, land ? 0.385f : 0.255f);
+            // the tile row above it), the stone's body line inside it. q9o3: the words centred down the well (they hugged its
+            // top over ~55 px of bare glass); landscape fits the well to its three lines and lifts CONTINUE off the slate's
+            // inner hairline (6 px over it), 32 px under the well
+            var well = BootCzBox(box, "Rules", 0.05f, land ? 0.20f : 0.155f, 0.95f, land ? 0.38f : 0.255f);
             FlowChrome.FlowCzPlate(well, CosmosPlate.Style.Glass, 10f * k, k, "Plate").color = new Color(1f, 1f, 1f, .7f);
             if (box.Find("B") is RectTransform body)
             {
                 body.SetParent(well, false);
                 FlowChrome.Place(body, 0.03f, 0.06f, 0.97f, 0.94f);
+                if (body.TryGetComponent(out Text bodyText)) bodyText.alignment = TextAnchor.MiddleLeft;
                 if (body.TryGetComponent(out FlowCzText bodyFit)) bodyFit.Refit();
             }
+
+            if (land) BootCzPlace(box, "Next", 0.15f, 0.035f, 0.85f, 0.15f);
         }
 
         /// <summary>The gift tiles arrive one at a time, each throwing a little Millennium gold (GiftTilesCo's beat).</summary>
@@ -748,6 +1010,63 @@ namespace WRLDZ.UI
                     Burst((RectTransform)chips[idx].transform, 14, UiEmberField.Kind.Ember, tint);
                 });
             }
+        }
+    }
+
+    /// <summary>
+    /// q9o3 (the Prologue's window, under its chamfer-shaped stencil Mask): a masked graphic renders with a stencil COPY of its
+    /// material (StencilMaterial.Add copies it once and hands the same copy back on every later rebuild), while the sky
+    /// graphics (stars, nebula, cracks) write their live values to their own materials only, from LateUpdate: the stage
+    /// scale and window size (_Rect), the window's centre (_Origin) and its aspect (_Aspect). Unsynced, the copy keeps the
+    /// first frame's, taken while the step's stagger held the slate at .82 (the stars then filled only the middle 82 % of
+    /// the window) or before the sky's first LateUpdate, and never follows a resize or rotation. After every other
+    /// LateUpdate (the canvases rebuild after it), each of those values the copy lacks is carried over; nothing else is
+    /// touched (the copy's stencil state stays its own). No allocation per frame.
+    /// </summary>
+    [DefaultExecutionOrder(32000)]
+    public sealed class BootCzSkySync : MonoBehaviour
+    {
+        static readonly int RectId = Shader.PropertyToID("_Rect");
+        static readonly int OriginId = Shader.PropertyToID("_Origin");
+        static readonly int AspectId = Shader.PropertyToID("_Aspect");
+
+        readonly System.Collections.Generic.List<CosmosGraphic> _graphics = new();
+        int _children = -1;
+
+        void LateUpdate()
+        {
+            // the cracks are re-built as the window's own children (BootCzSkipCracks): a new count, a new list
+            var n = transform.childCount;
+            if (n != _children)
+            {
+                _children = n;
+                GetComponentsInChildren(true, _graphics);
+            }
+
+            for (var i = 0; i < _graphics.Count; i++)
+            {
+                var g = _graphics[i];
+                if (g == null || !g.isActiveAndEnabled) continue;
+                var src = g.material;
+                var cr = g.canvasRenderer;
+                if (src == null || cr == null || cr.materialCount < 1) continue;
+                var dst = cr.GetMaterial(0);
+                if (dst == null || dst == src) continue;
+                Carry(src, dst, RectId);
+                Carry(src, dst, OriginId);
+                if (src.HasProperty(AspectId) && dst.HasProperty(AspectId))
+                {
+                    var a = src.GetFloat(AspectId);
+                    if (!Mathf.Approximately(a, dst.GetFloat(AspectId))) dst.SetFloat(AspectId, a);
+                }
+            }
+        }
+
+        static void Carry(Material src, Material dst, int id)
+        {
+            if (!src.HasProperty(id) || !dst.HasProperty(id)) return;
+            var v = src.GetVector(id);
+            if (v != dst.GetVector(id)) dst.SetVector(id, v);
         }
     }
 }
