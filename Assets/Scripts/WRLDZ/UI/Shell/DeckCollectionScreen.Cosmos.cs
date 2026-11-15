@@ -364,12 +364,22 @@ namespace WRLDZ.UI.Shell
             var body = hall.BodyWell;
             var strip = body != null ? body.Find("Placeholder") : null;
             if (strip == null) return;
-            var plate = HallCzPlate(strip, "HallCz_Plate", CosmosPlate.Style.Glass, 6f, 1.4f);
+            // q9o4: the strip's glass and gold rim without the slates' inner hairline (its 11 px caps sat 2 px off two
+            // hairlines in a 21 px strip and read cramped)
+            var plate = HallCzStripPlateOn(strip);
             HallCzOff(strip);
             // q9o3: landscape's strip starts 2 px under the thumb band's capsules, its top rim one doubled line with their
-            // bottom rims: its plate's top comes down to leave a clear gap, the words and the mark centred in it again
+            // bottom rims: its plate's top comes down to leave a clear gap, the words and the mark centred in it again;
+            // q9o4: that cost the strip 6 px of height: its plate's bottom goes down toward the stage's edge to win it back
+            // (24 px, 6 px kept clear of the edge), the 8 px gap above unchanged
             var drop = HallCzClearBelow(st, strip, 8f, 20f);
-            if (plate != null) plate.rectTransform.offsetMax = new Vector2(plate.rectTransform.offsetMax.x, -drop);
+            var grow = HallCzGrowBelow(st, strip, drop, 24f, 6f);
+            if (plate != null)
+            {
+                plate.rectTransform.offsetMax = new Vector2(plate.rectTransform.offsetMax.x, -drop);
+                plate.rectTransform.offsetMin = new Vector2(plate.rectTransform.offsetMin.x, -grow);
+            }
+
             var tt = body.Find("PlaceholderText");
             if (tt == null || !tt.TryGetComponent(out Text t)) return;
             var ph = st.Hall.Spec.D("ph5");
@@ -383,7 +393,7 @@ namespace WRLDZ.UI.Shell
             var track = st.Hall.Spec.Land ? .4f : 1.2f;
             HallCzCaption(t, size, new Color(HallCzQuiet.r, HallCzQuiet.g, HallCzQuiet.b, .8f), track);
             var dsz = Mathf.Round(size * .8f);
-            lr.y += drop * .5f;
+            lr.y += (drop + grow) * .5f;
             var dia = new Rect(lr.x, lr.center.y - dsz * .5f, dsz, dsz);
             var tr = new Rect(dia.xMax + 6f, lr.y, Mathf.Max(20f, r.xMax - dia.xMax - 12f), lr.height);
             MenuV6Layout.Place(t.rectTransform, tr, hall.StageRect);
@@ -421,6 +431,36 @@ namespace WRLDZ.UI.Shell
             if (float.IsNegativeInfinity(above)) return 0f;
             var need = gap - (s.y - above);
             return need <= 0f ? 0f : Mathf.Min(need, Mathf.Max(0f, s.height - minHeight));
+        }
+
+        /// <summary>q9o4: how far <paramref name="strip"/>'s plate may reach below the strip (stage px) to stand
+        /// <paramref name="height"/> tall again after its top came down by <paramref name="drop"/>, keeping
+        /// <paramref name="margin"/> px clear of the stage's bottom edge (0 when it is tall enough already).</summary>
+        static float HallCzGrowBelow(State st, Transform strip, float drop, float height, float margin)
+        {
+            var hall = st.Hall.Hall;
+            if (!(strip is RectTransform srt)) return 0f;
+            var s = HallCzStageOf(srt, hall.StageRect);
+            var want = height - (s.height - drop);
+            if (want <= 0f) return 0f;
+            return Mathf.Clamp(want, 0f, Mathf.Max(0f, hall.StageRect.yMax - margin - s.yMax));
+        }
+
+        /// <summary>q9o4: the placeholder strip's plate (<see cref="HallCzStripPlate"/>), a first child stretched over the strip
+        /// (no raycast, out of layout); a re-call returns the same plate.</summary>
+        static HallCzStripPlate HallCzStripPlateOn(Transform strip)
+        {
+            var t = strip.Find("HallCz_Strip");
+            if (t != null && t.TryGetComponent(out HallCzStripPlate had)) return had;
+            var go = new GameObject("HallCz_Strip", typeof(RectTransform), typeof(CanvasRenderer), typeof(HallCzStripPlate),
+                typeof(LayoutElement));
+            go.transform.SetParent(strip, false);
+            go.transform.SetAsFirstSibling();
+            go.GetComponent<LayoutElement>().ignoreLayout = true;
+            var p = go.GetComponent<HallCzStripPlate>();
+            p.raycastTarget = false;
+            HallCzStretch(p.rectTransform, 0f);
+            return p;
         }
 
         // ------------------------------------------------------------------ the editor (BuildHallEditor, every rebuild)
@@ -1112,11 +1152,11 @@ namespace WRLDZ.UI.Shell
         }
 
         /// <summary>A card's name under its tile, fitted again in the caption face (the stone fitted and cut it in Cairo) by the
-        /// stone's own rule (HallDecorator.Pool): the same name, shrunk toward the card's width + 8 but never under 12 px, then
-        /// ellipsized past width + 10; a name over 23 characters keeps the page's .lg tracking. Unlike the stone, a long name
-        /// may shrink below the .lg size in portrait (20 px there: Marcellus SC is wider than Cairo, and an ellipsis at 20
-        /// would cut names the stone showed whole). Size and tracking are set from the slot before every fit, so the fit
-        /// never compounds.</summary>
+        /// stone's own rule (HallDecorator.Pool) but inside the tile (q9o4): the same name, shrunk toward the card's width less
+        /// 4 px but never under 12 px, then ellipsized; a name over 23 characters keeps the page's .lg tracking. Unlike the
+        /// stone, a long name may shrink below the .lg size in portrait (20 px there: Marcellus SC is wider than Cairo, and an
+        /// ellipsis at 20 would cut names the stone showed whole). Size and tracking are set from the slot before every fit,
+        /// so the fit never compounds.</summary>
         static void HallCzCardName(State st, Transform c, Text t)
         {
             var spec = st.Hall.Spec;
@@ -1129,9 +1169,13 @@ namespace WRLDZ.UI.Shell
             HallCzCaption(t, size, HallCzQuiet, track);
             CzKit.FigureFace(t);
             var w = spec.Grid.Count > 0 ? spec.Grid[0].width : spec.GridCw;
-            TextFx.FitWidth(t, w + 8f, 12);
-            while (HallCzLineWidth(t) > w + 10f && t.text.Length > 4)
-                t.text = t.text.Substring(0, t.text.Length - 2).TrimEnd() + "…";
+            // q9o4: the name stays inside its tile (the stone let it run 4-5 px past each side: in the last column it touched
+            // the House of Life's chamfer hairline): fitted to the tile's width less the keyline's overhang and a pixel of air
+            // each side, then cut (no dangling comma or dash before the ellipsis)
+            var box = Mathf.Max(8f, w - 4f);
+            TextFx.FitWidth(t, box, 12);
+            while (HallCzLineWidth(t) > box && t.text.Length > 4)
+                t.text = t.text.Substring(0, t.text.Length - 2).TrimEnd(' ', ',', '-') + "…";
         }
 
         /// <summary>The size a word fits <paramref name="width"/> at, fitted down from <paramref name="size"/> with
@@ -1942,6 +1986,66 @@ namespace WRLDZ.UI.Shell
             {
                 if (Plate != null) Plate.Lit = Press != null && Press.color.a > .08f;
             }
+        }
+
+        /// <summary>q9o4: the placeholder strip's plate: CosmosPlate's glass (its fill gradient, the gold filament rim, the same
+        /// chamfer rule) without the inner hairline a slate draws 4 px inside its rim, which a strip of one small caption line
+        /// has no room for. Only <c>color.a</c> is read, as on CosmosPlate.</summary>
+        sealed class HallCzStripPlate : MaskableGraphic
+        {
+            public float Chamfer = 6f;
+            public float RimPx = 1.4f;
+            static readonly List<Vector2> Outer = new(8);
+            static readonly List<Vector2> Inner = new(8);
+
+            protected override void OnPopulateMesh(VertexHelper vh)
+            {
+                vh.Clear();
+                var r = rectTransform.rect;
+                if (r.width < 2f || r.height < 2f) return;
+                var a = color.a;
+                var top = CosmosPaint.GlassFill;
+                var low = CosmosPaint.GlassFillLow;
+                Outline(r, Chamfer, Outer);
+                vh.AddVert(r.center, Mul(Color.Lerp(low, top, .5f), a), Vector2.zero);
+                foreach (var p in Outer)
+                    vh.AddVert(p, Mul(Color.Lerp(low, top, Mathf.InverseLerp(r.yMin, r.yMax, p.y)), a), Vector2.zero);
+                for (var i = 0; i < Outer.Count; i++) vh.AddTriangle(0, 1 + i, 1 + (i + 1) % Outer.Count);
+                var w = RimPx;
+                Outline(new Rect(r.xMin + w, r.yMin + w, r.width - 2f * w, r.height - 2f * w), Mathf.Max(0f, Chamfer - w * .4f), Inner);
+                var rim = Mul(CosmosPaint.Rim, a);
+                var b = vh.currentVertCount;
+                for (var n = 0; n < Outer.Count; n++)
+                {
+                    vh.AddVert(Outer[n], rim, Vector2.zero);
+                    vh.AddVert(Inner[n], rim, Vector2.zero);
+                }
+
+                for (var n = 0; n < Outer.Count; n++)
+                {
+                    var a0 = b + n * 2;
+                    var a1 = b + ((n + 1) % Outer.Count) * 2;
+                    vh.AddTriangle(a0, a1, a1 + 1);
+                    vh.AddTriangle(a1 + 1, a0 + 1, a0);
+                }
+            }
+
+            /// <summary>CosmosPlate's chamfered outline: eight corners, the cut capped at 30 % of the short side.</summary>
+            static void Outline(Rect r, float c, List<Vector2> o)
+            {
+                o.Clear();
+                c = Mathf.Min(c, Mathf.Min(r.width, r.height) * .3f);
+                o.Add(new Vector2(r.xMin + c, r.yMin));
+                o.Add(new Vector2(r.xMax - c, r.yMin));
+                o.Add(new Vector2(r.xMax, r.yMin + c));
+                o.Add(new Vector2(r.xMax, r.yMax - c));
+                o.Add(new Vector2(r.xMax - c, r.yMax));
+                o.Add(new Vector2(r.xMin + c, r.yMax));
+                o.Add(new Vector2(r.xMin, r.yMax - c));
+                o.Add(new Vector2(r.xMin, r.yMin + c));
+            }
+
+            static Color32 Mul(Color c, float a) => new Color(c.r, c.g, c.b, c.a * a);
         }
 
         /// <summary>The header lines' universe colours, mapped from the colour the Stone sets (a no-op write while it stands)

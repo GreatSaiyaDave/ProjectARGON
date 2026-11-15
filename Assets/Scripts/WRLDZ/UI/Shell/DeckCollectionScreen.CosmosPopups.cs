@@ -123,8 +123,67 @@ namespace WRLDZ.UI.Shell
             g.alpha = quiet ? PopCzHushAlpha : 1f;
         }
 
-        /// <summary>A quiet control's alpha (the band under a popup, the tab row under the deck switcher).</summary>
+        /// <summary>A quiet control's alpha (the tab row under the deck switcher; a band control without a universe plate).</summary>
         const float PopCzHushAlpha = .35f;
+
+        /// <summary>q9o4: the dim ink over a quiet band control (linear blending: .62 of ink leaves its words about as bright
+        /// as the old .35 group fade did over the dark sky).</summary>
+        const float PopCzHushInkAlpha = .62f;
+
+        /// <summary>
+        /// q9o4: a thumb-band control (FILTER, SORT, DRAW 5, ⋯, SAVE) at rest under a popup. The q9o3 group fade took the plate's
+        /// fill down with its words, so the capsules and SAVE turned see-through (the sky's lanes and a Tesla crack inside them,
+        /// SAVE's words pale grey on dull gold). Now the plate keeps its fill and a layer of the universe's dim ink cut to the
+        /// plate's own outline (its rect and corner cut) lies over the control as its last child: words, icon, badge, rim and
+        /// fill dim together, nothing behind shows through. Off again, the layer goes off: the control is exactly as it was.
+        /// A control without the hall chrome's plate keeps the group fade.
+        /// </summary>
+        static void PopCzHushBand(Transform t, bool quiet)
+        {
+            if (t == null) return;
+            var plateT = t.Find("HallCz_Plate") as RectTransform;
+            var old = t.Find("PopCzHushInk");
+            PopCzSolid ink = null;
+            if (old != null) old.TryGetComponent(out ink);
+            if (plateT == null || !plateT.TryGetComponent(out CosmosPlate plate))
+            {
+                if (ink != null) ink.gameObject.SetActive(false);
+                PopCzHush(t, quiet);
+                return;
+            }
+
+            if (!quiet)
+            {
+                if (ink != null && ink.gameObject.activeSelf) ink.gameObject.SetActive(false);
+                return;
+            }
+
+            if (ink == null)
+            {
+                var go = new GameObject("PopCzHushInk", typeof(RectTransform), typeof(CanvasRenderer), typeof(PopCzSolid),
+                    typeof(LayoutElement));
+                go.transform.SetParent(t, false);
+                go.GetComponent<LayoutElement>().ignoreLayout = true;
+                ink = go.GetComponent<PopCzSolid>();
+                ink.raycastTarget = false;
+                SanctuaryPainted.Tag(ink, "DeckPopupCosmos");
+            }
+
+            // the plate's own rect and cut (HallCzPlate stretches it; read it anyway, should that change)
+            var rt = ink.rectTransform;
+            rt.anchorMin = plateT.anchorMin;
+            rt.anchorMax = plateT.anchorMax;
+            rt.pivot = plateT.pivot;
+            rt.offsetMin = plateT.offsetMin;
+            rt.offsetMax = plateT.offsetMax;
+            rt.localScale = Vector3.one;
+            ink.Chamfer = plate.Chamfer;
+            var d = CosmosPaint.DimInk;
+            ink.color = new Color(d.r, d.g, d.b, PopCzHushInkAlpha);
+            ink.transform.SetAsLastSibling();
+            ink.gameObject.SetActive(true);
+            ink.SetVerticesDirty();
+        }
 
         /// <summary>P5 hook (HallBuildPersistent's end): the watcher that dresses what BodyHost gains without a hook of its own
         /// (the card action menu). Attached while the universe is up; it dresses only once the hall decided the universe.</summary>
@@ -219,7 +278,8 @@ namespace WRLDZ.UI.Shell
                 if (h.InspectSheet != null) PopCzSnapSheet(st, h.InspectSheet.Root, h.Spec.Inspect);
                 // a banlist tag ("  ·  Limited") needs a face with the middle dot
                 PopCzGlyphSafe(h.InspName);
-                // the +1's route word follows the card (MAIN / EXTRA / SIDE): the pair is centred again
+                // the +1's route word follows the card (MAIN / EXTRA / SIDE): the pair is centred again (q9o4: and lettered
+                // again first if it is not in the universe's faces)
                 PopCzPlusWords(h, PopCzPort(st));
                 // "· owned n" right after the type line as it measures now (ShowHallInspect spaced it by the stone's tracking)
                 if (h.InspType != null && h.InspOwned != null)
@@ -259,7 +319,7 @@ namespace WRLDZ.UI.Shell
                         PopCzTray(st, root, port);
                         break;
                     case "LeaveGuard":
-                        PopCzGuard(root, port);
+                        PopCzGuard(st, root, port);
                         break;
                     case "ActionDim":
                         PopCzDimOf(root);
@@ -297,16 +357,80 @@ namespace WRLDZ.UI.Shell
             var lift = 0f;
             var well = st.Hall.Hall.BodyWell;
             if (well != null && well.Find("Safe_band") is RectTransform bb) lift = Mathf.Max(0f, bb.anchoredPosition.y);
+            var chamfer = 22f;
             if (bar.width > 0f)
-                MenuV6Layout.Place(sheet, new Rect(bar.x, bar.y - lift - 16f - hgt, spec.Land ? 420f : 560f, hgt), st.Hall.Hall.StageRect);
+            {
+                var r = new Rect(bar.x, bar.y - lift - 16f - hgt, spec.Land ? 420f : 560f, hgt);
+                r = PopCzContextRect(st, host.parent, r, bar.y - lift, ref chamfer);
+                MenuV6Layout.Place(sheet, r, st.Hall.Hall.StageRect);
+                PopCzContextLabels(st, host, sheet);
+            }
             else rowH = Mathf.Max(24f, (sheet.rect.height - pad * 2f - (n - 1) * gap) / n);   // no band: the rows share the sheet
 
-            if (sheet.TryGetComponent(out Image img)) PopCzPanel(img, 22f);
+            if (sheet.TryGetComponent(out Image img)) PopCzPanel(img, chamfer);
             var size = CosmosPaint.RowSize(port);
             for (var i = 0; i < rows.Count; i++)
             {
                 PopCzPinTop((RectTransform)rows[i].transform, pad, pad + i * (rowH + gap), rowH);
                 PopCzChip(rows[i], PopCzLookOf(rows[i]), size);
+            }
+        }
+
+        /// <summary>
+        /// q9o4: the deck menu's rect against the slab it sits over (stage px, <paramref name="r"/> its rect above the thumb
+        /// band, <paramref name="bandTop"/> the band's top): a slab of the hall it overlaps (the altar, the House of Life)
+        /// whose left edge lies within 24 px of the menu's takes the menu's left edge onto its own, and its bottom too when
+        /// that lies within 24 px and stays 12 px over the band, with the slab's corner cut (26) so the corner is one
+        /// (portrait: the menu's rim ran 16 px inside the House's for its whole height, the two bottom-left cuts merged into a
+        /// thick wedge, its bottom 8 px under the House's; landscape: 14 px inside the altar's).
+        /// </summary>
+        static Rect PopCzContextRect(State st, Transform phase, Rect r, float bandTop, ref float chamfer)
+        {
+            var h = st.Hall;
+            var stage = h.Hall.StageRect;
+            foreach (var n in new[] { "HallCz_House", "HallCz_Altar" })
+            {
+                if (phase == null || phase.Find(n) is not RectTransform rt) continue;
+                var s = PopCzStageOf(rt, stage);
+                if (s.width <= 0f || s.yMax <= r.yMin + 40f || s.yMin >= r.yMax || s.xMax <= r.xMin || s.xMin >= r.xMax) continue;
+                if (Mathf.Abs(s.xMin - r.xMin) > 24f) continue;
+                r = Rect.MinMaxRect(s.xMin, r.yMin, r.xMax, r.yMax);
+                if (Mathf.Abs(s.yMax - r.yMax) <= 24f && s.yMax <= bandTop - 12f)
+                {
+                    r = new Rect(r.x, s.yMax - r.height, r.width, r.height);
+                    chamfer = 26f;   // HallCzSlab's
+                }
+
+                break;
+            }
+
+            return r;
+        }
+
+        /// <summary>
+        /// q9o4: the EXTRA / SIDE count lines the deck menu ends inside (landscape: the opaque menu cut "SIDE 0/15" after
+        /// "SIDE 0", a stray "/15" beside its rim) go clear while it is open and come back as they were when it closes
+        /// (<see cref="PopCzHideHold"/> on its root). A line it covers whole or not at all stays. (Ending the menu before the
+        /// line would have opened half of the altar's fifth card column beside it instead.)
+        /// </summary>
+        static void PopCzContextLabels(State st, Transform root, RectTransform sheet)
+        {
+            var hall = st?.Hall?.Hall;
+            if (hall == null || root == null || sheet == null) return;
+            var m = DeckFlight.StageRectOf(hall, sheet);
+            if (m.width <= 0f || m.height <= 0f) return;
+            foreach (var lab in new[] { st.SideCountLab, st.ExtraCountLab })
+            {
+                if (lab == null || !lab.isActiveAndEnabled || string.IsNullOrEmpty(lab.text)) continue;
+                var lr = DeckFlight.StageRectOf(hall, lab.rectTransform);
+                if (lr.width <= 0f || lr.yMax <= m.yMin || lr.yMin >= m.yMax) continue;
+                // the words' own span in the line's box (its alignment), measured as drawn
+                var w = Mathf.Min(lr.width, PopCzWidth(lab) * (lr.width / Mathf.Max(1f, lab.rectTransform.rect.width)));
+                var x0 = lr.xMin + (lr.width - w) * ((int)lab.alignment % 3) * .5f;
+                var x1 = x0 + w;
+                if (x1 <= m.xMin || x0 >= m.xMax) continue;   // clear of it
+                if (x0 >= m.xMin && x1 <= m.xMax && lr.yMin >= m.yMin && lr.yMax <= m.yMax) continue;   // under it whole
+                UiFoundation.GetOrAdd<PopCzHideHold>(root.gameObject).Hide(lab.gameObject);
             }
         }
 
@@ -392,6 +516,7 @@ namespace WRLDZ.UI.Shell
 
             var cap = Mathf.RoundToInt(CosmosPaint.CaptionSize(port) * .7f * Mathf.Min(s, 1.4f));
             var cut = 8f * Mathf.Min(s, 1.5f);
+            var names = new List<Text>();
             foreach (var cell in PopCzKids(grid))
             {
                 if (!cell.TryGetComponent(out Button b) || !cell.TryGetComponent(out Image face)) continue;
@@ -410,8 +535,89 @@ namespace WRLDZ.UI.Shell
                 // the label inside the rim and its inner line, lifted off the bottom one (it ran over both)
                 FloatingPanel.Place(name.rectTransform, .09f, .05f, .91f, .30f);
                 PopCzSub(name, cap, on);
-                DuelTextFit.Attach(name, cap, Mathf.Max(8, Mathf.RoundToInt(cap * .6f)));
+                names.Add(name);
             }
+
+            // q9o4: the labels in one caption style at one size. The tiles' words came in three cases (the strategies as
+            // written, "Deck"; the attributes in capitals, "DARK"; the types as their ids, "dragon"), which the caption face's
+            // small caps set as three looks, and each fitted its own size ("wingedbeast" 12 among 15s). Every label takes the
+            // strategies' case (an initial capital, the rest small caps; a short acronym, "OTK", as it is) and the size the
+            // widest one fits at, in the label box the grid's cells now have
+            var box = (g != null ? g.cellSize.x : 0f) * (.91f - .09f);
+            PopCzCellLabels(names, cap, box);
+            // q9o4: CHOOSE DECK ICON over the grid's centre (it sat centred in the stone's left box, 240 px off it)
+            PopCzIconsTitle(sheet, sr.width);
+        }
+
+        /// <summary>q9o4: the icon cells' labels (see <see cref="PopCzIcons"/>): one case rule, one size (the largest at which
+        /// every label fits <paramref name="box"/> px, from <paramref name="cap"/> down to 60 % of it), no per-label fitter.</summary>
+        static void PopCzCellLabels(List<Text> names, int cap, float box)
+        {
+            if (names.Count == 0) return;
+            var floor = Mathf.Max(8, Mathf.RoundToInt(cap * .6f));
+            var size = cap;
+            foreach (var t in names)
+            {
+                t.text = PopCzCaptionCase(t.text);
+                var w = box > 1f ? box : t.rectTransform.rect.width;
+                if (w <= 1f) continue;
+                var sp = t.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing : 0f;
+                var n = (t.text ?? "").Length;
+                while (size > floor && PopCzMeasure(t, t.text, size) + sp * n > w - 4f) size--;
+            }
+
+            foreach (var t in names)
+            {
+                if (t.TryGetComponent(out DuelTextFit fit)) UnityEngine.Object.DestroyImmediate(fit);
+                t.resizeTextForBestFit = false;
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                t.fontSize = size;
+                if (t.TryGetComponent(out InkKeyline key))
+                    key.Set(AnimeType.Ink, Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, size / 18f)));
+            }
+        }
+
+        /// <summary>A label in the strategies' case: an initial capital and the rest small (the caption face's small caps); a word of
+        /// three letters or fewer written in capitals is an acronym and stays. The letters are the label's own.</summary>
+        static string PopCzCaptionCase(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            if (s.Length <= 3 && s == s.ToUpperInvariant()) return s;
+            return s.Substring(0, 1).ToUpperInvariant() + s.Substring(1).ToLowerInvariant();
+        }
+
+        /// <summary>q9o4: the picker's title centred on the sheet's middle line (the grid is centred in the scroll, the scroll in
+        /// the sheet), its box the lettered words' width; pushed left only as far as it must stay 16 px clear of DONE.</summary>
+        static void PopCzIconsTitle(RectTransform sheet, float sheetW)
+        {
+            if (sheet == null || sheetW <= 1f) return;
+            Text title = null;
+            RectTransform done = null;
+            foreach (var c in PopCzKids(sheet))
+            {
+                if (title == null && c.TryGetComponent(out Text t)) title = t;
+                else if (c.name == "DONE" && c is RectTransform d) done = d;
+            }
+
+            if (title == null) return;
+            var rt = title.rectTransform;
+            var half = (PopCzWidth(title) + PopCzOver(title) + 24f) * .5f / sheetW;
+            var lo = rt.anchorMin.x;
+            var hi = done != null ? done.anchorMin.x - 16f / sheetW : rt.anchorMax.x;
+            float x0 = .5f - half, x1 = .5f + half;
+            if (x1 > hi)
+            {
+                x0 -= x1 - hi;
+                x1 = hi;
+            }
+
+            x0 = Mathf.Max(x0, lo);
+            if (x1 - x0 <= 0f) return;
+            rt.anchorMin = new Vector2(x0, rt.anchorMin.y);
+            rt.anchorMax = new Vector2(x1, rt.anchorMax.y);
+            rt.offsetMin = new Vector2(0f, rt.offsetMin.y);
+            rt.offsetMax = new Vector2(0f, rt.offsetMax.y);
+            title.alignment = TextAnchor.MiddleCenter;
         }
 
         /// <summary>
@@ -485,7 +691,11 @@ namespace WRLDZ.UI.Shell
 
         /// <summary>q9o3: a popup sheet whose top edge sat on the House of Life's search band (landscape RENAME DECK: the
         /// slate's top rim 302 on the band's bottom rim 312, the two gold lines merged, then split where the slate's corner cut
-        /// dropped) moves down to 16 px under the band, its height kept (16 px apart, two rims read as two).</summary>
+        /// dropped) clears the band. q9o4: q9o3 moved the whole sheet 26 px down, so its top rim lay on the quick chips' top
+        /// rims, a strip of the MAIN row's name bars showed above it and its bottom rim cut the next pool row's badges in
+        /// half: only its top edge comes down now, to 4 px under the band's bottom rim (two rims, a dark line between), the
+        /// bottom stays where it was; a trim over a tenth of the sheet is not made (the sheet stays as built). Its parts are
+        /// placed by fractions and shrink with it (a few per cent).</summary>
         static void PopCzClearOfSearch(State st, Transform phase, RectTransform sheet)
         {
             if (phase == null || sheet == null || phase.Find("HallCz_Search") is not RectTransform band) return;
@@ -494,7 +704,10 @@ namespace WRLDZ.UI.Shell
             var sr = PopCzStageOf(sheet, stage);
             if (b.width <= 0f || sr.width <= 0f || b.xMax <= sr.xMin || b.xMin >= sr.xMax) return;
             if (sr.yMin < b.yMin - 4f || sr.yMin > b.yMax + 12f) return;   // its top is not on the band
-            MenuV6Layout.Place(sheet, new Rect(sr.x, b.yMax + 16f, sr.width, sr.height), stage);
+            var top = b.yMax + 4f;
+            var trim = top - sr.yMin;
+            if (trim <= 0f || trim > sr.height * .1f) return;
+            MenuV6Layout.Place(sheet, Rect.MinMaxRect(sr.xMin, top, sr.xMax, sr.yMax), stage);
         }
 
         /// <summary>A popup sheet whose bottom edge ran through the hall's match line ("6,210 of 6,210 · A–Z" cut in half under
@@ -846,7 +1059,7 @@ namespace WRLDZ.UI.Shell
         /// <summary>DECK INCOMPLETE as the duel's leave confirm (DuelUI.CosmosLeaveConfirm): the slate with its window of the
         /// universe, opaque, over the universe's dim; STAY the gold CTA, REVERT & LEAVE / & SWITCH the carnelian plate, in a
         /// band a universe capsule tall.</summary>
-        static void PopCzGuard(Transform root, bool port)
+        static void PopCzGuard(State st, Transform root, bool port)
         {
             root.TryGetComponent(out Image dim);
             var sheet = root.Find("Sheet");
@@ -889,6 +1102,204 @@ namespace WRLDZ.UI.Shell
                     rt.anchorMax = new Vector2(rt.anchorMax.x, 0f);
                     rt.offsetMin = new Vector2(rt.offsetMin.x, pad);
                     rt.offsetMax = new Vector2(rt.offsetMax.x, pad + bandH);
+                }
+            }
+
+            if (sheet is RectTransform srt)
+            {
+                try { PopCzGuardCracks(srt); }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[WRLDZ MenuV6] deck guard cracks refit skipped: " + ex.Message);
+                }
+
+                PopCzGuardBadges(st, root, srt);
+            }
+        }
+
+        /// <summary>
+        /// q9o4: the guard slate's window of the universe (CosmosPaint.SlateSky) grows two small Tesla cracks from its sides at
+        /// fixed places (.16 and .84 of its height). On DECK INCOMPLETE they ran into the "D" of the title (portrait) and ended
+        /// at REVERT &amp; LEAVE's top-right corner (both plans). For this slate only they are grown again from the same sides,
+        /// same seed, width, arms and timing, at the first place (nearest the old one, the longest reach first) whose every
+        /// branch keeps clear of the title's words, the body's lines and the two buttons; a side with no such place has none.
+        /// </summary>
+        static void PopCzGuardCracks(RectTransform sheet)
+        {
+            var clip = sheet.Find("SlateSky") as RectTransform;
+            var old = clip != null ? clip.Find("TeslaCracks") : null;
+            if (old == null) return;
+            var cr = clip.rect;
+            float w = cr.width, h = cr.height;
+            if (w < 32f || h < 32f) return;   // a window not laid out: SlateSky's own fallback stays
+            var sh = CosmosShaders.Get(TeslaCracks.ShaderName);
+            if (sh == null) return;
+
+            // the keep-outs in the window's stage px (x right, y down), each with its margin: a crack ends 40 px before the
+            // words it points at (one ending just short of the "D" still read as running into it), 24 px round the buttons
+            var keep = new List<Rect>();
+            var texts = 0;
+            foreach (var c in PopCzKids(sheet))
+            {
+                if (c.TryGetComponent(out Text t) && t.enabled)
+                {
+                    var r = PopCzWordsIn(t, clip, texts++ > 0);
+                    if (r.width > 0f) keep.Add(Rect.MinMaxRect(r.xMin - 40f, r.yMin - 14f, r.xMax + 40f, r.yMax + 14f));
+                }
+                else if (c.TryGetComponent(out Button _) && c is RectTransform brt)
+                    keep.Add(PopCzOut(PopCzWindowRect(brt, clip), 24f));
+            }
+
+            const int seed = TeslaCracks.Seed + 17;   // SlateSky's
+            var lens = new[] { .26f, .20f, .15f };   // SlateSky's reach first (left .26, right .24 of the width)
+            var rLens = new[] { .24f, .20f, .15f };
+            var lYs = new[] { .16f, .22f, .28f, .34f, .40f, .46f, .52f, .58f, .10f };
+            var rYs = new[] { .84f, .78f, .72f, .66f, .60f, .54f, .48f, .90f };
+            var lHs = new[] { 14f, 4f, -8f };
+            var rHs = new[] { 194f, 184f, 172f };
+            var terms = new List<TeslaCracks.Terminal>();
+            var t1 = default(TeslaCracks.Terminal);
+            var have1 = false;
+            foreach (var len in lens)
+            {
+                foreach (var fy in lYs)
+                {
+                    foreach (var hd in lHs)
+                    {
+                        var t = new TeslaCracks.Terminal(0f, h * fy, hd, w * len, 13f, 2, 0f);
+                        if (!PopCzCracksClear(TeslaCracks.Build(new[] { t }, seed, false), 0, keep)) continue;
+                        t1 = t;
+                        have1 = true;
+                        break;
+                    }
+
+                    if (have1) break;
+                }
+
+                if (have1) break;
+            }
+
+            if (have1) terms.Add(t1);
+            // the right side's branches follow the left's in the one random stream (as SlateSky built them): tried with it
+            var first = have1 ? TeslaCracks.Build(new[] { t1 }, seed, false).Count : 0;
+            var done2 = false;
+            foreach (var len in rLens)
+            {
+                foreach (var fy in rYs)
+                {
+                    foreach (var hd in rHs)
+                    {
+                        var t = new TeslaCracks.Terminal(w, h * fy, hd, w * len, 12f, 2, .12f);
+                        var pair = have1 ? new[] { t1, t } : new[] { t };
+                        if (!PopCzCracksClear(TeslaCracks.Build(pair, seed, false), first, keep)) continue;
+                        terms.Add(t);
+                        done2 = true;
+                        break;
+                    }
+
+                    if (done2) break;
+                }
+
+                if (done2) break;
+            }
+
+            old.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(old.gameObject);
+            if (terms.Count > 0)
+                TeslaCracks.CreateWith(clip, sh, new Rect(0f, 0f, w, h), terms.ToArray(), seed, !WrldzTheme.BatterySaver);
+        }
+
+        /// <summary>Every branch from index <paramref name="from"/> on keeps out of the keep-outs (its points and the middles of
+        /// its segments, each widened by the branch's half width).</summary>
+        static bool PopCzCracksClear(List<TeslaCracks.Branch> branches, int from, List<Rect> keep)
+        {
+            for (var i = from; i < branches.Count; i++)
+            {
+                var b = branches[i];
+                for (var k = 0; k < b.P.Count; k++)
+                {
+                    var r = b.W[k] * .5f + 2f;
+                    if (PopCzHits(b.P[k], r, keep)) return false;
+                    if (k > 0 && PopCzHits((b.P[k] + b.P[k - 1]) * .5f, r, keep)) return false;
+                }
+            }
+
+            return true;
+        }
+
+        static bool PopCzHits(Vector2 p, float r, List<Rect> keep)
+        {
+            foreach (var k in keep)
+                if (p.x > k.xMin - r && p.x < k.xMax + r && p.y > k.yMin - r && p.y < k.yMax + r)
+                    return true;
+            return false;
+        }
+
+        /// <summary>A node's rect in a window's stage px (x right, y down from its top-left).</summary>
+        static Rect PopCzWindowRect(RectTransform rt, RectTransform window)
+        {
+            var c = new Vector3[4];
+            rt.GetWorldCorners(c);
+            var a = window.InverseTransformPoint(c[0]);
+            var b = window.InverseTransformPoint(c[2]);
+            var wr = window.rect;
+            float x0 = Mathf.Min(a.x, b.x), x1 = Mathf.Max(a.x, b.x), y0 = Mathf.Min(a.y, b.y), y1 = Mathf.Max(a.y, b.y);
+            return Rect.MinMaxRect(x0 - wr.xMin, wr.yMax - y1, x1 - wr.xMin, wr.yMax - y0);
+        }
+
+        /// <summary>Where a Text's words are drawn in a window's stage px: its box narrowed to its widest line (by its alignment)
+        /// and, for <paramref name="wrapped"/> copy, lowered to its lines' height (by its alignment).</summary>
+        static Rect PopCzWordsIn(Text t, RectTransform window, bool wrapped)
+        {
+            var box = PopCzWindowRect(t.rectTransform, window);
+            var own = t.rectTransform.rect;
+            if (box.width <= 0f || own.width <= 0f) return box;
+            var s = box.width / own.width;   // window px per the Text's units
+            var sp = t.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing : 0f;
+            var lineW = 0f;
+            foreach (var line in (t.text ?? "").Split('\n'))
+                lineW = Mathf.Max(lineW, PopCzMeasure(t, line, t.fontSize) + sp * line.Length + PopCzOver(t));
+            var wDraw = Mathf.Min(box.width, lineW * s);
+            var hAlign = (int)t.alignment % 3;
+            var x0 = box.xMin + (box.width - wDraw) * hAlign * .5f;
+            var hDraw = box.height;
+            var y0 = box.yMin;
+            if (wrapped)
+            {
+                hDraw = Mathf.Min(box.height, t.preferredHeight * s);
+                var vAlign = (int)t.alignment / 3;   // 0 upper, 1 middle, 2 lower (y down: from the top)
+                y0 = box.yMin + (box.height - hDraw) * vAlign * .5f;
+            }
+
+            return new Rect(x0, y0, wDraw, hDraw);
+        }
+
+        /// <summary>
+        /// q9o4: the pool's badges (a tile's "×n" own badge, its MAX / LIMIT badge) that the guard slate's bottom or top edge
+        /// runs through: portrait's bottom rim sliced the first row's "×3" / "×10002" in half (their lower 11 px showing as
+        /// half-glyphs). Those go clear while the guard is up (the pool cannot scroll under its dim) and come back exactly as
+        /// they were when it goes (<see cref="PopCzHideHold"/>).
+        /// </summary>
+        static void PopCzGuardBadges(State st, Transform root, RectTransform sheet)
+        {
+            var hall = st?.Hall?.Hall;
+            var grid = st?.PoolGrid;
+            if (hall == null || grid == null || root == null) return;
+            var g = DeckFlight.StageRectOf(hall, sheet);
+            if (g.width <= 0f || g.height <= 0f) return;
+            var hold = UiFoundation.GetOrAdd<PopCzHideHold>(root.gameObject);
+            for (var i = 0; i < grid.childCount; i++)
+            {
+                var tile = grid.GetChild(i);
+                if (!tile.gameObject.activeInHierarchy) continue;
+                foreach (var n in new[] { "Own", "Badge" })
+                {
+                    if (tile.Find(n) is not RectTransform b || !b.gameObject.activeInHierarchy) continue;
+                    var r = DeckFlight.StageRectOf(hall, b);
+                    if (r.width <= 0f || r.xMax <= g.xMin || r.xMin >= g.xMax) continue;
+                    var acrossBottom = r.yMin < g.yMax + 1f && r.yMax > g.yMax - 3f;
+                    var acrossTop = r.yMin < g.yMin + 3f && r.yMax > g.yMin - 1f;
+                    if (acrossBottom || acrossTop) hold.Hide(b.gameObject);
                 }
             }
         }
@@ -1091,38 +1502,44 @@ namespace WRLDZ.UI.Shell
 
         // ------------------------------------------------------------------ the deck switcher rows
 
-        /// <summary>q9o3: the deck rows on one dark glass backing (the slate's own low fill, opaque, the rows' corner cut): the
-        /// tab row showed through the gap between two rows and was half covered beside them, as if layered by accident. No
-        /// rim of its own (the rows carry theirs: a second one 6 px out read as a doubled line); it takes no taps.</summary>
+        /// <summary>
+        /// The deck rows on one glass slate (q9o3: the tab row showed through the gap between two rows). q9o4: the q9o3 backing
+        /// was a rimless dark slab 7 px round the rows that cut the altar's rim, the tab row and the curve bars as if by
+        /// accident. Now it is a hall slate (opaque glass, the gold filament, the rows' own 8 px corner cut) lying exactly on
+        /// the rows' union: its rim is the rows' outer rims (the two draw as one line), between the rows its glass and its
+        /// straight sides join them into one list. It reaches no further than the rows, so the tab or bar it would half
+        /// cover is hidden while it is open (<see cref="PopCzTabsUnder"/>). It takes no taps.
+        /// </summary>
         static void PopCzDropBack(Transform host)
         {
-            PopCzSolid f = null;
             var old = host.Find("PopCzDropBack");
-            if (old != null) old.TryGetComponent(out f);
-            if (f == null)
+            CosmosPlate p = null;
+            if (old != null && !old.TryGetComponent(out p)) UnityEngine.Object.DestroyImmediate(old.gameObject);   // q9o3's flat slab
+            if (p == null)
             {
-                var go = new GameObject("PopCzDropBack", typeof(RectTransform), typeof(CanvasRenderer), typeof(PopCzSolid),
+                var go = new GameObject("PopCzDropBack", typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate),
                     typeof(LayoutElement));
                 go.transform.SetParent(host, false);
                 go.GetComponent<LayoutElement>().ignoreLayout = true;
-                f = go.GetComponent<PopCzSolid>();
-                f.raycastTarget = false;
-                SanctuaryPainted.Tag(f, "DeckPopupCosmos");
+                p = go.GetComponent<CosmosPlate>();
+                p.raycastTarget = false;
+                SanctuaryPainted.Tag(p, "DeckPopupCosmos");
             }
 
-            f.transform.SetAsFirstSibling();
-            var rt = f.rectTransform;
+            p.transform.SetAsFirstSibling();
+            var rt = p.rectTransform;
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
-            // the rows span .02-.98 of the host (about 7 px in each side): the backing 7 px round them, 3 px up only (the
-            // cartouche ends 6 px over the first row)
-            rt.offsetMin = new Vector2(0f, -6f);
-            rt.offsetMax = new Vector2(0f, 3f);
-            f.Chamfer = 10f;
-            var g = CosmosPaint.GlassFillLow;
-            f.color = new Color(g.r, g.g, g.b, 1f);
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            p.Look = CosmosPlate.Style.Glass;
+            p.Chamfer = 8f;   // PopCzDropRow's cut: the outer corners coincide with the first and last rows'
+            p.RimPx = 2f;
+            p.RimOnly = false;
+            p.Lit = false;
+            p.color = new Color(1f, 1f, 1f, 1f / CosmosPaint.GlassFill.a);   // opaque glass (the vertex alpha clamps)
+            p.SetVerticesDirty();
             // q9o3 fix-up: it rises in with the rows (the rows ease up from 46 px low at alpha 0): placed now, before it draws
-            var follow = UiFoundation.GetOrAdd<PopCzDropFollow>(f.gameObject);
+            var follow = UiFoundation.GetOrAdd<PopCzDropFollow>(p.gameObject);
             follow.enabled = true;
             follow.Sync();
         }
@@ -1583,8 +2000,8 @@ namespace WRLDZ.UI.Shell
             return p;
         }
 
-        /// <summary>q9o3: the +1's pulse also as a lit gold filament 4 px outside the capsule (on the dark slate the lit plate
-        /// alone read as a slightly darker or lighter rim); its alpha is the pulse (<see cref="PopCzPlusGlow"/>).</summary>
+        /// <summary>q9o3: a lit gold filament 4 px outside the +1 capsule; q9o4: shown only while the +1 is pressed (its alpha is
+        /// the press, <see cref="PopCzPlusGlow"/>), clear at rest and through the breath.</summary>
         static PopCzFrame PopCzPulseRing(Transform host)
         {
             PopCzFrame f = null;
@@ -1627,14 +2044,20 @@ namespace WRLDZ.UI.Shell
             var cap = (RectTransform)h.InspPlus.transform;
             var one = PopCzText(cap, "One");
             var route = h.InspPlusLabel;
-            var w = cap.rect.width;
-            if (one == null || w <= 1f) return;
+            if (one == null) return;
+            // q9o4: a pair not in the universe's faces (never lettered, or its route word set back in the stone's face or
+            // colour) is lettered again; one that is only re-centres for its new word
+            if (!letter && (!one.TryGetComponent(out PopCzPlusMark _) ||
+                            (route != null && (route.font != AnimeType.Caption(out _) || route.color != PopCzInk))))
+                letter = true;
             const float pad = 10f, gap = 5f;   // clear of the rim and its inner start; the words sit on the centre line
-            var inner = w - 2f * pad;
+            int base1 = port ? 30 : 26, want1 = Mathf.RoundToInt(base1 * .85f), floor1 = Mathf.RoundToInt(base1 * .6f);
+            int base2 = port ? 16 : 14, min2 = port ? 13 : 12;
             if (letter)
             {
-                int base1 = port ? 30 : 26, want1 = Mathf.RoundToInt(base1 * .85f), floor1 = Mathf.RoundToInt(base1 * .6f);
-                int base2 = port ? 16 : 14, min2 = port ? 13 : 12;
+                // q9o4: the faces and the ink first, whatever the capsule measures now. Built inside the sheet's shut clip (0 px
+                // wide) the capsule measured 0 and the lettering never ran: the stone's Barlow "+1" and Cairo "MAIN" stayed,
+                // pale cyan-cream on the light gold (about 1.2:1, MAIN nearly gone)
                 PopCzWord(one, base1, CosmosPlate.Style.Gold, fit: false);
                 if (route != null)
                 {
@@ -1645,6 +2068,19 @@ namespace WRLDZ.UI.Shell
                     route.horizontalOverflow = HorizontalWrapMode.Overflow;
                 }
 
+                UiFoundation.GetOrAdd<PopCzPlusMark>(one.gameObject);
+            }
+
+            one.alignment = TextAnchor.MiddleCenter;
+            one.horizontalOverflow = HorizontalWrapMode.Overflow;
+            // the capsule's width from its anchors on the stage (DeckHall.Hit places it there under the sheet's stage-wide
+            // Content): its rect is 0 wide while the sheet's clip is shut
+            var w = cap.rect.width;
+            if (w <= 1f && h.Hall != null) w = PopCzRectOf(cap, h.Hall.StageRect).width;
+            if (w <= 1f) return;
+            var inner = w - 2f * pad;
+            if (letter)
+            {
                 // the largest pair that fits: "+1" kept at 85 % or more while the route word can shrink to its floor
                 var s1 = base1;
                 var s2 = base2;
@@ -1666,7 +2102,13 @@ namespace WRLDZ.UI.Shell
                             break;
                 }
 
-                if (s1 != base1) PopCzWord(one, s1, CosmosPlate.Style.Gold, fit: false);
+                if (s1 != base1)
+                {
+                    PopCzWord(one, s1, CosmosPlate.Style.Gold, fit: false);
+                    one.alignment = TextAnchor.MiddleCenter;
+                    one.horizontalOverflow = HorizontalWrapMode.Overflow;
+                }
+
                 if (route != null && s2 != base2)
                 {
                     route.fontSize = s2;
@@ -1674,8 +2116,6 @@ namespace WRLDZ.UI.Shell
                 }
             }
 
-            one.alignment = TextAnchor.MiddleCenter;
-            one.horizontalOverflow = HorizontalWrapMode.Overflow;
             var w1 = PopCzWidth(one) + PopCzOver(one);
             var w2 = route != null && route.gameObject.activeSelf ? PopCzWidth(route) : 0f;
             var total = w1 + (w2 > 0f ? gap + w2 : 0f);
@@ -2276,6 +2716,8 @@ namespace WRLDZ.UI.Shell
             readonly List<GameObject> _popups = new();
             readonly List<Transform> _band = new();
             readonly List<Transform> _tabs = new();
+            readonly List<bool> _tabHide = new();   // q9o4: half under the deck rows' backing: hidden while it is open
+            readonly List<CanvasGroup> _tabRayOff = new();   // q9o4 fix-up: the hidden ones' taps, off while hidden
             bool _bandQuiet, _tabsQuiet, _bandLooked;
             bool _on, _onRead;   // PopCzOn, read once per quiet spell
             Transform _tabsOf;
@@ -2364,32 +2806,28 @@ namespace WRLDZ.UI.Shell
 
                 if (quiet == _bandQuiet) return;
                 _bandQuiet = quiet;
-                foreach (var t in _band) PopCzHush(t, quiet);
+                foreach (var t in _band) PopCzHushBand(t, quiet);   // q9o4: the plates stay opaque (dim ink over them)
             }
 
             void SetTabs(bool quiet)
             {
                 if (quiet)
                 {
-                    // the tabs are PhaseBody's: a rebuilt phase has new ones
+                    // the tabs are PhaseBody's: a rebuilt phase has new ones. q9o4: each quiet spell reads them again with the
+                    // deck rows where they are now (a tab or a curve bar the rows' backing half covers is hidden, not quiet)
                     var phase = PhaseOf(St);
-                    if (phase != _tabsOf || PopCzAnyGone(_tabs))
+                    if (!_tabsQuiet || phase != _tabsOf || PopCzAnyGone(_tabs))
                     {
-                        _tabs.Clear();
+                        if (_tabsQuiet) PopCzTabsAlpha(_tabs, _tabHide, _tabRayOff, false);   // a rebuilt phase: the old ones back first
+                        PopCzTabsUnder(St, phase, _tabs, _tabHide);
                         _tabsOf = phase;
-                        if (phase != null)
-                            for (var i = 0; i < phase.childCount; i++)
-                            {
-                                var c = phase.GetChild(i);
-                                if (c.name.StartsWith("Tab_", StringComparison.Ordinal) || c.name == "TabOn") _tabs.Add(c);   // + its rule
-                            }
                         _tabsQuiet = false;
                     }
                 }
 
                 if (quiet == _tabsQuiet) return;
                 _tabsQuiet = quiet;
-                foreach (var t in _tabs) PopCzHush(t, quiet);
+                PopCzTabsAlpha(_tabs, _tabHide, _tabRayOff, quiet);
             }
         }
 
@@ -2399,6 +2837,123 @@ namespace WRLDZ.UI.Shell
                 if (t == null)
                     return true;
             return false;
+        }
+
+        /// <summary>
+        /// q9o4: what goes quiet while the deck switcher is open: the tab row (its words and the active tab's rule) and, should
+        /// the rows' backing reach them, the shape strip's curve bars. A tab or a bar the backing covers only in part is hidden
+        /// for the while (its rest showed as a cut word, "ME" of TOME, or a 1-2 px gold sliver of a bar beside the slate),
+        /// one it covers whole or not at all stays as before (the tabs quiet, the bars untouched).
+        /// </summary>
+        static void PopCzTabsUnder(State st, Transform phase, List<Transform> into, List<bool> hide)
+        {
+            into.Clear();
+            hide.Clear();
+            if (phase == null || st?.Hall?.Hall == null) return;
+            var stage = st.Hall.Hall.StageRect;
+            var back = PopCzDropRest(st, stage);
+            for (var i = 0; i < phase.childCount; i++)
+            {
+                var c = phase.GetChild(i);
+                var tab = c.name.StartsWith("Tab_", StringComparison.Ordinal) || c.name == "TabOn";   // + its rule
+                var bar = c.name == "CurveBar";
+                if (!tab && !bar) continue;
+                var half = back.width > 0f && c.gameObject.activeInHierarchy && c is RectTransform crt &&
+                           PopCzHalfUnder(PopCzInkRect(crt, stage), back);
+                if (bar && !half) continue;
+                into.Add(c);
+                hide.Add(half);
+            }
+        }
+
+        /// <summary>q9o4 fix-up: a hidden tab takes no taps while it is hidden: the deck switcher has no outside catcher, so
+        /// TOME's bare strip beside the rows would still route to TOME unseen. Only taps this turned off come back on.</summary>
+        static void PopCzTabsAlpha(List<Transform> list, List<bool> hide, List<CanvasGroup> rayOff, bool quiet)
+        {
+            if (!quiet)
+            {
+                foreach (var g in rayOff)
+                    if (g != null)
+                        g.blocksRaycasts = true;
+                rayOff.Clear();
+            }
+
+            for (var i = 0; i < list.Count; i++)
+            {
+                var t = list[i];
+                if (t == null) continue;
+                if (!quiet)
+                {
+                    PopCzHush(t, false);
+                    continue;
+                }
+
+                if (!t.TryGetComponent(out CanvasGroup g)) g = t.gameObject.AddComponent<CanvasGroup>();
+                var gone = i < hide.Count && hide[i];
+                g.alpha = gone ? 0f : PopCzHushAlpha;
+                if (!gone || !g.blocksRaycasts) continue;
+                g.blocksRaycasts = false;
+                rayOff.Add(g);
+            }
+        }
+
+        /// <summary>The deck switcher's rows at rest (stage px): their anchors' union inside the dropdown's placed rect (the
+        /// rise-in only moves them for a moment), or an empty rect.</summary>
+        static Rect PopCzDropRest(State st, Rect stage)
+        {
+            if (st?.DeckDropHost == null || st.DeckDropHost.transform is not RectTransform host) return Rect.zero;
+            var hr = PopCzStageOf(host, stage);
+            if (hr.width <= 0f || hr.height <= 0f) return Rect.zero;
+            float x0 = 1f, y0 = 1f, x1 = 0f, y1 = 0f;
+            for (var i = 0; i < host.childCount; i++)
+            {
+                if (host.GetChild(i) is not RectTransform r || !r.gameObject.activeSelf) continue;
+                if (!r.name.StartsWith("DeckBox_", StringComparison.Ordinal) && r.name != "Empty") continue;
+                x0 = Mathf.Min(x0, r.anchorMin.x);
+                y0 = Mathf.Min(y0, r.anchorMin.y);
+                x1 = Mathf.Max(x1, r.anchorMax.x);
+                y1 = Mathf.Max(y1, r.anchorMax.y);
+            }
+
+            if (x1 <= x0 || y1 <= y0) return Rect.zero;
+            return new Rect(hr.x + x0 * hr.width, hr.y + (1f - y1) * hr.height, (x1 - x0) * hr.width, (y1 - y0) * hr.height);
+        }
+
+        /// <summary>Where a phase element draws (stage px): its own rect if it draws, and those of its drawing children (a tab's
+        /// word and count, a curve bar's universe plate: the bar's own Image is off).</summary>
+        static Rect PopCzInkRect(RectTransform rt, Rect stage)
+        {
+            var own = PopCzStageOf(rt, stage);
+            var r = Rect.zero;
+            var any = false;
+            if (rt.TryGetComponent(out Graphic g0) && g0.enabled)
+            {
+                r = own;
+                any = true;
+            }
+
+            for (var i = 0; i < rt.childCount; i++)
+            {
+                if (rt.GetChild(i) is not RectTransform k || !k.gameObject.activeSelf) continue;
+                if (!k.TryGetComponent(out Graphic g) || !g.enabled) continue;
+                var kr = PopCzStageOf(k, own);
+                if (kr.width <= 0f || kr.height <= 0f) continue;
+                r = any ? Rect.MinMaxRect(Mathf.Min(r.xMin, kr.xMin), Mathf.Min(r.yMin, kr.yMin), Mathf.Max(r.xMax, kr.xMax),
+                    Mathf.Max(r.yMax, kr.yMax)) : kr;
+                any = true;
+            }
+
+            return any ? r : own;
+        }
+
+        /// <summary>A rect the slate <paramref name="b"/> covers only in part (or comes within 3 px of): it overlaps it but does
+        /// not lie inside it.</summary>
+        static bool PopCzHalfUnder(Rect e, Rect b)
+        {
+            if (e.width <= 0f || e.height <= 0f) return false;
+            var near = PopCzOut(b, 3f);
+            if (e.xMax <= near.xMin || e.xMin >= near.xMax || e.yMax <= near.yMin || e.yMin >= near.yMax) return false;
+            return !(e.xMin >= b.xMin && e.xMax <= b.xMax && e.yMin >= b.yMin && e.yMax <= b.yMax);
         }
 
         /// <summary>On a DeckSheet's root (the inspect sheet, DRAW 5): its slate snaps onto the House of Life's slab each time
@@ -2594,7 +3149,9 @@ namespace WRLDZ.UI.Shell
                 // HallTick's crossfade inverted: the pulse is .5·_p50 on its way up to .5, then .5 + .5·_p100; the press wins
                 var a = Mathf.Max(press, p100 > 0f ? .5f + .5f * p100 : .5f * p50);
                 if (Mathf.Abs(Glow.color.a - a) > .01f) Glow.color = new Color(1f, 1f, 1f, a);
-                if (Ring != null && Mathf.Abs(Ring.color.a - a) > .01f) Ring.color = new Color(1f, 1f, 1f, a);
+                // q9o4: the ring 4 px out is the press's flash only. On the breath (always running) it drew a second gold
+                // rim round the capsule with a dark gap (full gold at the breath's top, a dull brown ring part way)
+                if (Ring != null && Mathf.Abs(Ring.color.a - press) > .01f) Ring.color = new Color(1f, 1f, 1f, press);
             }
         }
 
@@ -2679,6 +3236,79 @@ namespace WRLDZ.UI.Shell
                 foreach (var p in Pts) vh.AddVert(p, c, Vector2.zero);
                 for (var i = 0; i < 8; i++) vh.AddTriangle(0, 1 + i, 1 + (i + 1) % 8);
             }
+        }
+
+        /// <summary>q9o4: on a popup's root (the leave guard, the deck menu): what its edges ran through (the pool badges,
+        /// <see cref="PopCzGuardBadges"/>; a count line, <see cref="PopCzContextLabels"/>), clear while it is up; when it goes
+        /// (closed, or the hall with it) each is given back the alpha it had, and taken again should the root show again (a
+        /// disabled and re-enabled root). The count lives on the hidden node (<see cref="PopCzHideCount"/>): a popup rebuilt in
+        /// the same frame (Escape on the guard: the old one goes, a new one is built; the deck menu's deferred Destroy) holds the
+        /// same node as the old one for a moment, and the node comes back only when the last hold lets go, to the alpha it had
+        /// before the first.</summary>
+        sealed class PopCzHideHold : MonoBehaviour
+        {
+            readonly List<GameObject> _hid = new();
+            bool _held;   // its nodes are taken (enabled; a hold added to an inactive root takes them when it shows)
+
+            internal void Hide(GameObject node)
+            {
+                if (node == null || _hid.Contains(node)) return;
+                _hid.Add(node);
+                if (_held) PopCzHideCount.Take(node);
+            }
+
+            void OnEnable()
+            {
+                if (_held) return;
+                _held = true;
+                foreach (var n in _hid) PopCzHideCount.Take(n);
+            }
+
+            void OnDisable() => Give();
+
+            void OnDestroy()
+            {
+                Give();
+                _hid.Clear();
+            }
+
+            void Give()
+            {
+                if (!_held) return;   // OnDisable then OnDestroy: given once
+                _held = false;
+                foreach (var n in _hid) PopCzHideCount.Give(n);
+            }
+        }
+
+        /// <summary>q9o4 fix-up: on a node a <see cref="PopCzHideHold"/> clears: how many holds have it, and its CanvasGroup's
+        /// alpha before the first. The CanvasGroup it needed stays on at that alpha when the last lets go (a neutral group draws
+        /// the same): a deferred Destroy of it was found again, still alive, by a hold built in the same frame, which hid it
+        /// through a group about to go.</summary>
+        sealed class PopCzHideCount : MonoBehaviour
+        {
+            int _n;
+            float _alpha = 1f;
+
+            internal static void Take(GameObject node)
+            {
+                if (node == null) return;
+                var c = UiFoundation.GetOrAdd<PopCzHideCount>(node);
+                var g = UiFoundation.GetOrAdd<CanvasGroup>(node);
+                if (c._n++ == 0) c._alpha = g.alpha;
+                g.alpha = 0f;
+            }
+
+            internal static void Give(GameObject node)
+            {
+                if (node == null || !node.TryGetComponent(out PopCzHideCount c) || c._n <= 0) return;
+                if (--c._n > 0) return;   // another hold still has it
+                if (node.TryGetComponent(out CanvasGroup g)) g.alpha = c._alpha;
+            }
+        }
+
+        /// <summary>q9o4: on the inspect sheet's "+1": its pair was lettered in the universe's faces (<see cref="PopCzPlusWords"/>).</summary>
+        sealed class PopCzPlusMark : MonoBehaviour
+        {
         }
 
         /// <summary>Keeps a Graphic's state (enabled, colour, taps) while it draws nothing.</summary>
@@ -2766,9 +3396,9 @@ namespace WRLDZ.UI.Shell
 
         /// <summary>
         /// q9o3 fix-up: the deck switcher's backing follows its rows' rise-in (RiseBox: each row starts 46 px low at alpha 0
-        /// and eases up over .22 s, .045 s after the one above): its alpha is the most-shown row's and its top and bottom the
-        /// rows' own as they rise (3 px over the highest, 6 px under the lowest, as <see cref="PopCzDropBack"/> sets them at
-        /// rest), so no empty slab shows first and no rising row hangs under it. It stops once every row has landed.
+        /// and eases up over .22 s, .045 s after the one above): its alpha is the most-shown row's and its box the rows' own
+        /// union as they rise (q9o4: exactly their outer edges, so its rim is theirs), so no empty slab shows first and no
+        /// rising row hangs under it. It stops once every row has landed.
         /// </summary>
         sealed class PopCzDropFollow : MonoBehaviour
         {
@@ -2784,22 +3414,25 @@ namespace WRLDZ.UI.Shell
                 _g.blocksRaycasts = false;
                 _g.interactable = false;
                 float lo = float.PositiveInfinity, hi = float.NegativeInfinity, a = 0f;
+                float left = float.PositiveInfinity, right = float.NegativeInfinity;
                 var landed = true;
                 for (var i = 0; i < host.childCount; i++)
                 {
                     var c = host.GetChild(i);
                     if (!c.gameObject.activeSelf || c is not RectTransform r) continue;
                     if (!c.name.StartsWith("DeckBox_", StringComparison.Ordinal) && c.name != "Empty") continue;
-                    var y = r.localPosition.y;
+                    var at = r.localPosition;
                     var box = r.rect;
-                    lo = Mathf.Min(lo, y + box.yMin);
-                    hi = Mathf.Max(hi, y + box.yMax);
+                    lo = Mathf.Min(lo, at.y + box.yMin);
+                    hi = Mathf.Max(hi, at.y + box.yMax);
+                    left = Mathf.Min(left, at.x + box.xMin);
+                    right = Mathf.Max(right, at.x + box.xMax);
                     var ca = c.TryGetComponent(out CanvasGroup g) ? g.alpha : 1f;
                     a = Mathf.Max(a, ca);
                     if (ca < .999f) landed = false;
                 }
 
-                if (lo > hi)
+                if (lo > hi || left > right)
                 {
                     // no rows (none built): the backing as dressed
                     _g.alpha = 1f;
@@ -2808,8 +3441,8 @@ namespace WRLDZ.UI.Shell
                 }
 
                 var hr = host.rect;
-                rt.offsetMin = new Vector2(0f, lo - hr.yMin - 6f);
-                rt.offsetMax = new Vector2(0f, hi - hr.yMax + 3f);
+                rt.offsetMin = new Vector2(left - hr.xMin, lo - hr.yMin);
+                rt.offsetMax = new Vector2(right - hr.xMax, hi - hr.yMax);
                 _g.alpha = a;
                 if (landed) enabled = false;
             }

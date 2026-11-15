@@ -47,7 +47,7 @@ namespace WRLDZ.UI
 
         static bool FlowCzPort(Transform t) => DuelCosmos.Port(t);
 
-        static Font FlowCzBarlow(int weight) => TextFx.FontFor("Barlow Condensed", weight, out _);
+        internal static Font FlowCzBarlow(int weight) => TextFx.FontFor("Barlow Condensed", weight, out _);
 
         static Font FlowCzCairo() => TextFx.FontFor("Cairo", 500, out _);
 
@@ -99,7 +99,7 @@ namespace WRLDZ.UI
                     var rect = new Rect(0f, 0f, fit.Reference.x, fit.Reference.y);
                     CosmosSky.Build(stage, rect, CosmosKind);
                     var sh = CosmosShaders.Get(TeslaCracks.ShaderName);
-                    if (sh != null) TeslaCracks.Create(stage, sh, rect, CosmosKind, !WrldzTheme.BatterySaver);
+                    if (sh != null) FlowCzCracks(stage, sh, rect);
                 }
                 catch (Exception ex)
                 {
@@ -110,6 +110,101 @@ namespace WRLDZ.UI
             back.SetAsFirstSibling();
             return back;
         }
+
+        /// <summary>
+        /// q9o4: the menu's Tesla cracks (TeslaCracks.TerminalsFor, seed 2611) less the ones that hung into the step header:
+        /// in landscape the two top-edge terminals ran behind the title's letters (x 534-635 and 1053-1143, down to y 127 of
+        /// the header band x 529-1391 / y 0-185); in portrait the top-right one ran through the title's last letters and the
+        /// two big side fans reached into it from y 133 (band x 65-1015 / y 0-215). Those terminals move (the table below)
+        /// and the rest are the menu's, branch for branch: TeslaCracks.Build draws its random numbers by a terminal's
+        /// length, width and arms only, never by its place or heading, so moving one (or leaving out the last) leaves every
+        /// other branch where the title drew it. Checked against a replica of Build (seed 2611, at the 1920×1080 and
+        /// 1080×2340 plans): no branch, with its 7-px halo, within 6 px of the landscape band (its widest gold rules, x
+        /// 546-1374, lie inside it); the two portrait fans stay 30 px clear of every header piece at its widest (the title
+        /// 88-992 / y 60-200, the sub-line's words 256-824 / y 230-300, and the gold rules BootCzRules sizes from them,
+        /// 232-848 / y 326-330) and lie behind the steps' glass slates about as much as the menu's fans do (summed crack
+        /// width inside the eleven portrait step slates 356 against 288). The kept cracks open on the menu's clock as
+        /// TeslaCracks.Create's (TOUCH to BootLoad: no jump); the moved ones grow in at their new places as the first step
+        /// arrives. Its own canvas, as Create gives the menu's.
+        /// </summary>
+        static void FlowCzCracks(RectTransform stage, Shader sh, Rect rect)
+        {
+            var grow = !WrldzTheme.BatterySaver;
+            var now = grow ? CosmosSky.SkyTime : 0f;   // CreateWith adds it back to every delay when growing
+            var menu = TeslaCracks.TerminalsFor(CosmosKind);
+            var moves = CosmosLand ? FlowCzLandMoves : FlowCzPortMoves;
+            var terms = new List<TeslaCracks.Terminal>(menu.Length);
+            for (var i = 0; i < menu.Length; i++)
+            {
+                var t = menu[i];
+                var m = Array.FindIndex(moves, v => v.Is(t));
+                if (m < 0)
+                {
+                    terms.Add(new TeslaCracks.Terminal(t.X, t.Y, t.Heading, t.Length, t.Width, t.Arms, t.Delay - now));
+                    continue;
+                }
+
+                var to = moves[m];
+                if (to.Gone && i == menu.Length - 1) continue;   // the last terminal's numbers come after every other's
+                terms.Add(to.Gone
+                    ? new TeslaCracks.Terminal(-8000f, -8000f, t.Heading, t.Length, t.Width, t.Arms, t.Delay)   // far off the stage
+                    : new TeslaCracks.Terminal(to.X, to.Y, to.Heading, t.Length, t.Width, t.Arms, t.Delay));
+            }
+
+            var g = TeslaCracks.CreateWith(stage, sh, rect, terms.ToArray(), TeslaCracks.Seed, grow);
+            if (g == null) return;
+            // its own canvas: the boot canvas's re-batches (a step's fades, the bursts) never carry these ~4k vertices
+            var cv = UiFoundation.GetOrAdd<Canvas>(g.gameObject);
+            cv.overrideSorting = false;
+            cv.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1 | AdditionalCanvasShaderChannels.TexCoord2;
+        }
+
+        /// <summary>q9o4: one of the menu's crack terminals (matched by its place and heading) moved for the boot steps' header,
+        /// or left out (<see cref="Gone"/>).</summary>
+        readonly struct FlowCzMove
+        {
+            readonly float _x, _y, _h;
+            public readonly float X, Y, Heading;
+            public readonly bool Gone;
+
+            public FlowCzMove(float x, float y, float h, float toX, float toY, float toH, bool gone = false)
+            {
+                _x = x;
+                _y = y;
+                _h = h;
+                X = toX;
+                Y = toY;
+                Heading = toH;
+                Gone = gone;
+            }
+
+            public bool Is(TeslaCracks.Terminal t) =>
+                Mathf.Abs(t.X - _x) < .5f && Mathf.Abs(t.Y - _y) < .5f && Mathf.Abs(t.Heading - _h) < .5f;
+        }
+
+        static readonly FlowCzMove[] FlowCzLandMoves =
+        {
+            // behind 'W' of WAKING / 'T' of THE: to the left edge, in the free sky between the corner fan (y 150) and the
+            // small one at y 640
+            new(540f, 0f, 72f, 0f, 460f, 25f),
+            // behind 'NA' of NAVI / 'A' of GRANT: right of the column (its halo ends 6 px right of the header's rect, 24 px
+            // right of the widest title), beside the right corner fan
+            new(1080f, 0f, 96f, 1440f, 0f, 100f)
+        };
+
+        static readonly FlowCzMove[] FlowCzPortMoves =
+        {
+            // the left fan (its upper arm reached the title at y 161) rooted 50 px higher and turned down the left edge, 8 to
+            // 72 deg: its upper arm's tip ends 37 px under the widest left gold rule's end (x 232), 30 px clear with its halo,
+            // and it lies behind the create slate no more than the menu's (207 against 231 of summed crack width)
+            new(0f, 330f, 8f, 0f, 280f, 72f),
+            // the right fan (its upper arm crossed the title's last letters from y 133) on its own root, turned down the right
+            // edge, 175 to 116 deg: its nearest point is 63 px from the widest right gold rule's end (x 848), 53 px clear
+            // with its halo, and it lies behind the create slate's top corner only (100 of summed crack width)
+            new(1080f, 250f, 175f, 1080f, 250f, 116f),
+            // the top-right one hung through the title from the top edge, and the 65 px beside the header hold no crack
+            new(1060f, 0f, 94f, 0f, 0f, 0f, gone: true)
+        };
 
         // ------------------------------------------------------------------ panels and words
 
@@ -380,9 +475,19 @@ namespace WRLDZ.UI
 
             for (var i = 0; i < total; i++)
             {
+                float x0 = i / (float)total + 0.03f, x1 = (i + 1) / (float)total - 0.03f;
+                // q9o4: every pip on an opaque glass ground first (the clear ahead pips and the breathing live one let a
+                // crack or a star read through: "a crack in a box"), cut to the pip's chamfer under its rim
+                var back = new GameObject("Back" + i, typeof(RectTransform), typeof(CanvasRenderer), typeof(FlowCzPipFill));
+                back.transform.SetParent(bar.transform, false);
+                Place((RectTransform)back.transform, x0, 0.12f, x1, 0.88f);
+                var fill = back.GetComponent<FlowCzPipFill>();
+                fill.Chamfer = 6f * k;
+                fill.raycastTarget = false;
+
                 var go = new GameObject("P" + i, typeof(RectTransform), typeof(CanvasRenderer), typeof(CosmosPlate));
                 go.transform.SetParent(bar.transform, false);
-                Place((RectTransform)go.transform, i / (float)total + 0.03f, 0.12f, (i + 1) / (float)total - 0.03f, 0.88f);
+                Place((RectTransform)go.transform, x0, 0.12f, x1, 0.88f);
                 var p = go.GetComponent<CosmosPlate>();
                 p.Chamfer = 6f * k;
                 p.RimPx = Mathf.Max(1f, 1.5f * k);
@@ -392,7 +497,8 @@ namespace WRLDZ.UI
                 {
                     p.Look = CosmosPlate.Style.Glass;
                     p.Lit = true;
-                    if (Application.isPlaying) go.AddComponent<FlowCzBreathe>();
+                    var glow = FlowCzPipCore((RectTransform)go.transform, k);
+                    if (Application.isPlaying) go.AddComponent<FlowCzBreathe>().Glow = glow;
                 }
                 else
                 {
@@ -401,6 +507,30 @@ namespace WRLDZ.UI
                     p.color = new Color(1f, 1f, 1f, .55f);
                 }
             }
+        }
+
+        /// <summary>
+        /// q9o4: "you are here": the live pip's warm-gold core, a lozenge (a diamond drawn 1.7 times as wide as tall, inked)
+        /// in the middle of the lit glass on a soft warm glow that breathes with the pip, so the live pip reads lit beside
+        /// the gold pips behind it and the dark ones ahead (lit glass alone read as one more dark pip). Returns the glow.
+        /// </summary>
+        static Image FlowCzPipCore(RectTransform pip, float k)
+        {
+            var wg = AnimeType.WarmGold;
+            var glow = MakeImage(pip, "Glow", CzKit.Soft(), new Color(wg.r, wg.g, wg.b, .5f));
+            Place(glow, 0.08f, -0.10f, 0.92f, 1.10f);
+            var slot = new GameObject("Core", typeof(RectTransform)).GetComponent<RectTransform>();
+            slot.SetParent(pip, false);
+            Place(slot, 0.20f, 0.19f, 0.80f, 0.81f);
+            var gem = MakeImage(slot, "Gem", CzKit.Diamond(), wg);
+            var fit = gem.gameObject.AddComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fit.aspectRatio = 1.7f;
+            var ink = gem.gameObject.AddComponent<Outline>();
+            ink.effectColor = new Color(AnimeType.Ink.r, AnimeType.Ink.g, AnimeType.Ink.b, .85f);
+            ink.effectDistance = new Vector2(Mathf.Max(1f, k), -Mathf.Max(1f, k));
+            ink.useGraphicAlpha = true;
+            return glow.GetComponent<Image>();
         }
 
         // ------------------------------------------------------------------ the dropdown
@@ -419,7 +549,12 @@ namespace WRLDZ.UI
             var port = FlowCzPort(parent);
             var face = FlowCzBarlow(600);
             var px = Mathf.Max(10, Mathf.RoundToInt(CosmosPaint.RowSize(port) * k));
-            var rowH = Mathf.Round((port ? 64f : 48f) * k);
+            // q9o4: the open list shows a half row under its last whole one (five whole rows, no thumb, read as the whole
+            // list: June to December looked missing) and a slim gold thumb (FlowCzThumb). Landscape's rows are 44 px, so its
+            // five and a half end 16 px over the age note's words under the slate (at 48 they would cut through them);
+            // portrait has the room for seven and a half (to y ~1590 of the ~1650 free)
+            var rowH = Mathf.Round((port ? 64f : 44f) * k);
+            var rows = port ? 7.5f : 5.5f;
 
             var root = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Dropdown));
             root.transform.SetParent(parent, false);
@@ -439,7 +574,7 @@ namespace WRLDZ.UI
             templateRt.anchorMax = new Vector2(1f, 0f);
             templateRt.pivot = new Vector2(0.5f, 1f);
             templateRt.anchoredPosition = new Vector2(0f, -4f * k);
-            templateRt.sizeDelta = new Vector2(0f, rowH * 5f + 12f * k);
+            templateRt.sizeDelta = new Vector2(0f, rowH * rows + 12f * k);
             var templateImg = template.GetComponent<Image>();
             templateImg.sprite = UiFoundation.WhiteSprite();
             templateImg.type = Image.Type.Simple;
@@ -498,6 +633,8 @@ namespace WRLDZ.UI
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = rowH;   // a wheel notch moves a row (the year list is 108 long)
+            scroll.verticalScrollbar = FlowCzThumb(templateRt, k);
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;   // the viewport keeps its insets
 
             dd.captionText = caption;
             dd.itemText = il;
@@ -517,8 +654,61 @@ namespace WRLDZ.UI
             return dd;
         }
 
+        /// <summary>
+        /// q9o4: the open list's scroll thumb, inside the slate's right rim over the rows' empty right end (their words keep
+        /// 16 px clear of it): a 4-px warm-gold bar on a faint gold hairline track, in a 14-px hit band 10 px short of the
+        /// slate's top and bottom. Part of the template, so every opened list copies it (Dropdown clones the whole template);
+        /// no keyboard / gamepad stop (the rows keep the navigation).
+        /// </summary>
+        static Scrollbar FlowCzThumb(RectTransform template, float k)
+        {
+            var go = new GameObject("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(template, false);
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(1f, .5f);
+            rt.sizeDelta = new Vector2(14f * k, -20f * k);
+            rt.anchoredPosition = new Vector2(-6f * k, 0f);
+            var hit = go.GetComponent<Image>();
+            hit.sprite = UiFoundation.WhiteSprite();
+            hit.color = new Color(1f, 1f, 1f, 0f);   // the hit band only: a tap on the track pages the list
+            hit.raycastTarget = true;
+
+            var area = new GameObject("Sliding Area", typeof(RectTransform)).GetComponent<RectTransform>();
+            area.SetParent(rt, false);
+            Stretch(area, 5f * k, 0f, 5f * k, 0f);
+            var rim = CosmosPaint.Rim;
+            var track = MakeImage(area, "Track", null, new Color(rim.r, rim.g, rim.b, .22f));
+            track.anchorMin = new Vector2(.5f, 0f);
+            track.anchorMax = new Vector2(.5f, 1f);
+            track.pivot = new Vector2(.5f, .5f);
+            track.sizeDelta = new Vector2(Mathf.Max(1f, 1.5f * k), 0f);
+            track.anchoredPosition = Vector2.zero;
+            var handle = MakeImage(area, "Handle", null, AnimeType.WarmGold);
+            Stretch(handle);
+            var handleImg = handle.GetComponent<Image>();
+            handleImg.raycastTarget = true;
+
+            var sb = go.GetComponent<Scrollbar>();
+            sb.handleRect = handle;
+            sb.targetGraphic = handleImg;
+            sb.direction = Scrollbar.Direction.BottomToTop;
+            sb.navigation = new Navigation { mode = Navigation.Mode.None };
+            sb.transition = Selectable.Transition.ColorTint;
+            var cb = ColorBlock.defaultColorBlock;
+            cb.normalColor = new Color(1f, 1f, 1f, .8f);
+            cb.highlightedColor = Color.white;
+            cb.pressedColor = Color.white;
+            cb.selectedColor = new Color(1f, 1f, 1f, .8f);
+            cb.disabledColor = new Color(1f, 1f, 1f, 0f);
+            cb.fadeDuration = .08f;
+            sb.colors = cb;
+            return sb;
+        }
+
         /// <summary>A word in Barlow Condensed (real figures) with the universe's thin ink keyline, never wrapping.</summary>
-        static Text FlowCzFigures(Transform parent, string name, Font face, int px, Color c)
+        internal static Text FlowCzFigures(Transform parent, string name, Font face, int px, Color c)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Text));
             go.transform.SetParent(parent, false);
@@ -774,9 +964,11 @@ namespace WRLDZ.UI
         }
     }
 
-    /// <summary>P5: the live step pip breathes (the stone pip's timing), on its plate's alpha.</summary>
+    /// <summary>P5: the live step pip breathes (the stone pip's timing), on its plate's alpha. q9o4: its core's warm glow
+    /// (<see cref="Glow"/>) breathes with it, between .3 and .6.</summary>
     public sealed class FlowCzBreathe : MonoBehaviour
     {
+        internal Image Glow;
         CosmosPlate _plate;
         float _t;
 
@@ -784,7 +976,42 @@ namespace WRLDZ.UI
         {
             if (_plate == null && !TryGetComponent(out _plate)) return;
             _t += Time.unscaledDeltaTime;
-            _plate.color = new Color(1f, 1f, 1f, .55f + .45f * (.5f + .5f * Mathf.Sin(_t * 2.2f)));
+            var wave = .5f + .5f * Mathf.Sin(_t * 2.2f);
+            _plate.color = new Color(1f, 1f, 1f, .55f + .45f * wave);
+            if (Glow == null) return;
+            var c = Glow.color;
+            c.a = .3f + .3f * wave;
+            Glow.color = c;
+        }
+    }
+
+    /// <summary>
+    /// q9o4: a step pip's opaque ground: CosmosPlate's chamfered outline (its chamfer capped at 30 % of the short side the
+    /// same way), filled flat in the glass's dark with no rim and no inner line, under the pip's own plate, whose rim and
+    /// line draw over it as they did over the sky (a second CosmosPlate would add its own rim and hairline).
+    /// </summary>
+    public sealed class FlowCzPipFill : MaskableGraphic
+    {
+        public float Chamfer = 6f;
+        static readonly Color Ground = new(.018f, .024f, .062f, 1f);   // between CosmosPaint.GlassFill and GlassFillLow
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            var r = rectTransform.rect;
+            if (r.width < 2f || r.height < 2f) return;
+            var c = Mathf.Min(Chamfer, Mathf.Min(r.width, r.height) * .3f);
+            Color32 col = new Color(Ground.r, Ground.g, Ground.b, color.a);
+            vh.AddVert(r.center, col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMin + c, r.yMin), col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax - c, r.yMin), col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax, r.yMin + c), col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax, r.yMax - c), col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax - c, r.yMax), col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMin + c, r.yMax), col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMin, r.yMax - c), col, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMin, r.yMin + c), col, Vector2.zero);
+            for (var i = 0; i < 8; i++) vh.AddTriangle(0, 1 + i, 1 + (i + 1) % 8);
         }
     }
 }

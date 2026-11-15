@@ -160,24 +160,37 @@ namespace WRLDZ.UI
             DuelCosmos.Sub(s, 1f, figures: false);
             FlowCzText.Attach(s, s.fontSize, Mathf.Max(8, Mathf.RoundToInt(s.fontSize * .7f)), wrap: false, faces: true);
 
-            BootCzOrnament(plate, k);
+            BootCzOrnament(plate, k, s);
             return true;
         }
 
-        /// <summary>The header's foot: a small warm-gold diamond between two short gold rules (drawn: no face has a bold ◆).</summary>
-        static void BootCzOrnament(RectTransform host, float k)
+        /// <summary>The header's foot: a small warm-gold diamond between two short gold rules (drawn: no face has a bold ◆).
+        /// q9o4: the rules follow the sub-line (<see cref="BootCzRules"/>): each runs from 26 px beside the diamond to 24 px
+        /// past the words' end (a fixed .30-.70 of the header ran 20 px short of a long sub-line on each side).</summary>
+        static void BootCzOrnament(RectTransform host, float k, Text sub)
         {
             var rim = CosmosPaint.Rim;
             var thick = Mathf.Max(1f, 2f * k);
-            foreach (var (n, a, b) in new[] { ("RuleL", .30f, .47f), ("RuleR", .53f, .70f) })
+            var rules = new RectTransform[2];
+            var i = 0;
+            foreach (var n in new[] { "RuleL", "RuleR" })
             {
                 var r = FlowChrome.MakeImage(host, n, null, new Color(rim.r, rim.g, rim.b, .7f));
-                r.anchorMin = new Vector2(a, 0f);
-                r.anchorMax = new Vector2(b, 0f);
+                r.anchorMin = r.anchorMax = new Vector2(.5f, 0f);
                 r.pivot = new Vector2(.5f, .5f);
                 r.sizeDelta = new Vector2(0f, thick);
                 r.anchoredPosition = Vector2.zero;
+                rules[i++] = r;
             }
+
+            var fit = host.gameObject.AddComponent<BootCzRules>();
+            fit.Sub = sub;
+            fit.Left = rules[0];
+            fit.Right = rules[1];
+            fit.Gap = 26f * k;
+            fit.Pad = 24f * k;
+            fit.MinLen = 40f * k;
+            fit.Sync(true);
 
             var d = FlowChrome.MakeImage(host, "Diamond", null, AnimeType.WarmGold);
             d.anchorMin = d.anchorMax = new Vector2(.5f, 0f);
@@ -192,9 +205,10 @@ namespace WRLDZ.UI
         /// <paramref name="y1"/> of <paramref name="host"/> (round marks stay round on a wide chip and on a tall one, and size
         /// with it), carrying a soft glow of the colour at <paramref name="glow"/> alpha. Drawn from CzKit's white procedural
         /// sprites, so the tint shows as itself. Returns the square: the caller seats its disc or portrait in it.
+        /// q9o4: the glow reaches <paramref name="spread"/> of the square past each side (.22 as before).
         /// </summary>
         static RectTransform BootCzLight(RectTransform host, string name, Color c, float x0, float y0, float x1, float y1,
-            float glow)
+            float glow, float spread = .22f)
         {
             var slot = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
             slot.SetParent(host, false);
@@ -207,7 +221,7 @@ namespace WRLDZ.UI
             if (glow > 0f)
             {
                 var g = FlowChrome.MakeImage(square, "Glow", CzKit.Soft(), new Color(c.r, c.g, c.b, glow));
-                FlowChrome.Place(g, -0.22f, -0.22f, 1.22f, 1.22f);
+                FlowChrome.Place(g, -spread, -spread, 1f + spread, 1f + spread);
             }
 
             return square;
@@ -356,9 +370,11 @@ namespace WRLDZ.UI
         /// last line, the database path, across the rim.</summary>
         void BootCzAuthChoice(RectTransform box)
         {
-            if (!FlowChrome.Universe || box == null || _error == null) return;
+            if (!FlowChrome.Universe || box == null) return;
+            BootCzDoorWords(box);
+            if (_error == null) return;
             var floor = 1f;
-            foreach (var n in new[] { "Create", "Login", "Google", "DeskLab", "TestDuel" })
+            foreach (var n in BootCzDoors)
                 if (box.Find(n) is RectTransform door)
                     floor = Mathf.Min(floor, door.anchorMin.y);
             float y0 = 0.05f, y1 = floor - 0.03f;
@@ -370,6 +386,40 @@ namespace WRLDZ.UI
 
             FlowChrome.Place(_error.rectTransform, 0.05f, y0, 0.95f, y1);
             if (_error.TryGetComponent(out FlowCzText fit)) fit.Refit();
+        }
+
+        /// <summary>The account step's doors, top to bottom (the ones a build shows).</summary>
+        static readonly string[] BootCzDoors = { "Create", "Login", "Google", "DeskLab", "TestDuel" };
+
+        /// <summary>
+        /// q9o4: the doors' words at one size, the smallest any of them fits at (each chip's fitter sized its own: portrait
+        /// set DESKTOP LAB (NO EQUIPMENT) at 34 px under three 40s, landscape the two short lab doors at 24 under two 29s).
+        /// Each fitter starts from that size from now on, its letter spacing scaled with it (the spacing the narrowest door
+        /// already fitted with), so a later re-fit keeps the stack even.
+        /// </summary>
+        static void BootCzDoorWords(RectTransform box)
+        {
+            var fits = new System.Collections.Generic.List<DuelTextFit>(BootCzDoors.Length);
+            var size = int.MaxValue;
+            foreach (var n in BootCzDoors)
+            {
+                if (!(box.Find(n) is RectTransform door)) continue;
+                var f = door.GetComponentInChildren<DuelTextFit>(true);
+                if (f == null || !f.TryGetComponent(out Text t)) continue;
+                f.Refit();
+                fits.Add(f);
+                size = Mathf.Min(size, t.fontSize);
+            }
+
+            if (fits.Count < 2) return;
+            foreach (var f in fits)
+            {
+                if (f.BaseSize <= size) continue;
+                f.Tracking *= size / (float)f.BaseSize;
+                f.BaseSize = size;
+                f.MinSize = Mathf.Min(f.MinSize, size);
+                f.Refit();
+            }
         }
 
         /// <summary>q9o2 (end of BuildDob): landscape gives the age line (the step's one instruction) the room for its two
@@ -765,12 +815,15 @@ namespace WRLDZ.UI
         /// The navi's medal, kept square inside the slot <paramref name="x0"/>..<paramref name="y1"/> of <paramref name="host"/>:
         /// a soft glow of the team's light (<paramref name="glow"/> alpha), a ring of it, a dark well and the portrait in a
         /// round window. The navi card and the gift summary share it, so the chosen navi reads the same on both steps.
+        /// q9o4: <paramref name="spread"/> is the glow's reach past the square (<see cref="BootCzLight"/>), and
+        /// <paramref name="zoom"/> draws the portrait that much larger behind its round window (the window clips it): the navi
+        /// sprite stands ~.6 of its own height inside a wide aura, so a zoom brings the navi itself up in a small medal.
         /// </summary>
         static RectTransform BootCzNaviMedal(RectTransform host, string name, Sprite portrait, Color tint, float x0, float y0,
-            float x1, float y1, float glow)
+            float x1, float y1, float glow, float spread = .22f, float zoom = 1f)
         {
             var lightC = Color.Lerp(tint, Color.white, .35f);
-            var medal = BootCzLight(host, name, lightC, x0, y0, x1, y1, glow);
+            var medal = BootCzLight(host, name, lightC, x0, y0, x1, y1, glow, spread);
             var ring = FlowChrome.MakeImage(medal, "Ring", CzKit.Circle(), new Color(lightC.r, lightC.g, lightC.b, 1f));
             FlowChrome.Place(ring, 0.04f, 0.04f, 0.96f, 0.96f);
             var well = FlowChrome.MakeImage(medal, "Well", CzKit.Circle(), new Color(.012f, .016f, .045f, 1f));
@@ -783,7 +836,8 @@ namespace WRLDZ.UI
             window.gameObject.AddComponent<Mask>().showMaskGraphic = false;
             var port = FlowChrome.MakeImage(window, "Port",
                 portrait != null ? portrait : WrldzPresentation.SpiritEye(), Color.white);
-            FlowChrome.Stretch(port);
+            var over = Mathf.Max(0f, zoom - 1f) * .5f;
+            FlowChrome.Place(port, -over, -over, 1f + over, 1f + over);
             port.GetComponent<Image>().preserveAspect = true;
             return medal;
         }
@@ -849,22 +903,32 @@ namespace WRLDZ.UI
             if (!FlowChrome.Universe || box == null) return;
             var land = FlowChrome.CosmosLand;
             var k = DuelCosmos.K(box);
+            // q9o4: landscape lifts the slate's top into the free sky under the header (75 px there, 50 after it: the
+            // account's slate stands 35 px under its diamond), so the navi's medal grows to the pick step's size with q9o3's
+            // clearances; every piece under the medal keeps its pixel place (its anchors, set out for the stone's slate,
+            // are scaled to the taller one by Y). Portrait has the room: Y is 1 there.
+            var ys = land ? BootCzGiftLift(box) : 1f;
+            float Y(float f) => f * ys;
 
             // q9o3: the navi in the round medal of the step before (team ring, dark well, round window), not the bare square
             // portrait jammed under the slate's top rim; kept square, 24 px under the rim in landscape. The stone's own
             // sprite (WrldzPresentation.NaviForTeam of the same team) is the portrait.
+            // q9o4: the medal's ring 137 px in landscape (q9o3's 110 against the pick step's 141), 25 px under the rim and
+            // 19 px over the ERAZ plate as before; its glow reaches .12 of it past the ring's square (.22 reached the
+            // slate's top rim in both plans), and the navi drawn 1.28x behind its window: ~85 px of fur in landscape
+            // (q9o3 drew ~52, the square portrait before it ~85), ~150 in portrait's unchanged 245-px ring
             if (box.Find("Navi") is RectTransform stoneNavi)
             {
                 var spr = stoneNavi.TryGetComponent(out Image naviImg) ? naviImg.sprite : null;
                 stoneNavi.gameObject.SetActive(false);
                 var acc = AppSession.Ensure().Account;
                 var team = (KuribohTeam)(acc?.progress?.kuribohTeam ?? 0);
-                BootCzNaviMedal(box, "NaviMedal", spr, BootCzTeamTint(team), land ? 0.40f : 0.36f, 0.772f,
-                    land ? 0.60f : 0.64f, 0.962f, .6f);
+                BootCzNaviMedal(box, "NaviMedal", spr, BootCzTeamTint(team), land ? 0.40f : 0.36f, Y(0.772f),
+                    land ? 0.60f : 0.64f, 0.962f, .6f, spread: .12f, zoom: BootCzGiftZoom);
             }
 
             // q9o2: lit glass, its words in the display gold: a gold plate beside CONTINUE read as a second call to action
-            var eraz = BootCzBox(box, "Eraz", 0.06f, 0.670f, 0.94f, 0.750f);
+            var eraz = BootCzBox(box, "Eraz", 0.06f, Y(0.670f), 0.94f, Y(0.750f));
             FlowChrome.FlowCzPlate(eraz, CosmosPlate.Style.Glass, 10f * k, k, "Plate").Lit = true;
             var et = DuelCosmos.NewText(eraz, "T", "Original ERAZ  ·  whole");
             FlowChrome.Place(et.rectTransform, 0.04f, 0.05f, 0.96f, 0.95f);
@@ -886,8 +950,8 @@ namespace WRLDZ.UI
                 var row = i / cols;
                 var w = land ? 0.29f : 0.44f;
                 var x0 = 0.05f + col * (land ? 0.305f : 0.46f);
-                var y1 = 0.655f - row * 0.135f;
-                var tile = BootCzBox(box, "Gift" + i, x0, y1 - 0.115f, x0 + w, y1);
+                var y1 = Y(0.655f - row * 0.135f);
+                var tile = BootCzBox(box, "Gift" + i, x0, y1 - Y(0.115f), x0 + w, y1);
                 FlowChrome.FlowCzCell(tile.GetComponent<Image>(), false, 10f);
 
                 if (atlas != null && atlas.Length > 0)
@@ -900,10 +964,12 @@ namespace WRLDZ.UI
 
                 var cap = FlowChrome.Label(tile, "C", gifts[i], 13, FlowChrome.Cream, TextAnchor.MiddleLeft, false);
                 FlowChrome.Place(cap.rectTransform, 0.26f, 0.10f, 0.96f, 0.90f);
-                // one line: "CARD BOX · 1000" takes Barlow's real figures and its dot
                 cap.horizontalOverflow = HorizontalWrapMode.Overflow;
                 var size = cap.TryGetComponent(out FlowCzText capFit) ? capFit.BaseSize : cap.fontSize;
-                FlowCzText.Attach(cap, size, Mathf.Max(8, Mathf.RoundToInt(size * .6f)), wrap: false, faces: true);
+                // q9o4: "CARD BOX · 1000" set as its siblings are (the caption face), its count in Barlow's real figures
+                // beside it, not the whole line in bold Barlow
+                if (!BootCzFigureRun(tile, cap, size))
+                    FlowCzText.Attach(cap, size, Mathf.Max(8, Mathf.RoundToInt(size * .6f)), wrap: false, faces: true);
 
                 tiles[i] = MenuMotion.EnsureGroup(tile.gameObject);
                 if (Application.isPlaying) tiles[i].alpha = 0f;
@@ -915,7 +981,7 @@ namespace WRLDZ.UI
             // the tile row above it), the stone's body line inside it. q9o3: the words centred down the well (they hugged its
             // top over ~55 px of bare glass); landscape fits the well to its three lines and lifts CONTINUE off the slate's
             // inner hairline (6 px over it), 32 px under the well
-            var well = BootCzBox(box, "Rules", 0.05f, land ? 0.20f : 0.155f, 0.95f, land ? 0.38f : 0.255f);
+            var well = BootCzBox(box, "Rules", 0.05f, land ? Y(0.20f) : 0.155f, 0.95f, land ? Y(0.38f) : 0.255f);
             FlowChrome.FlowCzPlate(well, CosmosPlate.Style.Glass, 10f * k, k, "Plate").color = new Color(1f, 1f, 1f, .7f);
             if (box.Find("B") is RectTransform body)
             {
@@ -925,7 +991,96 @@ namespace WRLDZ.UI
                 if (body.TryGetComponent(out FlowCzText bodyFit)) bodyFit.Refit();
             }
 
-            if (land) BootCzPlace(box, "Next", 0.15f, 0.035f, 0.85f, 0.15f);
+            if (land) BootCzPlace(box, "Next", 0.15f, Y(0.035f), 0.85f, Y(0.15f));
+        }
+
+        /// <summary>q9o4: the gift slate's top in landscape, as a share of the step (the stone's .78).</summary>
+        const float BootCzGiftTop = .81f;
+
+        /// <summary>q9o4: the navi's zoom behind the gift medal's window (<see cref="BootCzNaviMedal"/>).</summary>
+        const float BootCzGiftZoom = 1.28f;
+
+        /// <summary>q9o4: raise the gift slate's top edge to <see cref="BootCzGiftTop"/>; returns the factor that keeps a
+        /// height share of the stone's slate at the same pixel height over its foot in the taller one.</summary>
+        static float BootCzGiftLift(RectTransform box)
+        {
+            var y0 = box.anchorMin.y;
+            var y1 = box.anchorMax.y;
+            var top = Mathf.Max(y1, BootCzGiftTop);
+            if (top - y0 < 1e-4f) return 1f;
+            box.anchorMax = new Vector2(box.anchorMax.x, top);
+            return (y1 - y0) / (top - y0);
+        }
+
+        /// <summary>
+        /// q9o4: a gift caption whose words end in a count ("CARD BOX · 1000") as two runs on one line: the words in the caption
+        /// face, as its five siblings are (its own fitter had set the whole line in Barlow Condensed 700: heavier and
+        /// brighter than them), the count beside them in Barlow Condensed 600 (Marcellus SC draws 1 and 0 as I and O) at the
+        /// same size, colour and keyline, lifted .05 em onto the words' baseline (the two faces' line boxes: Marcellus SC
+        /// ascent .98 / descent .28, Barlow 1.00 / .20, centred by Unity). The words stay as written: only split in two.
+        /// False (nothing done) for a caption with no count.
+        /// </summary>
+        static bool BootCzFigureRun(RectTransform tile, Text cap, int size)
+        {
+            var words = cap.text ?? "";
+            var at = words.IndexOfAny(BootCzDigits);
+            if (at <= 0) return false;
+            var head = words.Substring(0, at).TrimEnd();
+            var tail = words.Substring(at);
+            var caption = AnimeType.Caption(out _);
+            var figures = FlowChrome.FlowCzBarlow(600);
+            if (head.Length == 0 || caption == null || figures == null) return false;
+
+            // the label's own fitter would set the face back by the digits: the runs keep their faces and size from here
+            if (cap.TryGetComponent(out FlowCzText old))
+            {
+                old.enabled = false;
+                if (Application.isPlaying) Destroy(old);
+                else DestroyImmediate(old);
+            }
+
+            cap.text = head;
+            cap.font = caption;
+            cap.lineSpacing = 1.05f;
+            var run = FlowChrome.FlowCzFigures(tile, "CN", figures, size, cap.color);
+            run.text = tail;
+            if (run.TryGetComponent(out InkKeyline key))
+                key.Set(AnimeType.Ink, Mathf.Max(.8f, AnimeType.KeySub * Mathf.Min(1f, size / 18f)));   // the words' keyline
+
+            // one size for both, fitted to the caption's rect as one line (it fits as set: ~164 of 175 px, 223 of 293)
+            var room = cap.rectTransform.rect.width;
+            var min = Mathf.Max(8, Mathf.RoundToInt(size * .6f));
+            var px = size;
+            float gap;
+            while (true)
+            {
+                cap.fontSize = px;
+                run.fontSize = px;
+                gap = BootCzSpace(caption, px);
+                if (room <= 1f || px <= min || cap.preferredWidth + gap + run.preferredWidth <= room) break;
+                px--;
+            }
+
+            var rt = run.rectTransform;
+            FlowChrome.Place(rt, 0.26f, 0.10f, 0.96f, 0.90f);
+            var lift = Mathf.Round(px * .05f * 10f) / 10f;
+            rt.offsetMin = new Vector2(cap.preferredWidth + gap, lift);
+            rt.offsetMax = new Vector2(0f, lift);
+            return true;
+        }
+
+        static readonly char[] BootCzDigits = "0123456789".ToCharArray();
+
+        /// <summary>The advance of a space in <paramref name="font"/> at <paramref name="px"/> (≈ .3 em when unknown).</summary>
+        static float BootCzSpace(Font font, int px)
+        {
+            if (font != null)
+            {
+                font.RequestCharactersInTexture(" ", px, FontStyle.Normal);
+                if (font.GetCharacterInfo(' ', out var ci, px, FontStyle.Normal) && ci.advance > 0) return ci.advance;
+            }
+
+            return px * .3f;
         }
 
         /// <summary>The gift tiles arrive one at a time, each throwing a little Millennium gold (GiftTilesCo's beat).</summary>
@@ -1067,6 +1222,53 @@ namespace WRLDZ.UI
             if (!src.HasProperty(id) || !dst.HasProperty(id)) return;
             var v = src.GetVector(id);
             if (v != dst.GetVector(id)) dst.SetVector(id, v);
+        }
+    }
+
+    /// <summary>
+    /// q9o4 (BootFlowUI.BootCzOrnament): the step header's two gold rules sized from its sub-line's drawn width: each from
+    /// <see cref="Gap"/> beside the centre diamond out to <see cref="Pad"/> past the words' end, at least
+    /// <see cref="MinLen"/> long, never past the header's own width. The sub-line is centred on the header and fitted after
+    /// it is built (its size settles with the canvas), so the rules follow its size, words, face and the header's width;
+    /// nothing is measured while none of those changes.
+    /// </summary>
+    public sealed class BootCzRules : MonoBehaviour
+    {
+        internal Text Sub;
+        internal RectTransform Left, Right;
+        internal float Gap, Pad, MinLen;
+        int _size = -1;
+        string _words;
+        Font _font;
+        float _hw = -1f;
+
+        void LateUpdate() => Sync(false);
+
+        internal void Sync(bool force)
+        {
+            if (Sub == null || Left == null || Right == null) return;
+            var hw = ((RectTransform)transform).rect.width;
+            if (!force && Sub.fontSize == _size && ReferenceEquals(Sub.text, _words) && Sub.font == _font &&
+                Mathf.Abs(hw - _hw) < .5f)
+                return;
+            _size = Sub.fontSize;
+            _words = Sub.text;
+            _font = Sub.font;
+            _hw = hw;
+            var w = 0f;
+            if (!string.IsNullOrEmpty(_words))
+                w = Sub.preferredWidth + (Sub.TryGetComponent(out LetterSpacingEffect ls) ? ls.Spacing * _words.Length : 0f);
+            var shortest = Gap + MinLen;
+            var reach = Mathf.Clamp(w * .5f + Pad, shortest, Mathf.Max(shortest, hw * .48f));
+            var len = reach - Gap;
+            Set(Left, -(Gap + len * .5f), len);
+            Set(Right, Gap + len * .5f, len);
+        }
+
+        static void Set(RectTransform r, float x, float len)
+        {
+            r.sizeDelta = new Vector2(len, r.sizeDelta.y);
+            r.anchoredPosition = new Vector2(x, r.anchoredPosition.y);
         }
     }
 }

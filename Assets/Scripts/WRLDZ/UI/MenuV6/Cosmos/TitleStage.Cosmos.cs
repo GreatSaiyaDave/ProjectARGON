@@ -52,15 +52,26 @@ namespace WRLDZ.UI.MenuV6
         /// from .45 (≈ .62 s in) over .58 s with a gentler ease (max slope 1.5, not 3): ≈ 10 % at .75 s, 20 % at .80 s, whole
         /// ≈ 1.20 s. Like for like (the frame draws at h^2.2 linear, so it reads as h; the puzzle at SStep^2.2, so it reads as
         /// SStep) it crosses the Stone at ≈ .78 s, ≈ 17 % each: over the Stone's faint wordmark, which is why the wordmark
-        /// keeps a later start of its own (<see cref="TitleCzMarkAt"/>).</summary>
+        /// keeps a later start of its own (<see cref="TitleCzMarkAt"/>). q9o4: the Stone now also yields to it
+        /// (<see cref="TitleCzYield"/>): the crossing is at ≈ .75 s, ≈ 10-16 %.</summary>
         const float TitleCzRiseAt = .45f, TitleCzRise = .58f;
 
-        /// <summary>q9o3: the wordmark (DUEL MONSTERS, its rules, WRLDZ) rises after the puzzle, from the frame's fade at
-        /// <see cref="TitleCzMarkAt"/> (q9o2's .3, ≈ .69 s in) over <see cref="TitleCzMarkRise"/> s with smootherstep (max
-        /// slope 1.875; q9o2's cubic in-out had 3), a^2.2 as the page's fades. Modelled on the q9o2 held-alpha curve, like for
-        /// like: it crosses the Stone at ≈ .83 s, ≈ 12 % each (q9o2: ≈ .85 s, ≈ 10 %; the two are never both at 12 % or more),
-        /// so two WRLDZ never read together; 14 % → 86 % over ≈ .22 s (q9o2 .18 s), whole ≈ 1.18 s as the handover ends.</summary>
-        const float TitleCzMarkAt = .3f, TitleCzMarkRise = .5f;
+        /// <summary>q9o4 (q9o3 f37-f39 land, f42-f46 port: the fading Stone frame's serif WRLDZ, sun disk, emblem and Item
+        /// medallions printed across the part-risen puzzle and the incoming wordmark for 70-100 ms): the held Stone frame
+        /// yields as the puzzle comes in. Its shown alpha is its own fade x (1 - SStep(0, <see cref="TitleCzYield"/>, the
+        /// puzzle's alpha)) (<see cref="CosmosLate"/>; the frame's own curve, which the Stone path uses, is untouched): at
+        /// ≈ .75 s (the puzzle at 10 %) the Stone shows at ≈ .16 (was .21), at ≈ .80 s at ≈ .06 (was .15), gone once the
+        /// puzzle passes 35 % (≈ .85 s). The puzzle's own rise is unchanged (q9o3's earlier start stays: no empty sky).</summary>
+        const float TitleCzYield = .35f;
+
+        /// <summary>q9o4 (q9o3: the wordmark entered as dim brown letters at .83-.92 s and went 14 % → 86 % only between
+        /// .86 and 1.08 s): the wordmark (DUEL MONSTERS, its rules, WRLDZ) rises once the Stone frame as shown (its fade x
+        /// the yield, <see cref="TitleCzYield"/>) is down to <see cref="TitleCzMarkAt"/> (≈ .77 s in; the puzzle at ≈ 17 %),
+        /// over <see cref="TitleCzMarkRise"/> s with a cubic ease-out (fast start, soft landing), a^2.2 as the page's fades:
+        /// 14 % at ≈ .80 s, 50 % at ≈ .88 s, 86 % at ≈ 1.01 s, whole ≈ 1.2 s with the puzzle. The two WRLDZ are never both
+        /// over ≈ 7 % (q9o3: 12 % each). An earlier start (with the puzzle, ≈ .62 s) would rise over the Stone's own WRLDZ
+        /// while it still shows at ≈ .45.</summary>
+        const float TitleCzMarkAt = .1f, TitleCzMarkRise = .5f;
 
         /// <summary>q9o3 (landscape: the caption raised 10 px for its sub-line cut through the Stone frame's bottom ledge, y
         /// 961-983, while the frame was still at .6-.95): the caption and its backing sit <see cref="TitleCzPlan.CapLift"/> px
@@ -73,8 +84,13 @@ namespace WRLDZ.UI.MenuV6
         /// ≈ .60 s before the schedule's fade-out (q9o2: ≈ .88 s; at 50 %: ≈ .79 s, was ≈ 1.15 s).</summary>
         const float TitleCzLiftFrom = .6f, TitleCzLiftTo = .05f;
 
-        /// <summary>The wordmark gives way over this long from TOUCH (s), as the flash rises.</summary>
-        const float TitleCzNameFade = .45f;
+        /// <summary>q9o4 (q9o3 touch_rt f007-f010: over .45 s from TOUCH the wordmark dimmed to muddy bronze through the charge
+        /// and, still at ≈ 9 %, read as a dark brown word on the rising cream wash): it holds whole for
+        /// <see cref="TitleCzNameHold"/> s and is gone at <see cref="TitleCzNameGone"/> s (smoothstep, a^2.2 as the page's
+        /// fades: the half-lit stretch lasts ≈ 70 ms). The flash's wash (SkyAscent.FromTitle, the flash shader's disc at the
+        /// wordmark, ≈ .18 diagonals from the eye) only starts there ≈ .33 s after the tap and passes half ≈ .36 s: the gold,
+        /// its keyline and its drop leave together (<see cref="TitleCzInkFade"/>) before it.</summary>
+        const float TitleCzNameHold = .1f, TitleCzNameGone = .3f;
 
         /// <summary>The puzzle's gentle sway about the rest's yaw (deg, rad/s of the universe's clock): the rig's own assembled
         /// sway is 6 deg (PuzzleRig: sin(2.2 u) x 6).</summary>
@@ -203,6 +219,10 @@ namespace WRLDZ.UI.MenuV6
         /// <summary>q9o3: the same for the wordmark, which starts later (<see cref="TitleCzMarkAt"/>).</summary>
         float _czMarkT0 = float.NaN, _czMarkFig;
 
+        /// <summary>q9o4: the puzzle's rise as seen (0-1, before its a^2.2: <see cref="TitleCzFigure"/>), and the held Stone
+        /// frame as shown (its own fade x <see cref="TitleCzYieldK"/>; 0 without a held frame). Held from TOUCH.</summary>
+        float _czPuzzleIn, _czStoneShown = 1f;
+
         /// <summary>A held Stone frame was handed over (<see cref="CosmosHeldVideo"/>): the rise waits for it, and starts at
         /// once if it went before its fade was seen to cross <see cref="TitleCzRiseAt"/> (a long hitch).</summary>
         bool _czHeldFrame;
@@ -271,6 +291,7 @@ namespace WRLDZ.UI.MenuV6
             var made = new List<GameObject>();
             var hidden = new List<GameObject>();
             var was = (_cap, _touch, _copy);
+            _czKeep.Clear();
             try
             {
                 // every Stone layer on the stage (the sky, Nut, the Stone, the Items, the Ring, the slot puzzle, the fog, the Tears,
@@ -303,6 +324,16 @@ namespace WRLDZ.UI.MenuV6
                 TitleCzWordmark(group, p);
                 var touch = TitleCzTouch(group, p);
                 var copy = TitleCzCreditLine(group, p);
+                try
+                {
+                    TitleCzLanesClear(sky);   // q9o4: the title's constellation lanes keep out of its words
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[WRLDZ MenuV6] the title's constellation keep-out was skipped: " + ex.Message);
+                }
+
+                _czKeep.Clear();
 
                 // the schedule drives the live lines from here (Render: TitleMath.Chrome)
                 _cap = cap;
@@ -354,8 +385,9 @@ namespace WRLDZ.UI.MenuV6
                 _czLate = null;
                 _czFollow.Clear();
                 _czInk.Clear();
-                _czCapRt = _czBackRt = null;
+                _czCapRt = _czBackRt = _czCoreRt = null;
                 _czCapSub = null;
+                _czKeep.Clear();
                 Cosmos = false;
             }
         }
@@ -389,8 +421,15 @@ namespace WRLDZ.UI.MenuV6
             var name = TitleCzLine(mark, "Name", TitleCzName, p.Cx, p.NameY, w, p.NameSize, p.NameTrack);
             TextFx.Spacing(name, 0f);   // the tracking runs before the bands, slant, keyline and drop (component order)
             AnimeType.Title(name, p.NameSize, p.NameKey, TitleCzBands, p.NameTrack);
+            var nameW = Mathf.Min(name.preferredWidth + p.NameTrack * (TitleCzName.Length - 1), w) + 2f * p.NameKey;
             AnimeFit.Attach(name, p.NameSize, Mathf.RoundToInt(p.NameSize * .6f));
             TitleCzInkTrack(name, AnimeType.Ink, p.NameKey);   // q9o3: AnimeType.Title's keyline (Ink, key) and its drop
+
+            // q9o4: the wordmark's ink, which the constellation lanes keep out of (TitleCzLanesClear)
+            var seriesW = Mathf.Min(series.preferredWidth + p.SeriesTrack * (TitleCzSeries.Length - 1), w);
+            _czKeep.Add(new Rect(p.Cx - seriesW * .5f, p.SeriesY - p.SeriesSize * .6f, seriesW, p.SeriesSize * 1.2f));
+            _czKeep.Add(new Rect(p.Cx - p.RuleOut, p.RuleY - p.Diamond * .5f, p.RuleOut * 2f, p.Diamond));
+            _czKeep.Add(new Rect(p.Cx - nameW * .5f, p.NameY - p.NameSize * .5f, nameW, p.NameSize + p.NameKey));
         }
 
         /// <summary>q9o3: remember a line's keyline (as set: <paramref name="keyC"/>, <paramref name="px"/>; InkKeyline
@@ -427,6 +466,9 @@ namespace WRLDZ.UI.MenuV6
                 _czFollow.Add((bar, t, gold.a));
             }
 
+            // q9o4: the line from rule to rule, which the constellation lanes keep out of (TitleCzLanesClear)
+            var reach = half + p.TouchGap + p.TouchRule;
+            _czKeep.Add(new Rect(r.center.x - reach, r.center.y - p.TouchSize * .6f, reach * 2f, p.TouchSize * 1.2f));
             return t;
         }
 
@@ -454,6 +496,19 @@ namespace WRLDZ.UI.MenuV6
             g.alpha = MenuV6Linear.Fade(TitleCzCreditA);
             g.blocksRaycasts = false;
             g.interactable = false;
+
+            // q9o4 (q9o3 port title_raw25.0: a blue star beside its "·" read as a second dot): a dark core hugs its words
+            // (right-aligned: the ink ends at the rect's right edge), whole at the credit's full opacity
+            // (TitleCzCreditCoreA). Its soft edge (1.3 em, even to the eye: a shadow, not a plate) leaves the portrait
+            // bottom stems' tips (y 2211-2218) at ≤ 16 % darker, gone by y ≈ 2217
+            var inkW = Mathf.Min(need, r.width);
+            var ink = new Rect(r.xMax - inkW, r.center.y - p.CreditSize * .45f, inkW, p.CreditSize * .9f);
+            var core = TitleCzCore(group, "CreditCore", ink, p.CreditSize * .3f, p.CreditSize * 1.3f, TitleCzCreditCoreA);
+            core.transform.SetSiblingIndex(t.transform.GetSiblingIndex());   // under the words
+            // q9o4 fix-up: the credit's alpha is the schedule's at a^2.2 (SetDom), which peaks at Fade(.8) ≈ .61: the core
+            // follows it relative to that peak, not raw (raw, it topped out at ≈ .54 and the star stayed ≈ 1.8x the "·")
+            _czFollow.Add((core, t, TitleCzCreditCoreA / Mathf.Max(.01f, MenuV6Linear.Fade(TitleCzCreditA))));
+            _czKeep.Add(ink);
             return t;
         }
 
@@ -488,15 +543,156 @@ namespace WRLDZ.UI.MenuV6
             _czBackRt = back.rectTransform;
             _czCapLift = Mathf.Max(0f, p.CapLift);
 
+            // q9o4: the words' ink (the caption's widest line on its one or two lines, then the sub-line): the dark core and
+            // the constellations' keep-out (TitleCzLanesClear)
+            var capW = Mathf.Min(t.preferredWidth, p.CapW);
+            var capH = p.CapSize * (t.text.IndexOf('\n') >= 0 ? 2.3f : 1.2f);
+            var ink = new Rect(p.Cx - capW * .5f, p.CapY - capH * .5f, capW, capH);
             if (subWords.Length > 0)
             {
                 var sub = TitleCzLine(group, "CaptionSub", subWords, p.Cx, p.SubY, p.Hi - p.Lo, p.SubSize * 1.4f, p.SubTrack);
                 TitleCzLetter(sub, p.SubSize, p.SubTrack, TitleCzClear(CosmosLetters.CapGold));
+                var subW = Mathf.Min(sub.preferredWidth + p.SubTrack * Mathf.Max(0, subWords.Length - 1), p.Hi - p.Lo);
                 AnimeFit.Attach(sub, p.SubSize, Mathf.RoundToInt(p.SubSize * .6f));
                 _czCapSub = sub;   // q9o3: it follows the caption's opacity as it rises (TitleCzCaptionLift)
+                ink = TitleCzUnion(ink, new Rect(p.Cx - subW * .5f, p.SubY - p.SubSize * .6f, subW, p.SubSize * 1.2f));
             }
 
+            // q9o4 (q9o3 port genesis_live+1.00: a spiral galaxy sat in the gap of OPEN ACROSS, a star after ACROSS read as an
+            // apostrophe; land: a galaxy before "Far"): a dark core hugs the words over the DOM's soft backing, at the
+            // caption's opacity x TitleCzCoreA, lifted with it
+            var core = TitleCzCore(group, "CaptionCore", ink, p.CapSize * .25f, p.CapSize * 1.2f, TitleCzCoreA);   // inside the stems
+            core.transform.SetSiblingIndex(back.transform.GetSiblingIndex() + 1);   // over the backing, under the words
+            _czFollow.Add((core, t, TitleCzCoreA));
+            _czCoreRt = core.rectTransform;
+            _czKeep.Add(ink);
             return t;
+        }
+
+        // ------------------------------------------------------------------ q9o4: dark cores, the constellations' keep-out
+
+        /// <summary>q9o4: the caption's dark core at its centre (Linear space, x the caption's opacity, which peaks at 1): a
+        /// bright star or galaxy under it (≈ .6-.9 linear) keeps ≈ 10 % (sRGB ≈ 70-90), far under the cream letters.</summary>
+        const float TitleCzCoreA = .9f;
+
+        /// <summary>q9o4 fix-up: the credit's core at its centre at the credit's full opacity (its follow divides out the
+        /// schedule's peak, Fade(<see cref="TitleCzCreditA"/>)). Whole: the muted gold "·" is only sRGB ≈ 90 (q9o3 port
+        /// title_raw25.0: (108, 88, 65)), so a star in the flat middle must go (.9 would leave a white one level with it,
+        /// .95 at ≈ 56); off the flat middle the soft edge dims it less.</summary>
+        const float TitleCzCreditCoreA = 1f;
+
+        /// <summary>q9o4: the caption's core, lifted with it (<see cref="TitleCzCaptionLift"/>).</summary>
+        RectTransform _czCoreRt;
+
+        /// <summary>q9o4: the title's words (stage px, y down: the wordmark, TOUCH and its rules, the caption, the credit),
+        /// which its constellation lanes keep out of (<see cref="TitleCzLanesClear"/>). Build time only.</summary>
+        readonly List<Rect> _czKeep = new();
+
+        /// <summary>q9o4: the cores' sliced sprites, one per design alpha (x100).</summary>
+        static readonly Dictionary<int, Sprite> _czPills = new();
+
+        /// <summary>q9o4 (fix-up: CzKit.Soft's (1 - d)^2.2, made for a light layer over black, put a dark core's visible edge
+        /// in the inner fifth of its soft width, ≈ 5-9 px: a crisp dark plate): the core's own 9-slice sprite, 63-texel
+        /// borders round a 2-texel flat middle, its falloff even to the eye for a dark layer drawn at alpha
+        /// <paramref name="a0"/> (Linear blending: the sky shows at (1 - a)^(1/2.2) of itself, as the eye reads it). The
+        /// seen factor runs from (1 - a0)^(1/2.2) at the flat middle to 1 at the rim along a smoothstep, so the darkening
+        /// halves at mid-width. Runtime texture, DontSave, no Material (as CzKit.Make).</summary>
+        static Sprite TitleCzPill(float a0)
+        {
+            var key = Mathf.RoundToInt(Mathf.Clamp(a0, .05f, 1f) * 100f);
+            if (_czPills.TryGetValue(key, out var have) && have != null) return have;
+            const int n = 128, b = n / 2 - 1;
+            var a = key / 100f;
+            var f0 = Mathf.Pow(1f - a, 1f / 2.2f);
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+            {
+                name = "TitleCzPill" + key, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave
+            };
+            var px = new Color[n * n];
+            for (var j = 0; j < n; j++)
+            for (var i = 0; i < n; i++)
+            {
+                // texels past the flat middle, over the border's width: 0 inside, ≈ 1 at the rim
+                var dx = Mathf.Max(0f, Mathf.Max(b - (i + .5f), i + .5f - (n - b))) / b;
+                var dy = Mathf.Max(0f, Mathf.Max(b - (j + .5f), j + .5f - (n - b))) / b;
+                var seen = f0 + (1f - f0) * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy)));
+                px[j * n + i] = new Color(1f, 1f, 1f, Mathf.Clamp01((1f - Mathf.Pow(seen, 2.2f)) / a));
+            }
+
+            tex.SetPixels(px);
+            tex.Apply(false, true);
+            var sp = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(.5f, .5f), 100f, 0, SpriteMeshType.FullRect,
+                new Vector4(b, b, b, b));
+            sp.name = tex.name;
+            sp.hideFlags = HideFlags.DontSave;
+            _czPills[key] = sp;
+            return sp;
+        }
+
+        /// <summary>q9o4: a dark core under <paramref name="ink"/> (stage px): flat (<paramref name="a0"/> at full) to
+        /// <paramref name="pad"/> px round the words, falling off evenly to the eye over <paramref name="soft"/> px more.
+        /// Alpha 0 until its line shows (<see cref="_czFollow"/>, which must bring it to <paramref name="a0"/>).</summary>
+        Image TitleCzCore(Transform parent, string name, Rect ink, float pad, float soft, float a0)
+        {
+            var e = pad + soft;
+            var img = TitleCzBar(parent, name, new Rect(ink.xMin - e, ink.yMin - e, ink.width + 2f * e, ink.height + 2f * e),
+                new Color(2f / 255f, 1f / 255f, 6f / 255f, 0f));
+            var pill = TitleCzPill(a0);
+            img.sprite = pill;
+            img.type = Image.Type.Sliced;
+            img.fillCenter = true;
+            // the border's units = its texels / (sprite ppu / the canvas's reference ppu x the multiplier): soft px
+            var refPpu = img.canvas != null ? img.canvas.referencePixelsPerUnit : 100f;
+            img.pixelsPerUnitMultiplier = Mathf.Max(.01f, pill.border.x * refPpu / (pill.pixelsPerUnit * Mathf.Max(1f, soft)));
+            return img;
+        }
+
+        static Rect TitleCzUnion(Rect a, Rect b) =>
+            Rect.MinMaxRect(Mathf.Min(a.xMin, b.xMin), Mathf.Min(a.yMin, b.yMin), Mathf.Max(a.xMax, b.xMax),
+                Mathf.Max(a.yMax, b.yMax));
+
+        /// <summary>
+        /// q9o4 (q9o3 port title_live f50-f52: the second lane's spot, the menu's band under the tiles at (186, 1852), began a
+        /// figure ON the left end of TOUCH TO BEGIN's left rule): a lane any of whose figures' boxes (every monster, both
+        /// senses of its turn; ConstellationField.BoxFor, the spot fitted inside the stage) comes within
+        /// <see cref="TitleCzLaneGap"/> px of the title's words (<see cref="_czKeep"/>) is not drawn on the title, its stars
+        /// and its ghost both off (the onboarding's prologue window turns its lanes off the same way). The menu's own sky is
+        /// another CosmosSky: untouched. As planned: portrait lane 1 goes (its box covers TOUCH's left rule by ≈ 90 px);
+        /// portrait lane 0 (upper left) and both landscape lanes (lower right from x ≈ 1329, ≈ 26 px past WRLDZ's ink, the
+        /// figure q9o3's captures kept beside it; upper right) stay.
+        /// </summary>
+        void TitleCzLanesClear(CosmosSky sky)
+        {
+            if (sky == null || _czKeep.Count == 0) return;
+            var set = ConstellationSet.Load();
+            if (set == null || set.Monsters.Count == 0) return;
+            foreach (var lane in new[] { sky.Figures, sky.Figures2 })
+            {
+                if (lane == null || TitleCzLaneClear(lane, set)) continue;
+                if (lane.Ghost != null) lane.Ghost.gameObject.SetActive(false);
+                lane.gameObject.SetActive(false);
+            }
+        }
+
+        /// <summary>q9o4: the gap a figure's box keeps from the title's words (stage px): the kit's own spots keep 8 px past
+        /// a figure's turn and drift from the menu's words (ConstellationField.StageSpots).</summary>
+        const float TitleCzLaneGap = 8f;
+
+        bool TitleCzLaneClear(ConstellationField lane, ConstellationSet set)
+        {
+            const float m = TitleCzLaneGap;
+            foreach (var monster in set.Monsters)
+                for (var k = lane.Lane; k <= lane.Lane + 2; k += 2)   // both senses of the turn (SpinOf)
+                {
+                    var box = lane.BoxFor(k, monster, out var slot);
+                    if (slot < ConstellationField.MinFigurePx) continue;   // a knot: not drawn
+                    foreach (var r in _czKeep)
+                        if (new Rect(r.xMin - m, r.yMin - m, r.width + 2f * m, r.height + 2f * m).Overlaps(box))
+                            return false;
+                }
+
+            return true;
         }
 
         // ------------------------------------------------------------------ the lettering's parts
@@ -660,10 +856,14 @@ namespace WRLDZ.UI.MenuV6
             foreach (var (g, lead, k) in _czFollow) SetA(g, lead != null ? lead.color.a * k : 0);
             TitleCzCaptionLift();
             var fig = _czFigure = TitleCzFigure();
+            if (!HasLeft) _czStoneShown = _czHeldVideo != null ? _czHeldVideo.HeldAlpha * TitleCzYieldK() : 0f;   // q9o4
             var markFig = _czMarkFig = TitleCzMarkFigure();   // q9o3: the wordmark rises after the puzzle
             if (_czMark != null)
             {
-                var a = HasLeft ? 1f - (float)MenuV6Math.InOut(MenuV6Math.Seg(raw, _leaving, _leaving + TitleCzNameFade)) : 1f;
+                // q9o4: whole, then gone before the flash's wash reaches it (TitleCzNameHold / TitleCzNameGone)
+                var a = HasLeft
+                    ? MenuV6Linear.Fade(1 - MenuV6Math.SStep(_leaving + TitleCzNameHold, _leaving + TitleCzNameGone, raw))
+                    : 1f;
                 a *= markFig;
                 if (Mathf.Abs(_czMark.alpha - a) > 1e-4f) _czMark.alpha = a;
                 TitleCzInkFade(_czMark.alpha);
@@ -688,29 +888,36 @@ namespace WRLDZ.UI.MenuV6
         {
             if (HasLeft) return _czFigure;
             var u = TitleCzRiseU(ref _czRiseT0, TitleCzRiseAt, TitleCzRise);
-            return MenuV6Linear.Fade(MenuV6Math.SStep(0, 1, u));   // q9o3: smoothstep
+            _czPuzzleIn = (float)MenuV6Math.SStep(0, 1, u);   // q9o4: the Stone frame yields to it (TitleCzYieldK)
+            return MenuV6Linear.Fade(_czPuzzleIn);   // q9o3: smoothstep
         }
 
-        /// <summary>q9o3: the wordmark's alpha now (Linear-space), as <see cref="TitleCzFigure"/> but from
-        /// <see cref="TitleCzMarkAt"/> over <see cref="TitleCzMarkRise"/> s (smootherstep). From TOUCH it holds (the wordmark
-        /// leaves from where it was).</summary>
+        /// <summary>q9o4: the held Stone frame's yield to the rising puzzle (1 until the puzzle starts, 0 once it passes
+        /// <see cref="TitleCzYield"/>); held from TOUCH.</summary>
+        float TitleCzYieldK() => 1f - (float)MenuV6Math.SStep(0, TitleCzYield, _czPuzzleIn);
+
+        /// <summary>q9o3: the wordmark's alpha now (Linear-space), as <see cref="TitleCzFigure"/> but from the moment the Stone
+        /// frame as shown is down to <see cref="TitleCzMarkAt"/>, over <see cref="TitleCzMarkRise"/> s; q9o4: a cubic ease-out
+        /// (was smootherstep: its slow start was the dim brown phase). From TOUCH it holds (the wordmark leaves from where it
+        /// was).</summary>
         float TitleCzMarkFigure()
         {
             if (HasLeft) return _czMarkFig;
-            var u = TitleCzRiseU(ref _czMarkT0, TitleCzMarkAt, TitleCzMarkRise);
-            return MenuV6Linear.Fade(u * u * u * (u * (6f * u - 15f) + 10f));
+            var u = TitleCzRiseU(ref _czMarkT0, TitleCzMarkAt, TitleCzMarkRise, true);
+            return MenuV6Linear.Fade(MenuV6Math.Out(u));
         }
 
-        /// <summary>How far a rise has run (0-1): 0 before go-live and while the held Stone frame's fade is above
-        /// <paramref name="at"/>; then over <paramref name="dur"/> s of real time from the first frame it is not (kept in
-        /// <paramref name="t0"/>, NaN: not yet); 1 at once without a held frame. A frame gone before its fade was seen to
-        /// cross <paramref name="at"/> (a long hitch) starts the rise at once.</summary>
-        float TitleCzRiseU(ref float t0, float at, float dur)
+        /// <summary>How far a rise has run (0-1): 0 before go-live and while the held Stone frame's fade (q9o4,
+        /// <paramref name="shown"/>: the frame as shown, its fade x its yield) is above <paramref name="at"/>; then over
+        /// <paramref name="dur"/> s of real time from the first frame it is not (kept in <paramref name="t0"/>, NaN: not yet);
+        /// 1 at once without a held frame. A frame gone before its fade was seen to cross <paramref name="at"/> (a long
+        /// hitch) starts the rise at once.</summary>
+        float TitleCzRiseU(ref float t0, float at, float dur, bool shown = false)
         {
             if (!_live) return 0f;
             if (float.IsNaN(t0))
             {
-                if (_czHeldVideo != null && _czHeldVideo.HeldAlpha > at) return 0f;
+                if (_czHeldVideo != null && (shown ? _czStoneShown : _czHeldVideo.HeldAlpha) > at) return 0f;
                 if (_czHeldVideo == null && !_czHeldFrame) return 1f;
                 t0 = Time.unscaledTime;
             }
@@ -738,6 +945,7 @@ namespace WRLDZ.UI.MenuV6
             var at = new Vector2(0f, -_czCapLift * (1f - k));
             if (_czCapRt != null && (_czCapRt.anchoredPosition - at).sqrMagnitude > 1e-4f) _czCapRt.anchoredPosition = at;
             if (_czBackRt != null && (_czBackRt.anchoredPosition - at).sqrMagnitude > 1e-4f) _czBackRt.anchoredPosition = at;
+            if (_czCoreRt != null && (_czCoreRt.anchoredPosition - at).sqrMagnitude > 1e-4f) _czCoreRt.anchoredPosition = at;   // q9o4
             if (_czCapSub != null)
                 SetA(_czCapSub, _cap != null ? _cap.color.a * (_czCapLift > 0f ? MenuV6Math.SStep(.5, 1, k) : 1) : 0);
         }
@@ -768,7 +976,10 @@ namespace WRLDZ.UI.MenuV6
 
         /// <summary>LateUpdate: the ascent's own puzzle takes this one's place (the same texture at the same place) in its
         /// coroutine, which resumes after every Update; hidden here, in that same frame, so one copy draws. q9o: the held
-        /// Stone frame's group turns its fade (this frame's, every Update done) into a^2.2: frame alpha a x group a^1.2.</summary>
+        /// Stone frame's group turns its fade (this frame's, every Update done) into a^2.2: frame alpha a x group a^1.2.
+        /// q9o4: of its fade x its yield to the rising puzzle (<see cref="TitleCzYieldK"/>, this frame's Render): the frame's
+        /// own alpha (and so <see cref="GenesisVideo.HeldAlpha"/>, which the rises and the caption's lift read) keeps the
+        /// Stone's curve.</summary>
         void CosmosLate()
         {
             if (_czHandoff && _czPuzzle != null && SkyAscent.Lifted && _czPuzzle.gameObject.activeSelf)
@@ -776,7 +987,7 @@ namespace WRLDZ.UI.MenuV6
             if (_czHeldVideo != null && _czHeldGroup != null)
             {
                 var h = _czHeldVideo.HeldAlpha;
-                var g = h > 0f ? Mathf.Clamp01(MenuV6Linear.Fade(h) / h) : 0f;
+                var g = h > 0f ? Mathf.Clamp01(MenuV6Linear.Fade(h * TitleCzYieldK()) / h) : 0f;
                 if (Mathf.Abs(_czHeldGroup.alpha - g) > 1e-4f) _czHeldGroup.alpha = g;
             }
         }

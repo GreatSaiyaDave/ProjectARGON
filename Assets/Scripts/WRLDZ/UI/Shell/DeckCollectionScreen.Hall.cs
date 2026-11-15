@@ -2298,7 +2298,12 @@ namespace WRLDZ.UI.Shell
                 var target = st.MainSlots.GetChild(last) as RectTransform;
                 var to = target != null ? DeckFlight.StageRectOf(h.Hall, target) : Rect.zero;
                 if (from.width <= 0 || to.width <= 0) return false;
-                DeckFlight.Plus1(h.Hall, HallFace(st, st.SelectedId), from, to, target.gameObject, null);
+                // q9o4: in the universe the reserved slot wears its pending ring meanwhile, as on a real +1 (HallPlus raises
+                // FlightPending; the landing lowers it, and Plus1 calls it at once when it cannot fly); the Stone's is unchanged
+                var pend = h.Cosmos && Application.isPlaying;
+                if (pend) h.FlightPending = true;
+                DeckFlight.Plus1(h.Hall, HallFace(st, st.SelectedId), from, to, target.gameObject,
+                    pend ? (Action)(() => h.FlightPending = false) : null);
                 return true;
             }
 
