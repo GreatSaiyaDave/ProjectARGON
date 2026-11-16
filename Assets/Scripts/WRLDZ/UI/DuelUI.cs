@@ -123,14 +123,23 @@ namespace WRLDZ.UI
         CardInstance _attackPickerAttacker;
 
         /// <summary>
-        /// Local 5s response warning. ACTIVATE/PASS chips are gone — tap a blinking
-        /// legal zone, or let the clock pass. Opponent never sees this.
+        /// Centered response alert, only for alert windows (<see cref="ResponseAlerts.ShouldAlert"/>: the Battle Phase,
+        /// or a Chain response to the opponent's activation). ACTIVATE/PASS chips are gone — tap a blinking legal
+        /// zone, or let the clock pass. Quiet windows show no alert. Opponent never sees this.
         /// </summary>
         GameObject _responseTray;
-        Transform _responseBtnRow;
-        Text _responsePrompt;
+        RectTransform _responseRt;
+        CanvasGroup _responseGroup;
         Image _responseWarn;
+        Text _responseTitle;
+        Text _responseSub;
         Text _responseCount;
+        RectTransform _responseDrain;
+        Image _responseDrainImg;
+        /// <summary>The window the alert was filled for (a new window re-fills it and plays the pop-in).</summary>
+        PendingResponse _responseShownFor;
+        float _responseShownAt;
+        int _responseShownCount = -1;
 
         // Anime announce (typed stand-in for voice STT)
         InputField _announceField;
@@ -476,32 +485,29 @@ namespace WRLDZ.UI
             var progress = _responseClock != null ? _responseClock.FractionToImpact : 0f;
             var timing = _engine?.PendingResponse?.Timing ?? ResponseTiming.None;
 
-            // Response countdown goes into the single status line (timer UI is hidden).
+            // DuelEngine windows: the centered alert carries the countdown (alert windows) and quiet windows keep a calm
+            // one-line hint on the status strip (ResponseStatusLine, set in RefreshNow) with no ticking clock. Only the
+            // OCG lab's chain window, which has no alert, still counts down on the status line.
             // Re-format only when the shown tenth / wording changes (not every frame).
-            if (_status != null && toImpact > 0.05f)
+            if (_status != null && toImpact > 0.05f && WRLDZ.Duel.Ocg.OcgLabDuelHost.IsActive)
             {
                 var tenths = Mathf.RoundToInt(toImpact * 10f);
                 var late = progress >= 0.85f;
-                var key = (tenths * 2 + (late ? 1 : 0)) * 8 + (int)timing % 8;
+                var key = tenths * 2 + (late ? 1 : 0);
                 if (key != _respTextKey)
                 {
                     _respTextKey = key;
                     var secs = (tenths / 10f).ToString("0.0");
-                    if (late)
-                        _status.text = secs + "s — last chance!";
-                    else if (timing == ResponseTiming.DamageCalculation)
-                        _status.text = "Damage Calc " + secs + "s — activate Kuriboh now";
-                    else if (timing == ResponseTiming.MonsterSummoned)
-                        _status.text = "Summon " + secs + "s — tap a blinking zone to activate";
-                    else
-                        _status.text = "Attack " + secs + "s — tap a blinking zone to activate";
+                    _status.text = late
+                        ? secs + "s — last chance!"
+                        : "Chain " + secs + "s — tap a blinking zone to activate";
                 }
 
                 _status.color = progress < 0.65f
                     ? StatusTone(new Color(1f, 0.85f, 0.4f, 1f), AnimeType.WarmGold)
                     : StatusTone(new Color(1f, 0.45f, 0.4f, 1f), CosmosPaint.Carnelian);
             }
-            else if (_status != null)
+            else if (_status != null && _respTextKey != int.MinValue)
             {
                 _respTextKey = int.MinValue;
                 _status.color = StatusTone(new Color(0.82f, 0.86f, 0.90f, 0.95f), AnimeType.SubCream);
@@ -2498,6 +2504,8 @@ namespace WRLDZ.UI
                         else
                             line = _engine.HintLine();
                     }
+                    else if (IsLocalResponseWindow())
+                        line = ResponseStatusLine(_engine.PendingResponse);
                     else
                         line = _engine.HintLine();
 
@@ -2636,45 +2644,203 @@ namespace WRLDZ.UI
             }
         }
 
+        static readonly Color ResponseAlertGold = new(1f, 0.80f, 0.32f, 0.95f);
+        static readonly Color ResponseAlertRed = new(1f, 0.36f, 0.30f, 1f);
+
+        /// <summary>Built under the universe (its lettering then owns the count's colour).</summary>
+        bool _responseCosmos;
+
         /// <summary>
-        /// Compact player-only warning + countdown. Does not cover the board.
-        /// Tap blinking legal cards/zones to activate; expiry still PassResponse.
+        /// The centered response alert, for alert windows only (<see cref="ResponseAlerts.ShouldAlert"/>: the Battle Phase,
+        /// or a Chain response to the opponent's activation). A slate in the middle of the screen: the pulsing warning
+        /// glyph, what is being answered ("ATTACK DECLARED!", "OPPONENT ACTIVATED!"), which of your cards can answer it,
+        /// and a countdown with a bar that drains to the auto-pass. It never takes a tap (CanvasGroup blocksRaycasts off),
+        /// so the glowing cards behind it stay live. Quiet windows show nothing here: their legal cards glow and a tap
+        /// activates them. Expiry still PassResponse.
         /// </summary>
         void BuildResponseTray(Transform root)
         {
-            var panel = new GameObject("ResponseWarn", typeof(RectTransform), typeof(Image));
+            var panel = new GameObject("ResponseWarn", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
             panel.transform.SetParent(root, false);
-            FloatingPanel.Place(panel.GetComponent<RectTransform>(), 0.42f, 0.78f, 0.58f, 0.90f);
+            _responseRt = panel.GetComponent<RectTransform>();
+            PlaceResponseAlert();
             var img = panel.GetComponent<Image>();
             img.sprite = UiFoundation.WhiteSprite();
-            img.color = new Color(0f, 0f, 0f, 0f);
+            img.color = new Color(0.02f, 0.04f, 0.09f, 0.88f);
             img.raycastTarget = false;
+            // Legacy look's gold keyline (the universe's slate draws its own rim and switches this off).
+            var rim = panel.AddComponent<Outline>();
+            rim.effectColor = ResponseAlertGold;
+            rim.effectDistance = new Vector2(3f, -3f);
+            _responseGroup = panel.GetComponent<CanvasGroup>();
+            _responseGroup.blocksRaycasts = false;
+            _responseGroup.interactable = false;
             _responseTray = panel;
 
             var warnGo = new GameObject("Glyph", typeof(RectTransform), typeof(Image));
             warnGo.transform.SetParent(panel.transform, false);
-            Place(warnGo.GetComponent<RectTransform>(), 0.18f, 0.28f, 0.82f, 1f);
+            Place(warnGo.GetComponent<RectTransform>(), 0.02f, 0.16f, 0.20f, 0.90f);
             _responseWarn = warnGo.GetComponent<Image>();
             _responseWarn.sprite = ImagineAssets.FxWarningRespond() ?? UiFoundation.WhiteSprite();
             _responseWarn.preserveAspect = true;
             _responseWarn.raycastTarget = false;
             _responseWarn.color = Color.white;
 
-            _responseCount = CreateText(panel.transform, "Count", 22, TextAnchor.MiddleCenter,
-                FontStyle.Bold, title: true);
+            _responseTitle = CreateText(panel.transform, "Title", 30, TextAnchor.MiddleLeft, FontStyle.Bold,
+                title: true);
+            _responseTitle.color = new Color(1f, 0.86f, 0.42f, 1f);
+            Place(_responseTitle.rectTransform, 0.22f, 0.54f, 0.80f, 0.94f);
+            _responseTitle.resizeTextForBestFit = true;
+            _responseTitle.resizeTextMinSize = 14;
+            _responseTitle.resizeTextMaxSize = 40;
+
+            _responseSub = CreateText(panel.transform, "Sub", 18, TextAnchor.UpperLeft, FontStyle.Normal);
+            Place(_responseSub.rectTransform, 0.22f, 0.15f, 0.80f, 0.54f);
+            _responseSub.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _responseSub.verticalOverflow = VerticalWrapMode.Truncate;
+            _responseSub.resizeTextForBestFit = true;
+            _responseSub.resizeTextMinSize = 10;
+            _responseSub.resizeTextMaxSize = 22;
+
+            _responseCount = CreateText(panel.transform, "Count", 56, TextAnchor.MiddleCenter, FontStyle.Bold,
+                title: true);
             _responseCount.color = new Color(1f, 0.92f, 0.55f, 1f);
-            _responseCount.raycastTarget = false;
-            Place(_responseCount.rectTransform, 0.10f, 0.00f, 0.90f, 0.32f);
+            Place(_responseCount.rectTransform, 0.80f, 0.14f, 0.98f, 0.92f);
+            _responseCount.resizeTextForBestFit = true;
+            _responseCount.resizeTextMinSize = 20;
+            _responseCount.resizeTextMaxSize = 80;
             _responseCount.text = "5";
 
-            _responsePrompt = _responseCount;
-            _responseBtnRow = panel.transform;
-            // Q9d: under the universe the count takes the header lettering. The tray stays clear (no slate): it sits over
-            // the status strip, whose countdown words must stay readable.
-            if (DuelCosmos.On)
-                DuelCosmos.Title(_responseCount, 0.7f);
+            // The reaction clock as a bar along the bottom edge, draining to the auto-pass.
+            var track = CreatePanel(panel.transform, "DrainTrack", new Color(1f, 1f, 1f, 0.10f));
+            Place(track, 0.03f, 0.05f, 0.97f, 0.10f);
+            _responseDrain = CreatePanel(track, "Drain", ResponseAlertGold);
+            Place(_responseDrain, 0f, 0f, 1f, 1f);
+            _responseDrainImg = _responseDrain.GetComponent<Image>();
+
+            // Q9d: under the universe an opaque glass slate (Q9e: duel popups are opaque) and the header lettering.
+            _responseCosmos = DuelCosmos.On;
+            if (_responseCosmos)
+            {
+                DuelCosmos.Panel(img, 18f, opaque: true);
+                DuelCosmos.Title(_responseTitle, 0.7f, upper: true);
+                DuelCosmos.Sub(_responseSub, 1.15f);
+                _responseSub.horizontalOverflow = HorizontalWrapMode.Wrap;
+                _responseSub.alignment = TextAnchor.UpperLeft;
+                DuelCosmos.Title(_responseCount, 1.1f);
+            }
 
             _responseTray.SetActive(false);
+        }
+
+        /// <summary>
+        /// The alert's place: the middle of the screen, clear of the board island (Q9e: landscape its top is at .356 of the
+        /// height, so the alert sits above it, under the HUD's status line; portrait the island is at the top and the alert
+        /// sits under it). Re-placed for every new window: the canvas may have turned since the build.
+        /// </summary>
+        void PlaceResponseAlert()
+        {
+            if (_responseRt == null) return;
+            if (DuelCosmos.Port(_responseRt))
+                Place(_responseRt, 0.05f, 0.43f, 0.95f, 0.57f);
+            else
+                Place(_responseRt, 0.28f, 0.40f, 0.72f, 0.60f);
+        }
+
+        /// <summary>The alert's words for <paramref name="pr"/> (once per window).</summary>
+        void FillResponseAlert(PendingResponse pr)
+        {
+            if (pr == null) return;
+            if (_responseTitle != null)
+                _responseTitle.text = ResponseAlertTitle(pr).ToUpperInvariant();
+            if (_responseSub != null)
+                _responseSub.text = ResponseAlertSub(pr);
+        }
+
+        static string ResponseAlertTitle(PendingResponse pr)
+        {
+            switch (pr.Timing)
+            {
+                case ResponseTiming.AttackDeclared:
+                    return pr.AttackTarget == null ? "Direct attack!" : "Attack declared!";
+                case ResponseTiming.DamageCalculation:
+                    return "Damage calculation!";
+                case ResponseTiming.EndOfDamageStep:
+                    return "End of the Damage Step";
+                case ResponseTiming.ChainResponse:
+                    if (ResponseAlerts.AnswersOpponentActivation(pr)) return "Opponent activated!";
+                    return pr.ChainTarget != null ? "Chain Link " + pr.ChainTarget.LinkNumber : "Chain!";
+                case ResponseTiming.YouTakeDamage:
+                    return "You took damage!";
+                case ResponseTiming.MonsterSummoned:
+                case ResponseTiming.SummonNegation:
+                    return "Summon!";
+                case ResponseTiming.MonsterSentFromFieldToYourGy:
+                    return "Monster sent to the GY!";
+                default:
+                    return "Response window!";
+            }
+        }
+
+        string ResponseAlertSub(PendingResponse pr)
+        {
+            string what = null;
+            switch (pr.Timing)
+            {
+                case ResponseTiming.AttackDeclared:
+                case ResponseTiming.DamageCalculation:
+                    if (pr.Attacker != null)
+                        what = pr.AttackTarget == null
+                            ? ViewerSafeName(pr.Attacker) + " attacks directly"
+                            : ViewerSafeName(pr.Attacker) + " attacks " + ViewerSafeName(pr.AttackTarget);
+                    break;
+                case ResponseTiming.ChainResponse:
+                    // No link number here: figures switch the universe caption to another face mid-alert.
+                    if (pr.ChainTarget?.Card != null)
+                        what = (ResponseAlerts.AnswersOpponentActivation(pr) ? "Activated: " : "On the Chain: ") +
+                               ViewerSafeName(pr.ChainTarget.Card);
+                    break;
+            }
+
+            var names = ResponseLegalNames(pr, 2);
+            var cue = string.IsNullOrEmpty(names)
+                ? "Tap a glowing card to respond"
+                : "Tap " + names + " to respond";
+            return string.IsNullOrEmpty(what) ? cue : what + "\n" + cue;
+        }
+
+        /// <summary>Up to <paramref name="max"/> distinct names of the responder's own legal cards ("A or B (+1)"). The
+        /// responder is the human at this device, so these are their own cards.</summary>
+        static string ResponseLegalNames(PendingResponse pr, int max)
+        {
+            if (pr?.LegalCards == null || pr.LegalCards.Count == 0) return "";
+            var names = new List<string>();
+            var extra = 0;
+            for (var i = 0; i < pr.LegalCards.Count; i++)
+            {
+                var n = pr.LegalCards[i]?.Name;
+                if (string.IsNullOrEmpty(n) || names.Contains(n)) continue;
+                if (names.Count < max) names.Add(n);
+                else extra++;
+            }
+
+            var s = string.Join(" or ", names);
+            return extra > 0 ? s + " (+" + extra + ")" : s;
+        }
+
+        /// <summary>
+        /// The status strip while the human at this device holds a response window: empty under an alert window (the
+        /// centered alert carries it), and a calm one-liner in a quiet window — no countdown, no popup; the legal cards
+        /// glow, a tap activates one, and play goes on by itself when the window closes.
+        /// </summary>
+        string ResponseStatusLine(PendingResponse pr)
+        {
+            if (pr == null) return _engine.HintLine();
+            if (ResponseAlerts.ShouldAlert(_engine, pr)) return "";
+            var names = ResponseLegalNames(pr, 2);
+            return string.IsNullOrEmpty(names)
+                ? "A card can be activated — tap the glowing card"
+                : names + " can be activated — tap the glowing card";
         }
 
 
@@ -2700,34 +2866,78 @@ namespace WRLDZ.UI
             }
         }
 
+        /// <summary>Shows / ticks the centered alert. Runs every frame of a window (the clock's OnTick) and on refreshes.</summary>
         void RebuildResponseTray()
         {
-            if (_responseTray == null || _responseBtnRow == null || _engine == null)
+            if (_responseTray == null || _engine == null)
                 return;
 
-            var open = _engine.IsAwaitingPlayerResponse &&
-                       _engine.PendingResponse != null &&
-                       _engine.PendingResponse.Responder != null &&
-                       // Only the human at this device (PvAI: always Player; hotseat: responder)
-                       (IsAiOpponent
-                           ? _engine.PendingResponse.Responder == _engine.Player
-                           : _engine.PendingResponse.Responder == CommandWho());
+            // Only the human at this device (PvAI: always Player; hotseat: responder), only alert windows. Out of the way
+            // while a card sheet or a target pick is up: that sheet's own Activate is what to read then.
+            var local = IsLocalResponseWindow();
+            var pr = _engine.PendingResponse;
+            var open = local && ResponseAlerts.ShouldAlert(_engine, pr) &&
+                       !_engine.IsAwaitingEffectTarget &&
+                       (_inspect == null || !_inspect.IsOpen);
 
             if (!open)
             {
-                _responseTray.SetActive(false);
+                if (_responseTray.activeSelf) _responseTray.SetActive(false);
+                if (!local) _responseShownFor = null;
                 return;
             }
 
-            var pr = _engine.PendingResponse;
-            _responseTray.SetActive(true);
-            _responseTray.transform.SetAsLastSibling();
-            var secs = _responseClock != null
+            if (!ReferenceEquals(pr, _responseShownFor))
+            {
+                // A new window: fresh words, re-placed, and the pop-in plays again.
+                _responseShownFor = pr;
+                _responseShownAt = Time.unscaledTime;
+                _responseShownCount = -1;
+                PlaceResponseAlert();
+                FillResponseAlert(pr);
+            }
+
+            if (!_responseTray.activeSelf) _responseTray.SetActive(true);
+            var tr = _responseTray.transform;
+            if (tr.parent != null && tr.GetSiblingIndex() != tr.parent.childCount - 1)
+                tr.SetAsLastSibling();
+
+            var dur = Mathf.Max(0.5f, pr.ReactionSeconds);
+            var secs = _responseClock != null && _responseClock.IsRunning
                 ? _responseClock.SecondsRemaining
-                : pr.ReactionSeconds;
+                : dur;
+            var left = Mathf.Clamp01(secs / dur);
+            var late = left < 0.35f;
             var shown = Mathf.CeilToInt(Mathf.Max(0f, secs));
             if (_responseCount != null)
-                _responseCount.text = shown.ToString();
+            {
+                if (shown != _responseShownCount)
+                {
+                    _responseShownCount = shown;
+                    _responseCount.text = shown.ToString();
+                }
+
+                if (!_responseCosmos)
+                    _responseCount.color = late ? ResponseAlertRed : new Color(1f, 0.92f, 0.55f, 1f);
+                // last stretch: the count beats
+                var beat = late ? 1f + 0.14f * Mathf.Max(0f, Mathf.Sin(Time.unscaledTime * 12f)) : 1f;
+                _responseCount.rectTransform.localScale = new Vector3(beat, beat, 1f);
+            }
+
+            if (_responseDrain != null)
+                _responseDrain.anchorMax = new Vector2(left, 1f);
+            if (_responseDrainImg != null)
+                _responseDrainImg.color = late ? ResponseAlertRed : ResponseAlertGold;
+
+            // Pop-in: from 118% to full size over .22 s (ease-out), fading up as it lands.
+            var t = Mathf.Clamp01((Time.unscaledTime - _responseShownAt) / 0.22f);
+            var ease = 1f - (1f - t) * (1f - t) * (1f - t);
+            var pop = Mathf.Lerp(1.18f, 1f, ease);
+            if (_responseRt != null)
+                _responseRt.localScale = new Vector3(pop, pop, 1f);
+            if (_responseGroup != null)
+                _responseGroup.alpha = Mathf.Clamp01(t * 1.6f);
+
             if (_responseWarn != null)
             {
                 var pulse = 0.55f + 0.45f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 8f));

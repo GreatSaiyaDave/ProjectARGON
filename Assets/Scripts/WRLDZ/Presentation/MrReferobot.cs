@@ -72,6 +72,17 @@ namespace WRLDZ.Presentation
             "Mirror Force? Negate Attack? Speak now!",
         };
 
+        /// <summary>Called when the human may chain to the opponent's activation (an alert window).</summary>
+        static readonly string[] ChainWindow =
+        {
+            "Your opponent activated a card — chain to it or let it resolve!",
+            "A Chain Link is on the stack! Answer it now!",
+            "Counter it? Chain it? Decide before it resolves!",
+        };
+
+        /// <summary>The response window he last called out (once per window, not on every state change).</summary>
+        PendingResponse _calledWindow;
+
         static readonly string[] Win =
         {
             "Victory! LP zero — duel over!",
@@ -309,7 +320,11 @@ namespace WRLDZ.Presentation
             else if (l.Contains("battle phase"))
                 Say(Battle[UnityEngine.Random.Range(0, Battle.Length)]);
             else if (l.Contains("response") || l.Contains("attack declared") || l.Contains("impact"))
-                Say(TrapWindow[UnityEngine.Random.Range(0, TrapWindow.Length)]);
+            {
+                // A quiet window (outside the Battle Phase, not answering the opponent) is not called out: its cards glow.
+                if (!QuietPlayerWindowOpen())
+                    Say(TrapWindow[UnityEngine.Random.Range(0, TrapWindow.Length)]);
+            }
             else if (l.Contains("normal summon") || l.Contains("summoned"))
                 Say("Monster on the field! Arena hologram online!");
             else if (l.Contains("set a") || l.Contains("set ") || l.Contains("sets "))
@@ -334,9 +349,21 @@ namespace WRLDZ.Presentation
         void OnState()
         {
             if (_engine == null) return;
-            if (_engine.IsAwaitingPlayerResponse)
+            var pr = _engine.IsAwaitingPlayerResponse ? _engine.PendingResponse : null;
+            if (pr == null || ReferenceEquals(pr, _calledWindow)) return;
+            _calledWindow = pr;
+            // Only alert windows (the Battle Phase, or answering the opponent's activation): in a quiet window the legal
+            // cards glow and a tap activates them, with no call-out.
+            if (!ResponseAlerts.ShouldAlert(_engine, pr)) return;
+            if (ResponseAlerts.AnswersOpponentActivation(pr))
+                Say(ChainWindow[UnityEngine.Random.Range(0, ChainWindow.Length)]);
+            else
                 Say(TrapWindow[UnityEngine.Random.Range(0, TrapWindow.Length)]);
         }
+
+        bool QuietPlayerWindowOpen() =>
+            _engine != null && _engine.IsAwaitingPlayerResponse &&
+            !ResponseAlerts.ShouldAlert(_engine, _engine.PendingResponse);
 
         void OnGameOver()
         {

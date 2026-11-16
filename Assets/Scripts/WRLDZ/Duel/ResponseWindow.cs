@@ -160,4 +160,36 @@ namespace WRLDZ.Duel
         /// <summary>Cards the responder may activate before impact.</summary>
         public readonly List<CardInstance> LegalCards = new();
     }
+
+    /// <summary>
+    /// Which open response windows interrupt the player with the centered response alert (DuelUI's "ResponseWarn") and
+    /// a Referobot call. Every other window is quiet: the engine still holds priority for the same reaction time, the
+    /// legal cards glow, and a tap activates one, but nothing pops up. Alerts: any window in the Battle Phase (attack
+    /// declared, damage calculation, end of the Damage Step, and anything else offered while the Battle Phase is in
+    /// progress), and a Chain response to an activation the responder's opponent made. Presentation only: what is legal
+    /// and when stays the engine's (<see cref="DuelEngine.OpenResponseWindow"/>).
+    /// </summary>
+    public static class ResponseAlerts
+    {
+        public static bool ShouldAlert(DuelEngine engine, PendingResponse pr)
+        {
+            if (pr == null || pr.Responder == null) return false;
+            switch (pr.Timing)
+            {
+                case ResponseTiming.AttackDeclared:
+                case ResponseTiming.DamageCalculation:
+                case ResponseTiming.EndOfDamageStep:
+                    return true;
+            }
+
+            if (engine != null && engine.Phase == DuelPhase.Battle) return true;
+            return pr.Timing == ResponseTiming.ChainResponse && AnswersOpponentActivation(pr);
+        }
+
+        /// <summary>A Chain response whose last link the responder's opponent activated (not a re-offer onto the
+        /// responder's own link).</summary>
+        public static bool AnswersOpponentActivation(PendingResponse pr) =>
+            pr != null && pr.Timing == ResponseTiming.ChainResponse && pr.Responder != null &&
+            pr.ChainTarget?.Controller != null && pr.ChainTarget.Controller != pr.Responder;
+    }
 }
