@@ -1126,10 +1126,12 @@ namespace WRLDZ.Presentation.ArInteraction
             // arm IK weights: an arm the gesture needs is released to the clip, the others stay on the disk / cards
             var arms = _current != null ? _current.Arms : Arms.None;
             var rightFree = arms != Arms.None && _gestureWeight > 0.01f;
-            // (no beat releases the disk arm today: start, victory and defeat keep it on its pose, carried by the torso)
-            var leftFree = arms == Arms.Both && _gestureWeight > 0.01f;
+            // Never release the disk arm while a worn kit is strapped — fading _wLeft left the cradle on
+            // a half-blended bone and the plate floated off the forearm (1214 realism).
+            var leftFree = arms == Arms.Both && _gestureWeight > 0.01f && _npcDisk == null;
             _wRight = Mathf.MoveTowards(_wRight, rightFree ? 0f : 1f, dt / 0.25f);
             _wLeft = Mathf.MoveTowards(_wLeft, leftFree || (Disk == null && _deployRun == null) ? 0f : 1f, dt / 0.3f);
+            if (_npcDisk != null) _wLeft = 1f;
         }
 
         void LateUpdate() => Solve(Application.isPlaying ? Time.deltaTime : 1f / 30f);
@@ -1527,6 +1529,13 @@ namespace WRLDZ.Presentation.ArInteraction
             {
                 if (Disk.IsDeployed && !_wasDeployed) ReachDisk("activate_disk");
                 _wasDeployed = Disk.IsDeployed;
+                // Final cradle write after every left-arm / fan / street correction this frame so the kit
+                // cannot lag one solve behind the bone (parented Strap + this retick = no float/detach).
+                if (_lFore != null && _lHand != null)
+                {
+                    var plateCanon = holdFan ? diskCanon : _lHand.rotation * Quaternion.Inverse(_lFrameInv);
+                    _npcDisk.Tick(_lFore, _lHand, plateCanon, 0f);
+                }
             }
         }
 

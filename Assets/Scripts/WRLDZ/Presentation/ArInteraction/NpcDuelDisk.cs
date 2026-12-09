@@ -158,6 +158,7 @@ namespace WRLDZ.Presentation.ArInteraction
         /// <summary>
         /// Strap the rig to the forearm: cradle axis on the bone (elbow → hand), plate up out of the back of the forearm, hub
         /// over the wrist. Called by <see cref="ArOpponentDuelist"/> after it has solved the arms this frame.
+        /// Parents the kit under the forearm bone so it cannot lag/float/detach when the arm moves (1214).
         /// </summary>
         public void Tick(Transform lowerArm, Transform hand, Quaternion handCanon, float dt)
         {
@@ -199,6 +200,11 @@ namespace WRLDZ.Presentation.ArInteraction
         /// Strap a Battle City V2 kit rig (<see cref="ArDuelDiskRig"/>) to a forearm: the arm-mount cradle on the bone axis
         /// 5.0 cm up from the wrist, plate out of the back of the forearm. The AI duelists and the customizer's preview body
         /// (<see cref="WRLDZ.Presentation.AvatarSpiritDisk"/>) wear it the same way.
+        /// <para>
+        /// 1214: the rig is <b>parented under the forearm bone</b> after the cradle pose is written. A world-only
+        /// SetPositionAndRotation left the kit floating whenever the arm moved later in the frame (or between
+        /// systems) — parenting keeps cradle-correct contact with no lag, float, or detach.
+        /// </para>
         /// </summary>
         public static bool Strap(Transform rig, Transform lowerArm, Transform hand, Quaternion handCanon)
         {
@@ -208,9 +214,17 @@ namespace WRLDZ.Presentation.ArInteraction
             // Hub over the wrist so the deck magazine and the left-hand fan read as one kit (A_pads_draw / C_body: hub at
             // the wrist, fan at the hand end). 5.0 cm up the forearm from the wrist (was 6.6): the older offset parked the
             // deck too far up the arm, so the draw reach and the fan seat fought the plate.
-            var s = rig.lossyScale.x;
+            // Prefer the forearm bone's own lossy scale for cradle metres so a parented kit does not chase a
+            // changing rig.lossyScale mid-strap (which looked like the disk sliding on the arm).
+            var s = Mathf.Abs(lowerArm.lossyScale.x);
+            if (s < 1e-5f) s = Mathf.Abs(rig.lossyScale.x);
+            if (s < 1e-5f) s = 1f;
             var cradleWorld = hand.position - fwd * (0.050f * s);
             var pos = cradleWorld - rot * (CradleCentre * s);
+            // Parent under the forearm BEFORE writing the pose so local TRS matches the cradle and Unity keeps
+            // the kit glued if anything else moves the bone this frame.
+            if (rig.parent != lowerArm)
+                rig.SetParent(lowerArm, worldPositionStays: true);
             rig.SetPositionAndRotation(pos, rot);
             return true;
         }

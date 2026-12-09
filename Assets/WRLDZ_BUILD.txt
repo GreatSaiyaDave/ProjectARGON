@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1213
+DRAW-HAND-DISK-1214
 
-Opponent draw 1213: clean RH→LH fan seat (weighted handoff) + LH fan clear of deck well.
-Keeps 1212: RH from in front/over well, pads on top, plate slide, disk couple, keep-out skip.
-If this file still says 1212 or ANIME-GESTURE-*, Hub opened an old folder — re-run get_latest.
+Opponent disk 1214: kit parented to left forearm cradle — no lag/float/detach as the arm moves.
+Keeps 1213 RH→LH seat + LH deck clearance; 1212 top-press/slide/couple.
+If this file still says 1213 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.
