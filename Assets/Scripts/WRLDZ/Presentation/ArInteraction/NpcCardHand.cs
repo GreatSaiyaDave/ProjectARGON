@@ -754,15 +754,20 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             var grab = GrabAt(job);
             Source(job, scale, facing, out var fromP, out var fromR, out var fromS);
-            var fromG = GripForPose(fromP, fromR, fromS, InsetOf(job));
-            var fromCanon = CanonFor(fromR, facing, true);
+            // Magazine top: zone +Y is the card-back face (ArDeckWellCards). Do NOT use GripForPose here —
+            // TryGetDrawOriginWorldPose packs Thickness into scale.y, which put the pinch on the far/−Z rim
+            // (wrong side) instead of on the top of the well.
+            DeckTopPress(fromP, fromR, scale, facing, out var fromG, out var fromCanon, out var slideDir);
             var reachU = job.T < ReachS ? Mathf.Clamp01(job.T / Mathf.Max(0.05f, ReachS)) : 1f;
-            var anticip = reachU < 0.12f ? Mathf.Sin(reachU / 0.12f * Mathf.PI) * 0.015f * scale : 0f;
+            // approach from above the well, not from the player-facing side
+            var deckUp = fromR * Vector3.up;
+            if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
+            var anticip = reachU < 0.12f ? Mathf.Sin(reachU / 0.12f * Mathf.PI) * 0.018f * scale : 0f;
 
             if (job.T < grab)
             {
-                // reach + press: fingertips on the top card, intentional pause before the pull
-                job.FromPinch = fromG - facing * anticip;
+                // reach + press: fingertips on the TOP card face, intentional pause before the slide
+                job.FromPinch = fromG + deckUp.normalized * anticip;
                 job.HasFrom = true;
                 canon = fromCanon;
                 return job.FromPinch;
@@ -773,22 +778,16 @@ namespace WRLDZ.Presentation.ArInteraction
                 var right = Vector3.Cross(Vector3.up, facing);
                 if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
                 right.Normalize();
-                // slide toward the duelist's right / hand end of the holder (card long axis along the blade)
-                var along = Vector3.ProjectOnPlane(fromR * Vector3.right, Vector3.up);
-                if (along.sqrMagnitude < 1e-6f) along = right;
-                if (Vector3.Dot(along, right) < 0f) along = -along;
-                along.Normalize();
                 var start = job.HasFrom ? job.FromPinch : fromG;
-                job.SlidePinch = start + along * (DrawSlideM * scale) + Vector3.up * (0.012f * scale);
+                // slide the top card out of the well along the housing toward the hand end
+                job.SlidePinch = start + slideDir * (DrawSlideM * scale) + deckUp.normalized * (0.010f * scale);
                 Dest(job, scale, facing, out var fanP, out var fanR, out _);
                 var chest = _duelist.TryGetFanRest(out var rest) ? rest
                     : transform.position + Vector3.up * (1.15f * scale);
-                // look toward the left-hand fan side (duelist's left = -right), high enough to clear the disk plate
                 job.LookPinch = chest
                     + Vector3.up * (DrawLookUpM * scale)
                     + facing * (DrawLookOutM * scale)
                     - right * (DrawLookSideM * scale);
-                // prefer a look that still leads into the fan seat (do not overshoot past it)
                 job.LookPinch = Vector3.Lerp(job.LookPinch, GripForPose(fanP, fanR, fromS, InsetOf(job)), 0.28f);
                 job.LookCanon = CanonFor(Quaternion.LookRotation(facing, Vector3.up), facing, false);
                 job.HasDrawWay = true;
@@ -819,9 +818,50 @@ namespace WRLDZ.Presentation.ArInteraction
             {
                 var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, JoinFanS));
                 canon = job.CarryWay.Slerp(job.LookCanon, toCanon, u, Vector3.zero);
-                // settle into the left-hand fan over the disk plate (not through the magazine / blade)
                 return Arc(job.LookPinch, toG, Vector3.up, u, 0.055f * scale);
             }
+        }
+
+        /// <summary>
+        /// Right-hand press on the Battle City magazine: palm down onto the <b>top</b> of the deck (zone +Y /
+        /// card-back face), pinch near the hand-end edge, slide axis along the housing toward the left hand.
+        /// Never from under the well, the far rim, or the wearer underside.
+        /// </summary>
+        void DeckTopPress(Vector3 topCenter, Quaternion zoneRot, float scale, Vector3 facing,
+            out Vector3 pinch, out Quaternion canon, out Vector3 slideDir)
+        {
+            var deckUp = zoneRot * Vector3.up;
+            if (deckUp.sqrMagnitude < 1e-8f) deckUp = Vector3.up;
+            // keep the approach on the upward face of the plate (worn disk may tip)
+            if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
+            deckUp.Normalize();
+
+            // Housing long axis = zone ±X (card long side along the holder; ArDeckWellCards back art).
+            var along = Vector3.ProjectOnPlane(zoneRot * Vector3.right, deckUp);
+            if (along.sqrMagnitude < 1e-8f) along = Vector3.ProjectOnPlane(facing, deckUp);
+            along.Normalize();
+
+            // Hand end of the left-arm disk: toward the left hand / forearm fingers, not the far blade tip.
+            var prefer = Vector3.zero;
+            if (_hand != null && _duelist != null)
+            {
+                // left palm fan rest if known; else left hand bone via duelist fan; else toward -right (NPC left)
+                if (_duelist.TryGetFanRest(out var fan)) prefer = fan - topCenter;
+                else prefer = -Vector3.Cross(Vector3.up, facing);
+            }
+            else
+                prefer = -Vector3.Cross(Vector3.up, facing);
+            prefer = Vector3.ProjectOnPlane(prefer, deckUp);
+            if (prefer.sqrMagnitude > 1e-8f && Vector3.Dot(along, prefer) < 0f) along = -along;
+
+            slideDir = along;
+            // Fingers point along the slide (leading the card out). Palm / back of hand along deckUp (palm down onto top).
+            canon = Quaternion.LookRotation(deckUp, slideDir);
+            // Pads on the top face, inset from the hand-end edge so they sit on the card — not past the far/−Z rim.
+            var cardLong = ArDeckWellCards.Width * Mathf.Max(0.05f, scale);
+            pinch = topCenter
+                    + deckUp * (0.010f * scale)
+                    - slideDir * (0.22f * cardLong);
         }
 
         static float Present(Job job)
