@@ -1201,10 +1201,10 @@ namespace WRLDZ.Presentation.ArInteraction
                 return;
             }
 
-            // fallback until this frame's left palm is solved: fan in front of the chest (not guessed on the tracker wrist,
-            // which sat the cards through the disk plate whenever the arm moved)
+            // fallback until this frame's left palm is solved: fan toward the right hip / clear of the left-arm deck well
+            // (−right used to park the fan into the disk arm / magazine)
             var chest = _chest != null ? _chest.position : _root.position + Vector3.up * (1.2f * s * hs);
-            var hold = chest + facing * (0.22f * s * hs) - right * (0.12f * s * hs) + Vector3.up * (0.06f * s * hs);
+            var hold = chest + facing * (0.18f * s * hs) + right * (0.10f * s * hs) + Vector3.up * (0.04f * s * hs);
             _fanRestPos = hold;
             _fanRestRot = Quaternion.LookRotation(facing, Vector3.up);
             _haveFanRest = true;
@@ -1455,16 +1455,38 @@ namespace WRLDZ.Presentation.ArInteraction
                 KeepRightHandOutOfDisk(s * hs);
 
             // the fan rides the left hand bone (parented) so it moves with the disk arm as one kit; seated toward the
-            // fingertips / midline so cards clear the hub magazine and the blade plate
+            // fingertips / palm so cards clear the hub magazine and never clip the deck well (1213 realism)
             if (holdFan && _lHand != null)
             {
                 var sc2 = Mathf.Max(1e-4f, s * hs);
                 if (_fanAnchor.parent != _lHand) _fanAnchor.SetParent(_lHand, false);
                 var handCanon = _lHand.rotation * Quaternion.Inverse(_lFrameInv);
-                // hand-local: +Y fingers (canon), +Z out of the back → palm is −Z; sit cards above the palm toward tips
-                var localGrip = new Vector3(-0.02f * sc2, 0.070f * sc2, -0.035f * sc2);
+                // hand-local: +Y fingers, +Z back of hand → palm −Z. Further toward tips + deeper in palm than 1212
+                // so the fan sits in the LH like a real stack, clear of the deck zone at the wrist/hub.
+                var localGrip = new Vector3(0.008f * sc2, 0.100f * sc2, -0.055f * sc2);
                 _fanAnchor.localPosition = localGrip;
                 _fanAnchor.localRotation = Quaternion.Inverse(_lHand.rotation) * Quaternion.LookRotation(facing, Vector3.up);
+                // Push clear of the live deck well if still overlapping (world-space, after parenting)
+                if (Disk != null && Disk.TryGetDrawOriginWorldPose(out var deckTop, out var deckR, out var deckSz))
+                {
+                    var fanP = _lHand.TransformPoint(localGrip);
+                    var deckUp = deckR * Vector3.up;
+                    if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
+                    deckUp.Normalize();
+                    var toFan = fanP - deckTop;
+                    var alongUp = Vector3.Dot(toFan, deckUp);
+                    var flat = toFan - deckUp * alongUp;
+                    var clearR = Mathf.Max(0.07f, deckSz.x * 0.55f) * sc2;
+                    if (flat.sqrMagnitude < clearR * clearR || alongUp < 0.02f * sc2)
+                    {
+                        var away = flat.sqrMagnitude > 1e-8f ? flat.normalized : handCanon * Vector3.up;
+                        // Prefer toward fingertips / body-right hip (Battle City fan seat), never into the well
+                        if (Vector3.Dot(away, handCanon * Vector3.up) < 0f) away = -away;
+                        var pushed = deckTop + away * clearR + deckUp * (0.035f * sc2);
+                        localGrip = _lHand.InverseTransformPoint(pushed);
+                        _fanAnchor.localPosition = localGrip;
+                    }
+                }
                 _fanRestPos = _fanAnchor.position;
                 _fanRestRot = _fanAnchor.rotation;
                 _haveFanRest = true;

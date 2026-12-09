@@ -220,6 +220,19 @@ namespace WRLDZ.Presentation.ArInteraction
             RefreshArtFace(showFace: !KeepFaceHidden);
         }
 
+        /// <summary>
+        /// End the draw without snapping to the fan rest — keeps the live world pose so a RH→LH handoff
+        /// that finished near (but not on) the slot can ease in with weight instead of teleporting.
+        /// </summary>
+        public void EndHandDrawKeepPose()
+        {
+            if (!IsDrawArriving) return;
+            IsDrawArriving = false;
+            _freeOffsetLocal = Vector3.zero;
+            _physSepLocal = Vector3.zero;
+            RefreshArtFace(showFace: !KeepFaceHidden);
+        }
+
         public void ReturnToHandRest()
         {
             IsDragging = false;

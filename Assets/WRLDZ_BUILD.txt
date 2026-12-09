@@ -1,8 +1,6 @@
-DRAW-HAND-DISK-1212
+DRAW-HAND-DISK-1213
 
-Opponent draw 1212: RH from IN FRONT/OVER well (never behind deck zone);
-pads on TOP; slide along forearm toward hand end; left arm+disk couple with pull.
-KeepRightHandOutOfDisk skipped while Drawing (was shoving hand behind the well).
-Console logs path+stamp+start/slide/end world positions.
-If this file still says ANIME-GESTURE-* or 1211, Hub opened an old folder — re-run get_latest.
+Opponent draw 1213: clean RH→LH fan seat (weighted handoff) + LH fan clear of deck well.
+Keeps 1212: RH from in front/over well, pads on top, plate slide, disk couple, keep-out skip.
+If this file still says 1212 or ANIME-GESTURE-*, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.
