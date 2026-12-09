@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1216
+DRAW-HAND-DISK-1217
 
-Opponent human-audit 1216: knees outward + shallow plant; chest-level disk; RH→LH soft seat; place splay.
-Keeps 1215 KneeSide; 1214 forearm cradle; 1213 fan seat; 1212 pad slide.
-If this file still says 1215 or older, Hub opened an old folder — re-run get_latest.
+CRITICAL: opponent disk visible again — Strap uses kit world scale (not bone lossy); force localScale + solid parts on.
+Keeps 1216 stance/handoff polish; 1214 forearm parent (pose glued, scale fixed).
+If this file still says 1216 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.

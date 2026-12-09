@@ -164,19 +164,31 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             if (_rig == null || lowerArm == null || hand == null) return;
             KeepKitFullSize(_rig);
-            // a kit sized to its wearer stays so (the Editor's sim stage sets the opponent rig back to the stage's units after
-            // the duelist is built)
-            if (_frame < 0.999f)
-            {
-                var want = Vector3.one * (_units * _frame);
-                if ((_rig.transform.localScale - want).sqrMagnitude > 1e-12f) _rig.transform.localScale = want;
-            }
-            if (!Strap(_rig.transform, lowerArm, hand, handCanon)) return;
+            // Kit world metres (stage units × wearer frame) — never bone lossyScale (1217: bone ~100 flung the disk off-screen).
+            var worldScale = Mathf.Max(1e-5f, _units * _frame);
+            if (!Strap(_rig.transform, lowerArm, hand, handCanon, worldScale)) return;
 
             // a solid disk has no ghost, no aura; the phase buttons are the player's
             if (_ghostMesh != null && _ghostMesh.enabled) _ghostMesh.enabled = false;
             if (_aura != null && _aura.gameObject.activeSelf) _aura.gameObject.SetActive(false);
             if (_rig.PhaseButtons != null && _rig.PhaseButtons.IsShowing) _rig.PhaseButtons.SetDeployed(false);
+            EnsureSolidPartsVisible();
+        }
+
+        /// <summary>Solid DiskPart meshes must stay on and active after reparent under the forearm (1217).</summary>
+        void EnsureSolidPartsVisible()
+        {
+            if (_rig == null) return;
+            if (!_rig.gameObject.activeSelf) _rig.gameObject.SetActive(true);
+            foreach (var mr in _rig.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (mr == null) continue;
+                var n = mr.gameObject.name;
+                if (n == "DiskMesh" || n.Contains("Underglow") || n.Contains("EnergyRing")) continue;
+                if (!n.StartsWith("DiskPart:")) continue;
+                if (!mr.gameObject.activeSelf) mr.gameObject.SetActive(true);
+                if (!mr.enabled) mr.enabled = true;
+            }
         }
 
         /// <summary>
@@ -205,31 +217,38 @@ namespace WRLDZ.Presentation.ArInteraction
         /// SetPositionAndRotation left the kit floating whenever the arm moved later in the frame (or between
         /// systems) — parenting keeps cradle-correct contact with no lag, float, or detach.
         /// </para>
+        /// <para>
+        /// 1217: cradle metres and localScale use the kit's <b>world</b> scale, never the forearm bone's lossyScale.
+        /// Humanoid lower-arm bones often have lossy ~10–100 (armature import); using that for cradle metres flung
+        /// the disk metres off the wrist, and SetParent(worldPositionStays) left localScale near-zero → invisible.
+        /// </para>
         /// </summary>
-        public static bool Strap(Transform rig, Transform lowerArm, Transform hand, Quaternion handCanon)
+        /// <param name="worldScale">Desired kit lossy scale (metres in stage units). ≤0 = keep current lossy before reparent.</param>
+        public static bool Strap(Transform rig, Transform lowerArm, Transform hand, Quaternion handCanon, float worldScale = -1f)
         {
             if (rig == null || lowerArm == null || hand == null) return false;
             if (!ForearmFrame(lowerArm, hand, handCanon, out var canon, out var fwd)) return false;
             var rot = canon * RigToCanon;
-            // Hub over the wrist so the deck magazine and the left-hand fan read as one kit (A_pads_draw / C_body: hub at
-            // the wrist, fan at the hand end). 5.0 cm up the forearm from the wrist (was 6.6): the older offset parked the
-            // deck too far up the arm, so the draw reach and the fan seat fought the plate.
-            // Prefer the forearm bone's own lossy scale for cradle metres so a parented kit does not chase a
-            // changing rig.lossyScale mid-strap (which looked like the disk sliding on the arm).
-            var s = Mathf.Abs(lowerArm.lossyScale.x);
-            if (s < 1e-5f) s = Mathf.Abs(rig.lossyScale.x);
+            // Kit metres for cradle offsets — capture before reparent (AvatarSpiritDisk: ~1 under the body).
+            var s = worldScale > 1e-5f ? worldScale : Mathf.Abs(rig.lossyScale.x);
             if (s < 1e-5f) s = 1f;
             var cradleWorld = hand.position - fwd * (0.050f * s);
             var pos = cradleWorld - rot * (CradleCentre * s);
-            // Parent under the forearm BEFORE writing the pose so local TRS matches the cradle and Unity keeps
-            // the kit glued if anything else moves the bone this frame.
+            // Parent under the forearm; do NOT trust worldPositionStays scale math on humanoid bones (1217).
             if (rig.parent != lowerArm)
-                rig.SetParent(lowerArm, worldPositionStays: true);
-            // 1216: write local TRS after parent so a later bone move cannot leave a one-frame world float
-            var localPos = lowerArm.InverseTransformPoint(pos);
-            var localRot = Quaternion.Inverse(lowerArm.rotation) * rot;
-            rig.localPosition = localPos;
-            rig.localRotation = localRot;
+                rig.SetParent(lowerArm, worldPositionStays: false);
+            // Local scale so lossy matches kit metres under whatever the bone's lossy is.
+            var pl = lowerArm.lossyScale;
+            var lx = s / Mathf.Max(1e-6f, Mathf.Abs(pl.x));
+            var ly = s / Mathf.Max(1e-6f, Mathf.Abs(pl.y));
+            var lz = s / Mathf.Max(1e-6f, Mathf.Abs(pl.z));
+            // Clamp absurd compensation (skewed bone matrices) so the kit never collapses or explodes.
+            lx = Mathf.Clamp(lx, 1e-4f, 1e4f);
+            ly = Mathf.Clamp(ly, 1e-4f, 1e4f);
+            lz = Mathf.Clamp(lz, 1e-4f, 1e4f);
+            rig.localScale = new Vector3(lx, ly, lz);
+            // World pose every frame while parented — bone motion keeps the kit glued without lag.
+            rig.SetPositionAndRotation(pos, rot);
             return true;
         }
 
