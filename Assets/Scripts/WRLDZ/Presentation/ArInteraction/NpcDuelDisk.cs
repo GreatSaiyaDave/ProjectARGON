@@ -89,8 +89,7 @@ namespace WRLDZ.Presentation.ArInteraction
             rig.ExternalPose = true;
             rig.transform.localScale = Vector3.one * (unitsPerMetre * d._frame);   // the kit is full size: life size at the stage's units
             KeepKitFullSize(rig);
-            // real cards on the kit's own pads (the zones were sized when the rig was built, before anyone wore it)
-            rig.RealSizeCards = true;
+            // Refresh pad lock scales for the worn kit (zones were sized when the rig was built).
             foreach (var z in rig.Zones)
                 if (z != null) z.LockLocalScale = ArZoneLayout.LocalScaleForWorldSize(z.transform, z.Kind);
             d.Reskin();

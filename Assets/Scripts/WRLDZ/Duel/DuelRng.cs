@@ -167,6 +167,9 @@ namespace WRLDZ.Duel
             return (int)NextBelow((uint)exclusiveMax);
         }
 
+        /// <summary>Uniform float in [0, 1).</summary>
+        public float NextFloat() => (NextUInt() >> 8) * (1f / (1 << 24));
+
         /// <summary>Fisher–Yates shuffle in place (deck shuffles, hand shuffles). No-op below 2 items.</summary>
         public void Shuffle<T>(IList<T> list)
         {

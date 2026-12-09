@@ -1843,7 +1843,7 @@ namespace WRLDZ.Presentation.ArInteraction
 
                 card.transform.localPosition = p;
                 card.transform.localRotation = r;
-                card.transform.localScale = u < grabEnd ? Vector3.one * s : sv;
+                card.transform.localScale = u < lookEnd ? Vector3.one * s : sv;
                 if (dispensed && _drawStreak != null) _drawStreak.transform.position = card.transform.position;
                 yield return null;
             }

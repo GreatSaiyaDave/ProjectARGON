@@ -62,6 +62,14 @@ namespace WRLDZ.Presentation.ArInteraction
             1.02f,
             ArAnimePresentation.CardAspectY * 1.02f,
             ArAnimePresentation.CardThickness);
+
+        /// <summary>A real Yu-Gi-Oh-sized card, metres. The opponent holds one at the body's scale.</summary>
+        public const float RealCardHeightM = 0.086f;
+
+        /// <summary>Uniform scale that makes this mesh <paramref name="heightMetres"/> tall.</summary>
+        public static float ScaleForCardHeight(float heightMetres) =>
+            heightMetres / Mathf.Max(0.01f, BodyLocalSize.y);
+
         /// <summary>World-space push from card-card depenetration (consumed by the idle spring).</summary>
         Vector3 _physSepLocal;
         // Collision response. An overlap used to be resolved by teleporting the card apart — a positional
@@ -165,6 +173,16 @@ namespace WRLDZ.Presentation.ArInteraction
             transform.localPosition = localPos;
             transform.localRotation = localRot;
             transform.localScale = localScale;
+        }
+
+        /// <summary>Stop a snap or a deck-flight coroutine so another owner (the NPC pinch) can move the card.</summary>
+        public void CancelMotion()
+        {
+            if (_snapCo != null)
+            {
+                StopCoroutine(_snapCo);
+                _snapCo = null;
+            }
         }
 
         /// <summary>

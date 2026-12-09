@@ -33,6 +33,14 @@ namespace WRLDZ.Duel
         public static bool AvoidSacrifice { get; private set; }
         public static bool AggressivePlay { get; private set; }
         public static bool DefensivePlay { get; private set; }
+        public static float Variance { get; private set; }
+        public static float Intelligence { get; private set; }
+
+        /// <summary>Randomness for this duel. Comes from the difficulty tier, not a second settings row.</summary>
+        public static float GetVariance() => Variance;
+
+        /// <summary>How many actions the AI will try this main phase. Comes from the difficulty tier.</summary>
+        public static float GetIntelligence() => Intelligence;
 
         // Tunables parsed from corpus (safe defaults match previous SimpleAi)
         public static int RaigekiMinFaceUpThreat { get; private set; } = 1;
@@ -76,6 +84,8 @@ namespace WRLDZ.Duel
                     AggressivePlay = false;
                     DefensivePlay = false;
                     FaceDownDefEstimate = 1000;
+                    Intelligence = 0.2f;
+                    Variance = 0.8f;
                     break;
                 case AiDifficulty.Normal:
                     UseAdvantageSpells = true;
@@ -95,6 +105,8 @@ namespace WRLDZ.Duel
                     AggressivePlay = false;
                     DefensivePlay = true;
                     FaceDownDefEstimate = 1500;
+                    Intelligence = 0.5f;
+                    Variance = 0.5f;
                     break;
                 case AiDifficulty.Hard:
                     UseAdvantageSpells = true;
@@ -114,6 +126,8 @@ namespace WRLDZ.Duel
                     AggressivePlay = true;
                     DefensivePlay = true;
                     FaceDownDefEstimate = 1800;
+                    Intelligence = 0.8f;
+                    Variance = 0.3f;
                     break;
                 case AiDifficulty.Expert:
                     UseAdvantageSpells = true;
@@ -133,6 +147,8 @@ namespace WRLDZ.Duel
                     AggressivePlay = true;
                     DefensivePlay = true;
                     FaceDownDefEstimate = 2000;
+                    Intelligence = 1.0f;
+                    Variance = 0.15f;
                     break;
             }
         }
