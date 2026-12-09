@@ -13,7 +13,7 @@ namespace WRLDZ.Presentation.ArInteraction
     /// <item><b>Strapped to the forearm.</b> Every frame the opponent rig is placed so the kit's arm-mount cradle sits on the
     /// duelist's left forearm bone (axis elbow → hand, plate up out of the back of the forearm, wearer side toward the
     /// body), with the hub over the wrist. Measured in the rig's own root frame: the forearm runs along −X toward the hand,
-    /// +Y is the plate normal, +Z the wearer's side; the cradle axis is ~6.6 cm up the forearm from the wrist.</item>
+    /// +Y is the plate normal, +Z the wearer's side; the cradle axis is ~5.0 cm up the forearm from the wrist.</item>
     /// <item><b>Solid skin.</b> The ghost-glass skin, underglow and aura are replaced by opaque cel-shaded parts in the
     /// anime's Battle City colours (white plate, dark hub top, red latch button and counter plate, dark strap).</item>
     /// <item><b>Life size.</b> The rig is scaled to exactly the stage's units per metre; the kit itself is full size.</item>
@@ -47,6 +47,7 @@ namespace WRLDZ.Presentation.ArInteraction
         ArDuelDiskRig _rig;
         DuelEngine _engine;
         float _units = 1f;
+        float _frame = 1f;   // the kit's size against a full-size wearer (Bonz: his own body's scale)
         bool? _override;
         Transform _button;
         readonly List<Material> _mats = new();
@@ -75,19 +76,36 @@ namespace WRLDZ.Presentation.ArInteraction
 
         static Color Hex(string h) => ColorUtility.TryParseHtmlString(h, out var c) ? c : Color.magenta;
 
-        /// <summary>Wear <paramref name="rig"/> (the opponent's disk) on the duelist whose transform is <paramref name="parent"/>.</summary>
-        public static NpcDuelDisk Wear(Transform parent, ArDuelDiskRig rig, int layer, float unitsPerMetre)
+        /// <summary>Wear <paramref name="rig"/> (the opponent's disk) on the duelist whose transform is <paramref name="parent"/>;
+        /// <paramref name="frame"/> sizes the kit to a small wearer's body (1 = the full-size kit; the cards on its pads follow).</summary>
+        public static NpcDuelDisk Wear(Transform parent, ArDuelDiskRig rig, int layer, float unitsPerMetre, float frame = 1f)
         {
             if (rig == null) return null;
             var go = new GameObject("NpcDuelDisk");
             go.transform.SetParent(parent, false);
             go.layer = layer;
             var d = go.AddComponent<NpcDuelDisk>();
-            d._rig = rig; d._units = unitsPerMetre;
+            d._rig = rig; d._units = unitsPerMetre; d._frame = Mathf.Clamp(frame, 0.25f, 1f);
             rig.ExternalPose = true;
-            rig.transform.localScale = Vector3.one * unitsPerMetre;   // the kit is full size: life size at the stage's units
+            rig.transform.localScale = Vector3.one * (unitsPerMetre * d._frame);   // the kit is full size: life size at the stage's units
+            KeepKitFullSize(rig);
+            // real cards on the kit's own pads (the zones were sized when the rig was built, before anyone wore it)
+            rig.RealSizeCards = true;
+            foreach (var z in rig.Zones)
+                if (z != null) z.LockLocalScale = ArZoneLayout.LocalScaleForWorldSize(z.transform, z.Kind);
             d.Reskin();
             return d;
+        }
+
+        /// <summary>
+        /// The kit under the rig root stays 1:1. The life-size stage shrinks a floating disk's DiskRoot to 0.38
+        /// (ArDuelInteractionSystem.ScaleDiskForLifeSize); on a worn disk that made the 64 cm plate 24 cm and moved the
+        /// arm-mount cradle off the forearm (<see cref="CradleCentre"/> is measured on the unscaled kit).
+        /// </summary>
+        static void KeepKitFullSize(ArDuelDiskRig rig)
+        {
+            var dr = rig != null ? rig.DiskRoot : null;
+            if (dr != null && (dr.localScale - Vector3.one).sqrMagnitude > 1e-8f) dr.localScale = Vector3.one;
         }
 
         public void Bind(DuelEngine engine) => _engine = engine;
@@ -113,7 +131,23 @@ namespace WRLDZ.Presentation.ArInteraction
                 mr.sharedMaterial = m;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 _mats.Add(m);
-                if (part.StartsWith("LATCH BUTTON") && _button == null) _button = mr.transform;
+                // the press lands on the red button itself: every kit part sits at the kit origin (the blade root, 23 cm
+                // toward the elbow from the hand), so the part's own transform put every opponent's latch press on the
+                // forearm mount (wf3 BZ2, 2026-11-10); "LATCH BUTTON STEM" only stands in until the button itself is seen
+                if ((part == "LATCH BUTTON" || (part.StartsWith("LATCH BUTTON") && _button == null))
+                    && mr.TryGetComponent<MeshFilter>(out var bmf) && bmf.sharedMesh != null)
+                {
+                    var a = _button != null && _button.name == "LatchButtonAnchor" ? _button : new GameObject("LatchButtonAnchor").transform;
+                    a.SetParent(mr.transform, false);
+                    // the button sits low on the back of the hub, its face looking toward the elbow, and clicks in along the
+                    // kit's -X (SpiritDuelerMechanics.ApplyPose). The anchor is on that face, its up (the reach's face
+                    // normal) out of it along +X: pressed down the plate normal, the finger met the main body 3.4 cm above
+                    // the button and stopped there (Kaiba, PaniK: fingertip 6-10 cm off, probe 2026-11-10)
+                    var bb = bmf.sharedMesh.bounds;
+                    a.localPosition = bb.center + Vector3.right * bb.extents.x;
+                    a.localRotation = Quaternion.FromToRotation(Vector3.up, Vector3.right);
+                    _button = a;
+                }
             }
             _aura = _rig.GetComponentInChildren<SpiritDuelerAura>(true);
             if (_aura != null) { _aura.Emphasis = 0f; _aura.gameObject.SetActive(false); }
@@ -129,6 +163,14 @@ namespace WRLDZ.Presentation.ArInteraction
         public void Tick(Transform lowerArm, Transform hand, Quaternion handCanon, float dt)
         {
             if (_rig == null || lowerArm == null || hand == null) return;
+            KeepKitFullSize(_rig);
+            // a kit sized to its wearer stays so (the Editor's sim stage sets the opponent rig back to the stage's units after
+            // the duelist is built)
+            if (_frame < 0.999f)
+            {
+                var want = Vector3.one * (_units * _frame);
+                if ((_rig.transform.localScale - want).sqrMagnitude > 1e-12f) _rig.transform.localScale = want;
+            }
             if (!Strap(_rig.transform, lowerArm, hand, handCanon)) return;
 
             // a solid disk has no ghost, no aura; the phase buttons are the player's
@@ -156,7 +198,7 @@ namespace WRLDZ.Presentation.ArInteraction
 
         /// <summary>
         /// Strap a Battle City V2 kit rig (<see cref="ArDuelDiskRig"/>) to a forearm: the arm-mount cradle on the bone axis
-        /// 6.6 cm up from the wrist, plate out of the back of the forearm. The AI duelists and the customizer's preview body
+        /// 5.0 cm up from the wrist, plate out of the back of the forearm. The AI duelists and the customizer's preview body
         /// (<see cref="WRLDZ.Presentation.AvatarSpiritDisk"/>) wear it the same way.
         /// </summary>
         public static bool Strap(Transform rig, Transform lowerArm, Transform hand, Quaternion handCanon)
@@ -164,9 +206,11 @@ namespace WRLDZ.Presentation.ArInteraction
             if (rig == null || lowerArm == null || hand == null) return false;
             if (!ForearmFrame(lowerArm, hand, handCanon, out var canon, out var fwd)) return false;
             var rot = canon * RigToCanon;
-            // the kit's cradle centre sits 6.6 cm up the forearm from the wrist, on the bone axis
+            // Hub over the wrist so the deck magazine and the left-hand fan read as one kit (A_pads_draw / C_body: hub at
+            // the wrist, fan at the hand end). 5.0 cm up the forearm from the wrist (was 6.6): the older offset parked the
+            // deck too far up the arm, so the draw reach and the fan seat fought the plate.
             var s = rig.lossyScale.x;
-            var cradleWorld = hand.position - fwd * (0.066f * s);
+            var cradleWorld = hand.position - fwd * (0.050f * s);
             var pos = cradleWorld - rot * (CradleCentre * s);
             rig.SetPositionAndRotation(pos, rot);
             return true;

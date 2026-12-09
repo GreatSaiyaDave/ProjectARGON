@@ -110,7 +110,7 @@ namespace WRLDZ.Presentation.ArInteraction
             _reaches.Enqueue(new Reach
             {
                 Kind = kind, Target = t, Then = then, QueuedAt = Time.unscaledTime,
-                Dur = kind switch { "activate_disk" => 1.1f, "shuffle" => 1.8f, "draw" => 1.05f, "place" => 1.0f, "grave" => 0.9f, _ => 0.85f }
+                Dur = kind switch { "activate_disk" => 1.1f, "shuffle" => 1.8f, "draw" => 1.55f, "place" => 1.25f, "grave" => 0.9f, _ => 0.85f }
             });
         }
 
@@ -1777,7 +1777,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 Gizmos.DrawLine(_fanAnchor.position, _fanAnchor.position + _fanAnchor.forward * 0.2f);
                 Gizmos.DrawLine(_fanAnchor.position, _fanAnchor.position + _fanAnchor.right * 0.1f);
                 Gizmos.DrawLine(_fanAnchor.position, _fanAnchor.position + _fanAnchor.up * 0.1f);
-                UnityEditor.Handles.Label(_fanAnchor.position + Vector3.up * 0.1f, "FanAnchor (Left Wrist)");
+                UnityEditor.Handles.Label(_fanAnchor.position + Vector3.up * 0.1f, "FanAnchor (left hand / disk wrist)");
             }
             if (_lHand != null)
             {

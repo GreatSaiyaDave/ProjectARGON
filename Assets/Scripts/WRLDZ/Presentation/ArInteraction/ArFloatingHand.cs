@@ -59,8 +59,9 @@ namespace WRLDZ.Presentation.ArInteraction
         public const float RealHandLength = 0.19f;
         public const float SelectLiftM = 0.04f;
         public const float SelectTiltDeg = 14f;
-        public const float DrawSeconds = 0.9f;
-        public const float DrawSecondsChained = 0.62f;
+        // DRAW-HAND-DISK-1209: longer single draw so press → slide → look → fan join reads (A_pads_draw).
+        public const float DrawSeconds = 1.35f;
+        public const float DrawSecondsChained = 0.85f;
         public const float RiffleSeconds = 1.15f;
         public const float EmptyHideSeconds = 4f;
         /// <summary>Peek lift for the card under the pointer (m).</summary>
@@ -68,10 +69,11 @@ namespace WRLDZ.Presentation.ArInteraction
         /// <summary>Where the present grip clamps the card: this fraction of its height up from the bottom edge.</summary>
         public const float GripInset = 0.28f;
         public const float PlaceGripSeconds = 0.18f;
-        public const float PlaceCarrySeconds = 0.46f;
-        public const float PlaceReleaseSeconds = 0.38f;
+        // longer carry + higher rise: overhead whip before the slap (C_body S3E32)
+        public const float PlaceCarrySeconds = 0.68f;
+        public const float PlaceReleaseSeconds = 0.42f;
         /// <summary>Arc height of a carried card, metres.</summary>
-        public const float PlaceRiseM = 0.07f;
+        public const float PlaceRiseM = 0.22f;
         /// <summary>
         /// Hand length in card heights in EditorSim / phone RT (owner 2026-09-27: 50% bigger than the old 0.9).
         /// It grows around the thumb-web grip, so the fan stays where it was. Life-size AR stays 1:1 with a real hand.
@@ -101,11 +103,16 @@ namespace WRLDZ.Presentation.ArInteraction
         /// </summary>
         public bool ShowGhostOverRealHand;
         /// <summary>
-        /// Draw no hand mesh and no spirit sparkles: a body's own arm does the gesture (the AI opponent duelist,
-        /// <see cref="ArOpponentDuelist"/>, IK-solves its right hand onto <see cref="WristPivot"/> every frame).
-        /// Cards, timing and choreography are unchanged.
+        /// Draw no hand mesh and no spirit sparkles. On the opponent, <see cref="NpcCardHand"/> owns draw / set /
+        /// reveal when it accepts cards; this hand only lays out the resting fan. The player's choreography is unchanged.
         /// </summary>
         public bool HideModel;
+        /// <summary>
+        /// Reflect the fan through the finger axis. The layout is a right hand (+X thumb). The opponent's left
+        /// palm faces the player with the thumb on the other side, so the arc has to flip or it opens into the chest.
+        /// The player's hand leaves this off.
+        /// </summary>
+        public bool MirrorFan;
         /// <summary>The hand's wrist this frame: +Y fingers, +X thumb, palm −Z; scale = hand metres → world. Null before build.</summary>
         public Transform WristPivot => _modelPivot;
         /// <summary>Finger-shape weights this frame (0..1): fan hold, pinch (drawing), present (carrying a card).</summary>
@@ -189,6 +196,9 @@ namespace WRLDZ.Presentation.ArInteraction
         float _carryScale = 1f;
         /// <summary>After contact the floating card is handed off to the disk's own visual: keep riding that one.</summary>
         ArDiskZone _followZone;
+        /// <summary>A pad place rolls the palm down onto the card (0..1). A slot insert leaves this off.</summary>
+        float _lay;
+        bool _layPad;
         Coroutine _placeCo;
         System.Action<bool> _placeDone;
         // a card taken while the hand was still holding / letting go of the last one: cross-fade the grip pose
@@ -561,11 +571,22 @@ namespace WRLDZ.Presentation.ArInteraction
             return baseScale * Mathf.Lerp(1f, 0.86f, Mathf.InverseLerp(5f, 10f, count));
         }
 
+        /// <summary>
+        /// When set, the grip is this many stage metres to a real metre (the AI body's scale), so the
+        /// invisible hand matches that body's hand and a life-size card sits in the fingers.
+        /// </summary>
+        public float BodyGripMetres;
+
         /// <summary>Volume-local units per real metre for the hand (1 on lenses / ARCore; card-matched in EditorSim).</summary>
         public float MetreScale
         {
             get
             {
+                if (BodyGripMetres > 1e-4f)
+                {
+                    var ls = Volume != null ? Volume.transform.lossyScale.y : 1f;
+                    return BodyGripMetres / Mathf.Max(0.01f, ls);
+                }
                 if (LifeSize)
                 {
                     var ls = Volume != null ? Volume.transform.lossyScale.y : 1f;
@@ -597,24 +618,40 @@ namespace WRLDZ.Presentation.ArInteraction
             _tracked = true;
         }
 
-        public void ClearTrackedGrip() => _tracked = false;
+        public void ClearTrackedGrip()
+        {
+            _tracked = false;
+            _seatWorld = false;
+        }
+
+        // World thumb-web, resolved at Tick. The opponent sets this after the volume has already placed
+        // itself, so a parent-local store would double the hand's motion on the next frame.
+        bool _seatWorld;
+        Vector3 _seatPos;
+        Quaternion _seatRot = Quaternion.identity;
 
         /// <summary>
-        /// A body's own right wrist (world, this class's canonical hand frame: +Y fingers, +X thumb, palm −Z) holds the
-        /// fan this frame: the rest pose and the fan sit exactly on it (the AI duelist while it gestures).
+        /// The thumb web sits on <paramref name="worldGrip"/> (world, canonical hand frame: +Y fingers, +Z out of
+        /// the back of the hand). Resolved when the fan is laid out, against wherever the volume is then.
         /// </summary>
-        public void SetTrackedWrist(Vector3 worldWrist, Quaternion worldRot)
+        public void SetTrackedWrist(Vector3 worldGrip, Quaternion worldRot)
         {
-            var parent = transform.parent;
-            if (parent == null) return;
-            _trackedRot = Quaternion.Inverse(parent.rotation) * worldRot;
-            _trackedPos = parent.InverseTransformPoint(worldWrist) + _trackedRot * (_cGrip * MetreScale);
             _tracked = true;
+            _seatWorld = true;
+            _seatPos = worldGrip;
+            _seatRot = worldRot;
         }
 
         void RestPose(out Vector3 pos, out Quaternion rot)
         {
             var m = MetreScale;
+            if (_tracked && _seatWorld && transform.parent != null)
+            {
+                var parent = transform.parent;
+                rot = Quaternion.Inverse(parent.rotation) * _seatRot;
+                pos = parent.InverseTransformPoint(_seatPos) - rot * (_cGrip * m);
+                return;
+            }
             if (_tracked)
             {
                 // the model's thumb-web grip sits on the tracked palm
@@ -747,8 +784,9 @@ namespace WRLDZ.Presentation.ArInteraction
             var m = MetreScale;
             var h = ArFloatingCard.BodyLocalSize.y * slot.Scale;
             var r = 0.46f * h;
-            var roll = Quaternion.Euler(0f, 0f, slot.Angle + slot.Jitter.z);
-            var offset = new Vector3(slot.Jitter.x * h, slot.Jitter.y * h, slot.Depth);
+            var mirror = MirrorFan ? -1f : 1f;
+            var roll = Quaternion.Euler(0f, 0f, mirror * (slot.Angle + slot.Jitter.z));
+            var offset = new Vector3(mirror * slot.Jitter.x * h, slot.Jitter.y * h, slot.Depth);
             var center = roll * new Vector3(0f, r + slot.Lift, 0f) + offset;
             var tiltQ = Quaternion.identity;
             if (Mathf.Abs(slot.Tilt) > 0.001f)
@@ -763,7 +801,7 @@ namespace WRLDZ.Presentation.ArInteraction
             // The fan hangs at the hand's REST grip, not wherever the hand is right now: when the hand leaves to draw
             // or to play a card, the other cards stay put (Solid Vision) instead of flying off with it palm-down.
             RestPose(out var hp, out var hr);
-            var fan = Quaternion.Euler(0f, 0f, _fanLeanDeg);
+            var fan = Quaternion.Euler(0f, 0f, (MirrorFan ? -1f : 1f) * _fanLeanDeg);
             var gripLocal = _cGrip * m;
             localPos = hp + hr * (gripLocal + fan * center);
             // art normal (+Z) turned to face the eye; a tilt brings the lifted card's top toward the viewer
@@ -1109,6 +1147,8 @@ namespace WRLDZ.Presentation.ArInteraction
         void FinishPlace(bool ok)
         {
             _placeCo = null;
+            _layPad = false;
+            _lay = 0f;
             var d = _placeDone;
             _placeDone = null;
             d?.Invoke(ok);
@@ -1119,6 +1159,8 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             var root = Volume != null && Volume.VolumeRoot != null ? Volume.VolumeRoot : transform.parent;
             var m = MetreScale;
+            _layPad = zone != null && !ArZoneLayout.IsSlotKind(zone.Kind);
+            _lay = 0f;
             var wasCarrying = _carry == card && _carryBlend > 0.5f;
             var idx = Volume != null ? Volume.SlotIndexOf(card) : -1;
             var count = FanCount();
@@ -1190,6 +1232,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 t += GestureDt;
                 var u = Mathf.Clamp01(t / PlaceCarrySeconds);
                 var e = Mathf.SmoothStep(0f, 1f, u);
+                if (_layPad) _lay = Mathf.SmoothStep(0.42f, 1f, u);
                 // the arm moves: resample the zone every frame
                 var zt = zone.transform;
                 endL = root.InverseTransformPoint(zt.TransformPoint(zp));
@@ -1221,7 +1264,9 @@ namespace WRLDZ.Presentation.ArInteraction
                 yield break;
             }
 
-            // ride the seat motion (pad snap / toaster present), then let go and return to the fan
+            // ride the seat motion (pad snap / toaster present), then let go and return to the fan.
+            // a pad keeps the palm down on the card while it settles
+            if (_layPad) _lay = 1f;
             _followZone = zone;
             var follow = zone != null && ArZoneLayout.IsSlotKind(zone.Kind)
                 ? ArDiskMotion.SlotInsertPresent + 0.08f
@@ -1436,11 +1481,27 @@ namespace WRLDZ.Presentation.ArInteraction
                 return;
             }
 
-            // hand frame: +X (thumb side) shows the card face, grip -> tip runs up the card
+            // hand frame: +X (thumb side) shows the card face, grip -> tip runs up the card.
+            // a pad place rolls to palm-down once the card is lying flat: the back of the hand (+Z) along
+            // whichever side faces up, fingers along the card. The grip anchor stays on the card.
             var fingerDir = _hasPresent ? (_cPresentTip - _cPresentGrip).normalized : Vector3.up;
             var qc = Quaternion.LookRotation(Vector3.Cross(Vector3.right, fingerDir), fingerDir);
             var qt = Quaternion.LookRotation(Vector3.Cross(faceL.normalized, upL.normalized), upL.normalized);
             rot = qt * Quaternion.Inverse(qc);
+            if (_layPad && _lay > 0.001f && root != null)
+            {
+                var upDot = Vector3.Dot(root.TransformDirection(faceL).normalized, Vector3.up);
+                var lay = _lay * Mathf.SmoothStep(0.35f, 0.75f, Mathf.Abs(upDot));
+                if (lay > 0.001f)
+                {
+                    var onto = (upDot < 0f ? -faceL : faceL).normalized;
+                    var fingers = Vector3.ProjectOnPlane(upL, onto);
+                    if (fingers.sqrMagnitude < 1e-6f)
+                        fingers = Vector3.ProjectOnPlane(root.InverseTransformDirection(Vector3.forward), onto);
+                    if (fingers.sqrMagnitude > 1e-6f)
+                        rot = Quaternion.Slerp(rot, Quaternion.LookRotation(onto, fingers.normalized), lay);
+                }
+            }
             var grip = _hasPresent ? _cPresentGrip : _cPinch;
             pos = gripL - rot * (grip * m);
         }
@@ -1618,7 +1679,8 @@ namespace WRLDZ.Presentation.ArInteraction
             var flipped = false;
             var topSign = 0f;
             var t = 0f;
-            const float reachEnd = 0.40f, grabEnd = 0.52f;
+            // fraction of dur: reach → press on deck → slide out → look lift → join fan (A_pads_draw)
+            const float reachEnd = 0.22f, pressEnd = 0.48f, slideEnd = 0.58f, lookEnd = 0.78f;
 
             while (t < dur)
             {
@@ -1662,6 +1724,17 @@ namespace WRLDZ.Presentation.ArInteraction
                 var peelDir = -fingers;
                 var pinchP = deckP + deckUp * (0.012f * m) + peelDir * (0.3f * cardH * startS);
                 var reachR = Quaternion.LookRotation(deckUp, fingers);
+                // the wrist tips back through the slide and comes level again as the card lifts off the stack.
+                // the pinch stays on the card; only the fingers rise
+                if (u >= pressEnd && u < slideEnd)
+                {
+                    var peelU = Mathf.Sin((u - pressEnd) / (slideEnd - pressEnd) * Mathf.PI) * 14f;
+                    var hinge = reachR * Vector3.right;
+                    var tipped = Quaternion.AngleAxis(peelU, hinge) * reachR;
+                    if (Vector3.Dot(tipped * Vector3.up, deckUp) < Vector3.Dot(reachR * Vector3.up, deckUp))
+                        tipped = Quaternion.AngleAxis(-peelU, hinge) * reachR;
+                    reachR = tipped;
+                }
                 var reachP = pinchP - reachR * (_cPinch * m);
                 // The well card lies back-up with its long side along the housing (deck X). Its top end is the one
                 // the fingers point at, fixed once so the card cannot flip ends mid-draw.
@@ -1669,24 +1742,29 @@ namespace WRLDZ.Presentation.ArInteraction
                 if (topSign == 0f) topSign = Vector3.Dot(fingers, deckX) >= 0f ? 1f : -1f;
                 var deckPose = Quaternion.LookRotation(-deckUp, deckX * topSign);
 
-                // hand path
+                // hand path: stay planted through the press, then ease home after the look
                 float handBlend, pinch;
                 if (u < reachEnd)
                 {
                     var e = EaseOut(u / reachEnd);
                     handBlend = e;
-                    pinch = e;
+                    pinch = e * 0.55f;
                 }
-                else if (u < grabEnd)
+                else if (u < pressEnd)
+                {
+                    handBlend = 1f;
+                    pinch = Mathf.Lerp(0.55f, 1f, Mathf.SmoothStep(0f, 1f, (u - reachEnd) / (pressEnd - reachEnd)));
+                }
+                else if (u < lookEnd)
                 {
                     handBlend = 1f;
                     pinch = 1f;
                 }
                 else
                 {
-                    var e = EaseOut((u - grabEnd) / (1f - grabEnd));
+                    var e = EaseOut((u - lookEnd) / (1f - lookEnd));
                     handBlend = 1f - e;
-                    pinch = 1f - e;
+                    pinch = 1f - e * 0.85f;
                 }
 
                 _overridePose = true;
@@ -1705,14 +1783,14 @@ namespace WRLDZ.Presentation.ArInteraction
                 Quaternion r;
                 float s;
                 var sv = Vector3.zero;   // set in the return phase: the fan card is thinner than the well card
-                if (u < reachEnd)
+                if (u < pressEnd)
                 {
-                    // still "in the deck": the magazine's own top card stands in until the pinch closes
+                    // still "in the deck": magazine top stands in through the intentional press
                     p = deckP;
                     r = deckPose;
                     s = 0.001f;
                 }
-                else if (u < grabEnd)
+                else if (u < slideEnd)
                 {
                     if (!dispensed)
                     {
@@ -1723,30 +1801,40 @@ namespace WRLDZ.Presentation.ArInteraction
                         StartStreak(root.TransformPoint(deckP));
                     }
 
-                    // peel: the thumb slides the top card back off the stack, then it lifts into the pinch
-                    var e = Mathf.SmoothStep(0f, 1f, (u - reachEnd) / (grabEnd - reachEnd));
+                    // slide sideways out of the holder toward the hand end, then tip into the pinch
+                    var e = Mathf.SmoothStep(0f, 1f, (u - pressEnd) / (slideEnd - pressEnd));
                     var peel = Mathf.Clamp01(e / 0.55f);
                     var lift = Mathf.Clamp01((e - 0.45f) / 0.55f);
-                    var peeled = deckP + peelDir * (peel * 0.32f * cardH * startS) + deckUp * (peel * 0.004f * m);
+                    var peeled = deckP + peelDir * (peel * 0.42f * cardH * startS) + deckUp * (peel * 0.006f * m);
                     var held = pinchNow + (hr * Vector3.up) * (cardH * startS * 0.45f);
                     p = Vector3.Lerp(peeled, held, lift);
                     r = Quaternion.Slerp(deckPose, hr * Quaternion.Euler(0f, 180f, 0f), lift);
                     s = startS;
                 }
+                else if (u < lookEnd)
+                {
+                    // look hold: card rises beside the chest/shoulder before joining the fan
+                    var e = Mathf.SmoothStep(0f, 1f, (u - slideEnd) / (lookEnd - slideEnd));
+                    s = startS;
+                    var held = pinchNow + (hr * Vector3.up) * (cardH * s * 0.45f);
+                    var look = held + Vector3.up * (0.14f * m) + (hr * Vector3.forward) * (0.04f * m);
+                    p = Vector3.Lerp(held, look, e);
+                    r = hr * Quaternion.Euler(0f, 180f, 0f);
+                }
                 else
                 {
-                    // held in the pinch while the hand swings back, then slides into its slot
-                    var back = (u - grabEnd) / (1f - grabEnd);
-                    var e = EaseOut(Mathf.InverseLerp(0.2f, 1f, back));
+                    // soft settle into the fan slot from the look pose
+                    var back = (u - lookEnd) / (1f - lookEnd);
+                    var e = EaseOut(Mathf.InverseLerp(0.05f, 1f, back));
                     s = Mathf.Lerp(startS, slotS.x, EaseOut(back));
                     sv = Vector3.Lerp(Vector3.one * startS, slotS, EaseOut(back));
                     var held = pinchNow + (hr * Vector3.up) * (cardH * s * 0.45f);
-                    // into the fan from above: an arc over the slot, then down into it
-                    var over = slotP + slotR * Vector3.up * (0.1f * cardH * slotS.x);
+                    var look = held + Vector3.up * (0.14f * m) + (hr * Vector3.forward) * (0.04f * m);
+                    var over = slotP + slotR * Vector3.up * (0.08f * cardH * slotS.x);
                     var o = 1f - e;
-                    p = o * o * held + 2f * o * e * over + e * e * slotP;
+                    p = o * o * look + 2f * o * e * over + e * e * slotP;
                     r = Quaternion.Slerp(hr * Quaternion.Euler(0f, 180f, 0f), slotR, e);
-                    if (!flipped && back > 0.35f)
+                    if (!flipped && back > 0.25f)
                     {
                         flipped = true;
                         card.RefreshArtFace(showFace: !card.KeepFaceHidden);
