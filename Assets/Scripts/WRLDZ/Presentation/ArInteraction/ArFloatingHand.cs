@@ -1716,16 +1716,29 @@ namespace WRLDZ.Presentation.ArInteraction
                 if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
                 deckUp.Normalize();
 
-                // 1211: palm down on the TOP; peel/slide along the plate toward the hand rest (A_pads_draw),
-                // not an arbitrary rim dig. Longer peel so Play Mode cannot match the old silhouette.
+                // 1212: palm down on TOP; peel along holder forearm (deck +X) toward hand rest — never behind the well.
                 RestPose(out var restP, out var restR);
+                var alongHolder = Vector3.ProjectOnPlane(deckR * Vector3.right, deckUp);
                 var toRest = restP - deckP;
                 toRest -= deckUp * Vector3.Dot(toRest, deckUp);
-                if (toRest.sqrMagnitude < 1e-8f) toRest = Vector3.ProjectOnPlane(deckR * Vector3.right, deckUp);
-                var peelDir = toRest.sqrMagnitude > 1e-8f ? toRest.normalized : Vector3.right;
+                Vector3 peelDir;
+                if (alongHolder.sqrMagnitude > 1e-8f)
+                {
+                    alongHolder.Normalize();
+                    peelDir = (toRest.sqrMagnitude > 1e-8f && Vector3.Dot(alongHolder, toRest) < 0f)
+                        ? -alongHolder : alongHolder;
+                }
+                else
+                    peelDir = toRest.sqrMagnitude > 1e-8f ? toRest.normalized : Vector3.right;
                 var fingers = -peelDir;
-                var pinchP = deckP + deckUp * (0.014f * m) + peelDir * (0.22f * cardH * startS);
+                var pinchP = deckP + deckUp * (0.014f * m) + peelDir * (0.10f * cardH * startS);
                 var reachR = Quaternion.LookRotation(deckUp, peelDir);
+                if (t < GestureDt * 1.5f)
+                {
+                    Debug.Log(
+                        $"[WRLDZ AR] {WrldzBuild.Stamp} path=ArFloatingHand.DrawOne " +
+                        $"deck={root.TransformPoint(deckP):F3} peelDir={root.TransformDirection(peelDir):F2}");
+                }
                 // the wrist tips back through the slide and comes level again as the card lifts off the stack.
                 // the pinch stays on the card; only the fingers rise
                 if (u >= pressEnd && u < slideEnd)
@@ -1787,27 +1800,34 @@ namespace WRLDZ.Presentation.ArInteraction
                 var sv = Vector3.zero;   // set in the return phase: the fan card is thinner than the well card
                 if (u < pressEnd)
                 {
-                    // still "in the deck": magazine top stands in through the intentional press
-                    p = deckP;
+                    // 1212: card visible under pads on the top face through the press
+                    if (!dispensed && u >= reachEnd)
+                    {
+                        dispensed = true;
+                        deck?.TakeTopCardForDraw();
+                        WrldzAudio.PlayCardDraw();
+                        BurstSparkles(root.TransformPoint(deckP), 16);
+                        StartStreak(root.TransformPoint(deckP));
+                    }
+                    p = deckP + deckUp * (0.006f * m);
                     r = deckPose;
-                    s = 0.001f;
+                    s = dispensed ? startS : 0.001f;
                 }
                 else if (u < slideEnd)
                 {
                     if (!dispensed)
                     {
                         dispensed = true;
-                        deck?.TakeTopCardForDraw();   // the well's top card is gone; this one, same pose/size, replaces it
+                        deck?.TakeTopCardForDraw();
                         WrldzAudio.PlayCardDraw();
                         BurstSparkles(root.TransformPoint(deckP), 16);
                         StartStreak(root.TransformPoint(deckP));
                     }
 
-                    // slide sideways out of the holder toward the hand end, then tip into the pinch
                     var e = Mathf.SmoothStep(0f, 1f, (u - pressEnd) / (slideEnd - pressEnd));
-                    var peel = Mathf.Clamp01(e / 0.55f);
-                    var lift = Mathf.Clamp01((e - 0.45f) / 0.55f);
-                    var peeled = deckP + peelDir * (peel * 0.70f * cardH * startS) + deckUp * (peel * 0.010f * m); // 1211 longer plate slide
+                    var peel = Mathf.Clamp01(e / 0.70f);
+                    var lift = Mathf.Clamp01((e - 0.55f) / 0.45f);
+                    var peeled = deckP + peelDir * (peel * 1.05f * cardH * startS) + deckUp * (peel * 0.010f * m);
                     var held = pinchNow + (hr * Vector3.up) * (cardH * startS * 0.45f);
                     p = Vector3.Lerp(peeled, held, lift);
                     r = Quaternion.Slerp(deckPose, hr * Quaternion.Euler(0f, 180f, 0f), lift);

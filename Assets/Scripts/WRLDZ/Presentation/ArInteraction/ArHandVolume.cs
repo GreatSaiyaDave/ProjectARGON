@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using WRLDZ.Core;
 using WRLDZ.Data;
 using WRLDZ.Duel;
 using WRLDZ.Presentation;
@@ -336,11 +337,24 @@ namespace WRLDZ.Presentation.ArInteraction
                     if (Application.isPlaying && gameObject.activeInHierarchy)
                     {
                         if (NpcCardHand.RouteToBody(IsOpponent, BodyCarrier) && BodyCarrier.TryDraw(fc))
-                        { /* the NPC's fingers pinch it off the deck */ }
+                        {
+                            /* NpcCardHand logs path+positions */
+                        }
                         else if (HandLive)
-                            FloatingHand.QueueDraw(fc);   // pinch-draw: the hand sequences these
+                        {
+                            Debug.Log(
+                                $"[WRLDZ AR] {WrldzBuild.Stamp} path=ArFloatingHand.QueueDraw " +
+                                $"opp={IsOpponent} bodyRoute={NpcCardHand.RouteToBody(IsOpponent, BodyCarrier)} " +
+                                $"accepts={(BodyCarrier != null && BodyCarrier.AcceptsCards)}");
+                            FloatingHand.QueueDraw(fc);
+                        }
                         else
+                        {
+                            Debug.Log(
+                                $"[WRLDZ AR] {WrldzBuild.Stamp} path=ArFloatingCard.BeginArriveFromDeck " +
+                                $"opp={IsOpponent} HandLive={HandLive} body={(BodyCarrier != null)}");
                             BeginArriveFromDeck(fc, arriveSlot++);
+                        }
                         arrivedThisSync++;
                     }
                     continue;

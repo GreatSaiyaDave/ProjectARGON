@@ -38,11 +38,11 @@ namespace WRLDZ.Presentation.ArInteraction
             get
             {
                 if (_job == null || _job.Kind != Kind.Draw) return 0f;
-                var grab = GrabAt(_job);
+                var pressEnd = CarryStart(_job);
                 if (_job.T < ReachS)
                     return Mathf.SmoothStep(0f, 1f, _job.T / Mathf.Max(0.05f, ReachS)) * 0.65f;
-                if (_job.T < grab + SlideS + LiftS * 0.55f) return 1f;
-                var joinStart = grab + SlideS + LiftS;
+                if (_job.T < pressEnd + SlideS + LiftS * 0.55f) return 1f;
+                var joinStart = pressEnd + SlideS + LiftS;
                 if (_job.T < joinStart) return 1f;
                 return 1f - Mathf.SmoothStep(0f, 1f, (_job.T - joinStart) / Mathf.Max(0.05f, JoinFanS));
             }
@@ -192,10 +192,15 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             if (!AcceptsCards || card == null) return false;
             var deck = _duelist.Disk;
-            if (deck == null || !deck.TryGetDrawOriginWorldPose(out _, out _, out _)) return false;
+            if (deck == null || !deck.TryGetDrawOriginWorldPose(out var origin, out var originR, out _)) return false;
             card.BeginHandDraw();
             deck.ReserveDraw();
-            Debug.Log("[WRLDZ AR] DRAW-HAND-DISK-1211 NPC DrawTopSlide · approach over plate → press top → slide +right/hand-end");
+            DeckTopPress(origin, originR, 1f, Vector3.forward, out var pressPinch, out _, out var slideDir, out var deckUp);
+            var slideEnd = pressPinch + slideDir * DrawSlideM + deckUp * 0.01f;
+            Debug.Log(
+                $"[WRLDZ AR] {WRLDZ.Core.WrldzBuild.Stamp} path=NpcCardHand.DrawTopSlide " +
+                $"start={origin:F3} press={pressPinch:F3} slideEnd={slideEnd:F3} " +
+                $"slideDir={slideDir:F2} deckUp={deckUp:F2}");
             Enqueue(new Job { Kind = Kind.Draw, Card = card });
             return true;
         }
@@ -320,16 +325,20 @@ namespace WRLDZ.Presentation.ArInteraction
             return u * u * (3f - 2f * u);
         }
 
-        /// <summary>When the fingers close on the card (draw: after the deck press; place/reveal: after the reach).</summary>
-        static float GrabAt(Job job) =>
-            job != null && job.Kind == Kind.Draw ? ReachS + PressS : ReachS;
+        /// <summary>
+        /// When the fingers close on the card.
+        /// Draw: at the start of the press so the floating card is under the pads for the whole hold (A_pads_draw),
+        /// not after the press (old path hid the card until the lift began).
+        /// Place/reveal: after the reach.
+        /// </summary>
+        static float GrabAt(Job job) => ReachS;
 
         /// <summary>
-        /// When the carry leaves the source pose. Draw pulls immediately after the press. Place/reveal keep a short pinch
+        /// When the carry leaves the source pose. Draw pulls after the press hold. Place/reveal keep a short pinch
         /// settle (GrabS) so the card is in the fingers before the overhead / slot path.
         /// </summary>
         static float CarryStart(Job job) =>
-            job != null && job.Kind == Kind.Draw ? GrabAt(job) : GrabAt(job) + GrabS;
+            job != null && job.Kind == Kind.Draw ? ReachS + PressS : GrabAt(job) + GrabS;
 
         /// <summary>When the job's hold ends (release / fan seat / reveal fire), before pad settle or dissolve.</summary>
         static float HoldAt(Job job)
@@ -361,8 +370,9 @@ namespace WRLDZ.Presentation.ArInteraction
         // reach → fingertips rest on the deck → slide the card out along the holder → lift to a chest/shoulder look →
         // either join the left-hand fan or (queued Place) whip overhead onto the field. Place carries longer than the
         // 2026-11-08 0.56 s so the overhead hold reads before the slap (C_body S3E32 06:41 / Kaiba 07:53).
-        const float ReachS = 0.45f, PressS = 0.65f, GrabS = 0.12f;
-        const float SlideS = 0.28f, LiftS = 0.28f, JoinFanS = 0.30f;
+        const float ReachS = 0.45f, PressS = 0.70f, GrabS = 0.12f;
+        // 1212: longer plate slide so scrub cannot match the old short lift-arc
+        const float SlideS = 0.42f, LiftS = 0.28f, JoinFanS = 0.30f;
         const float CarryPlaceS = 0.72f;
         /// <summary>
         /// A set's push from the slot's mouth into its seat, the card in the fingers the whole way (DM S2E34 05:08.8: the
@@ -377,7 +387,7 @@ namespace WRLDZ.Presentation.ArInteraction
         const float PlaceLiftM = 0.055f;
         /// <summary>Draw slide out of the holder along the blade / hand-end axis (m, times body scale). Anime: card half off
         /// the magazine before the lift (S3E32 09:54.75, S2E44 11:01.3).</summary>
-        const float DrawSlideM = 0.16f;  // 1211: brutally visible slide out of the well (A.md half-off+)
+        const float DrawSlideM = 0.28f;  // 1212: almost a full card length out of the holder before lift (A.md half-off+)
         /// <summary>Draw look hold: card beside the chest / shoulder before it seats in the fan (S2E7 14:28.5, S2E44 11:01.8).</summary>
         const float DrawLookUpM = 0.24f, DrawLookOutM = 0.10f, DrawLookSideM = 0.14f;
         /// <summary>Pad place overhead apex (m, times body scale) — anime arm-up before the slap (C_body S3E32).</summary>
@@ -486,7 +496,8 @@ namespace WRLDZ.Presentation.ArInteraction
             // draw end in the meantime, which hands it back to the fan's idle spring (IsDragging off): in the fingers the
             // spring tugged it toward its fan slot every frame, and a set handed the disk that tugged pose, 6 cm off its
             // seat and turned 16° (Play-mode probe 2026-11-09)
-            if (job.Kind != Kind.Draw) Take(card);
+            // Draw also Takes: 1212 seats the card under the pads for the press hold, so the fan spring must stay off.
+            Take(card);
             job.GrabScale = card.transform.lossyScale;
             if (_pinch != null) Seat(card.transform, _pinch, FaceClearM, InsetOf(job));
         }
@@ -556,16 +567,16 @@ namespace WRLDZ.Presentation.ArInteraction
             present = ik;
             var job = _job;
             if (job == null || job.Kind != Kind.Draw) return;
-            var grab = GrabAt(job);
+            var pressEnd = CarryStart(job); // ReachS + PressS
             var hold = HoldAt(job);
             float shut;
             if (job.T < ReachS)
                 shut = Mathf.SmoothStep(0f, 0.55f, job.T / Mathf.Max(0.05f, ReachS));
-            else if (job.T < grab)
+            else if (job.T < pressEnd)
                 shut = Mathf.Lerp(0.55f, 1f, Mathf.SmoothStep(0f, 1f, (job.T - ReachS) / Mathf.Max(0.05f, PressS)));
             else
             {
-                var along = Mathf.Clamp01((job.T - grab) / Mathf.Max(0.05f, hold - grab));
+                var along = Mathf.Clamp01((job.T - pressEnd) / Mathf.Max(0.05f, hold - pressEnd));
                 shut = 1f - Mathf.SmoothStep(0.45f, 1f, along) * 0.85f;
             }
             pinch = shut * ik;
@@ -753,18 +764,23 @@ namespace WRLDZ.Presentation.ArInteraction
         /// </summary>
         Vector3 DrawPinchTarget(Job job, float scale, Vector3 facing, out Quaternion canon)
         {
-            var grab = GrabAt(job);
+            var pressEnd = CarryStart(job); // ReachS + PressS — slide starts here
             Source(job, scale, facing, out var fromP, out var fromR, out _);
-            // A.md / A_pads_draw: pads on the TOP card back (zone +Y); slide sideways along the holder
-            // toward the duelist's RIGHT = hand/wrist end of the left-arm disk — never the far/elbow rim.
+            // A.md / A_pads_draw: pads FLAT on the TOP card back (zone +Y). Slide along the holder FOREARM axis
+            // (MainDeckZone local +X) toward the hand/wrist end — never body-right guess, never GripForPose/−Z rim.
             DeckTopPress(fromP, fromR, scale, facing, out var pressPinch, out var pressCanon, out var slideDir, out var deckUp);
             var right = Vector3.Cross(Vector3.up, facing);
             if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
             right.Normalize();
 
-            // High approach over the plate from the body-right, then down onto the top (visibly not a rim dig)
-            var approachPinch = pressPinch + deckUp * (0.18f * scale) + right * (0.08f * scale) - facing * (0.03f * scale);
-            var approachCanon = Quaternion.LookRotation((pressPinch - approachPinch).normalized, slideDir);
+            // FROM IN FRONT / OVER the well (A_pads_draw): never from behind the deck zone (−facing).
+            // Descend from chest/shoulder height onto the TOP face.
+            var approachPinch = pressPinch
+                + deckUp * (0.32f * scale)     // OVER the plate
+                + facing * (0.16f * scale)     // IN FRONT of the well (toward the open/player side)
+                + right * (0.14f * scale)      // from the RH shoulder
+                - slideDir * (0.03f * scale);  // slight elbow-side bias so the drop lands center-top
+            var approachCanon = Quaternion.LookRotation(deckUp, slideDir);
 
             if (job.T < ReachS)
             {
@@ -777,9 +793,9 @@ namespace WRLDZ.Presentation.ArInteraction
                 return job.FromPinch;
             }
 
-            if (job.T < grab)
+            if (job.T < pressEnd)
             {
-                // Press hold: fingertips planted on the TOP of the well (A.md 0.4–0.7 s typical)
+                // Press hold: fingertips planted FLAT on the TOP of the well (A.md 0.4–0.7 s). Card already grabbed.
                 job.FromPinch = pressPinch;
                 job.HasFrom = true;
                 canon = pressCanon;
@@ -789,26 +805,29 @@ namespace WRLDZ.Presentation.ArInteraction
             if (!job.HasDrawWay)
             {
                 var start = job.HasFrom ? job.FromPinch : pressPinch;
-                // Long slide out of the holder along the hand-end axis (must read on screen)
-                job.SlidePinch = start + slideDir * (DrawSlideM * scale) + deckUp * (0.008f * scale);
+                // Brutal plate slide along forearm toward wrist/fan — scrub cannot match old rim/lift silhouette
+                job.SlidePinch = start + slideDir * (DrawSlideM * scale) + deckUp * (0.010f * scale);
                 Dest(job, scale, facing, out var fanP, out var fanR, out var fanS);
                 var chest = _duelist.TryGetFanRest(out var rest) ? rest
                     : transform.position + Vector3.up * (1.15f * scale);
-                // Look / join toward the left-hand fan (still on the hand-end / duelist-right side of the body)
                 job.LookPinch = chest
                     + Vector3.up * (DrawLookUpM * scale)
                     + facing * (DrawLookOutM * scale)
                     + right * (DrawLookSideM * scale);
+                // Fan join still uses a card-back grip on the fan slot (not the deck rim path)
                 job.LookPinch = Vector3.Lerp(job.LookPinch, GripForPose(fanP, fanR, fanS, InsetOf(job)), 0.22f);
                 job.LookCanon = CanonFor(Quaternion.LookRotation(facing, Vector3.up), facing, false);
                 job.HasDrawWay = true;
+                Debug.Log(
+                    $"[WRLDZ AR] {WRLDZ.Core.WrldzBuild.Stamp} path=NpcCardHand.slide " +
+                    $"press={start:F3} slideEnd={job.SlidePinch:F3} look={job.LookPinch:F3} dir={slideDir:F2}");
             }
 
             Dest(job, scale, facing, out var toP, out var toR, out var toS);
             var toG = GripForPose(toP, toR, toS, InsetOf(job));
             var toCanon = CanonFor(toR, facing, false);
             var startPinch = job.HasFrom ? job.FromPinch : pressPinch;
-            var t = job.T - grab;
+            var t = job.T - pressEnd;
 
             if (t < SlideS)
             {
@@ -834,9 +853,9 @@ namespace WRLDZ.Presentation.ArInteraction
         }
 
         /// <summary>
-        /// Battle City magazine press (A_pads_draw / A.md): index+middle pads on the <b>top</b> card back
-        /// (holder +Y / card-back face). Slide axis = toward the duelist's <b>right</b> = hand/wrist end of the
-        /// left-arm disk (holder long axis along the forearm). Never the far/elbow rim or under the well.
+        /// Battle City magazine press (A_pads_draw / A.md): index+middle pads FLAT on the <b>top</b> card back
+        /// (holder +Y / card-back face). Slide axis = holder long axis (zone local +X / forearm) toward the
+        /// hand/wrist end (fan). Never GripForPose/−Z rim, never under the well, never elbow-end.
         /// </summary>
         void DeckTopPress(Vector3 topCenter, Quaternion zoneRot, float scale, Vector3 facing,
             out Vector3 pinch, out Quaternion canon, out Vector3 slideDir, out Vector3 deckUp)
@@ -846,31 +865,34 @@ namespace WRLDZ.Presentation.ArInteraction
             if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
             deckUp.Normalize();
 
-            var right = Vector3.Cross(Vector3.up, facing);
-            if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
-            right.Normalize();
+            // Holder long axis = zone local +X (ArDeckWellCards Width along housing / forearm).
+            var alongHolder = Vector3.ProjectOnPlane(zoneRot * Vector3.right, deckUp);
+            if (alongHolder.sqrMagnitude < 1e-8f)
+                alongHolder = Vector3.ProjectOnPlane(Vector3.Cross(Vector3.up, facing), deckUp);
+            if (alongHolder.sqrMagnitude < 1e-8f) alongHolder = Vector3.right;
+            alongHolder.Normalize();
 
-            // Hand end of the left-arm kit = toward the left hand / fan = duelist's right (A.md).
-            slideDir = Vector3.ProjectOnPlane(right, deckUp);
+            // Hand/wrist end = toward the left-hand fan when known; else toward duelist's right.
+            var handEnd = alongHolder;
+            var bodyRight = Vector3.Cross(Vector3.up, facing);
+            if (bodyRight.sqrMagnitude > 1e-8f) bodyRight.Normalize();
             if (_duelist != null && _duelist.TryGetFanRest(out var fanPos))
             {
-                var toHand = Vector3.ProjectOnPlane(fanPos - topCenter, deckUp);
-                if (toHand.sqrMagnitude > 1e-8f)
-                {
-                    toHand.Normalize();
-                    // Keep the A.md hand-end sense (+right); flip if the fan vector points the wrong way
-                    if (Vector3.Dot(toHand, right) < 0f) toHand = -toHand;
-                    slideDir = toHand;
-                }
+                var toFan = Vector3.ProjectOnPlane(fanPos - topCenter, deckUp);
+                if (toFan.sqrMagnitude > 1e-8f)
+                    handEnd = Vector3.Dot(alongHolder, toFan) >= 0f ? alongHolder : -alongHolder;
+                else if (bodyRight.sqrMagnitude > 1e-8f)
+                    handEnd = Vector3.Dot(alongHolder, bodyRight) >= 0f ? alongHolder : -alongHolder;
             }
-            if (slideDir.sqrMagnitude < 1e-8f) slideDir = right;
-            slideDir.Normalize();
+            else if (bodyRight.sqrMagnitude > 1e-8f)
+                handEnd = Vector3.Dot(alongHolder, bodyRight) >= 0f ? alongHolder : -alongHolder;
+            slideDir = handEnd;
 
-            // Palm down onto the top face; fingers lead along the slide (out of the holder)
+            // Palm down onto the top face (+Z back of hand = deckUp); fingers lead along the slide
             canon = Quaternion.LookRotation(deckUp, slideDir);
+            // Pads FLAT near the centre of the top card, slightly toward the hand-end (anime protrusion)
             var cardLong = ArDeckWellCards.Width * Mathf.Max(0.05f, scale);
-            // Pads on the TOP face at the hand-end edge of the top card (already protrudes that way in anime)
-            pinch = topCenter + deckUp * (0.014f * scale) + slideDir * (0.18f * cardLong);
+            pinch = topCenter + deckUp * (0.012f * scale) + slideDir * (0.08f * cardLong);
         }
 
         static float Present(Job job)
@@ -1003,8 +1025,7 @@ namespace WRLDZ.Presentation.ArInteraction
             var root = _duelist.Hand != null ? _duelist.Hand.VolumeRoot : null;
             if (root == null) return;
             // resize through the look + join so the card reads full-size through the pull, then seats at fan scale
-            var grab = GrabAt(job);
-            var growStart = grab + SlideS;
+            var growStart = CarryStart(job) + SlideS;
             var growDur = LiftS + JoinFanS;
             var u = Mathf.Clamp01((job.T - growStart) / Mathf.Max(0.05f, growDur));
             u = u * u * (3f - 2f * u);

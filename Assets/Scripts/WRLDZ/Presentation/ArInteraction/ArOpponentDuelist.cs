@@ -1184,9 +1184,10 @@ namespace WRLDZ.Presentation.ArInteraction
             _rootPos = Vector3.Lerp(_rootPos, pos, k);
             _rootRot = Quaternion.Slerp(_rootRot, rot, k);
             _root.SetPositionAndRotation(_rootPos, _rootRot);
+            // 1212: faster couple so left arm + strapped disk rise with the RH pull (one kit, not a lagging prop)
             _drawDiskW = Mathf.MoveTowards(_drawDiskW,
-                drawing && _deployRun == null ? _cardHand.DrawDiskCouple : 0f,
-                dt / 0.12f);
+                drawing && _deployRun == null ? Mathf.Max(0.55f, _cardHand.DrawDiskCouple) : 0f,
+                dt / 0.07f);
 
             // Everything below solves humanoid bones (arm IK, fingers, head, the worn disk's forearm strap), so a
             // 2D anime-sprite duelist — _body is null because Build() took the billboard branch — stops here and runs
@@ -1252,11 +1253,12 @@ namespace WRLDZ.Presentation.ArInteraction
                 leftHint = arm.pos + elbowDir * (0.30f * s * hs) - Vector3.up * (0.12f * s * hs) - facing * (0.06f * s * hs);
                 leftPos = arm.pos;
             }
-            // working the disk / presenting it for a right-hand draw: bring it up a little, tipped toward the eyes
+            // Present disk with the RH draw: raise + tip toward eyes (Battle City). Stronger than a tap so arms+disk
+            // read sequential with the pull — never a static prop while the right hand moves alone.
             var lift = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW);
-            var liftDir = Vector3.up * 0.07f - facing * 0.02f + right * 0.04f;
+            var liftDir = Vector3.up * 0.14f + facing * 0.05f + right * 0.04f;
             leftPos += liftDir * (s * hs * lift) + _reachPull * _reachW;
-            var leftRot = Quaternion.AngleAxis(-14f * lift, right) * Quaternion.AngleAxis(-8f * _drawDiskW, facing) * leftTargetRot;
+            var leftRot = Quaternion.AngleAxis(-18f * lift, right) * Quaternion.AngleAxis(-12f * _drawDiskW, facing) * leftTargetRot;
             // the clip moves the torso (a lean into a cast, a stagger, a twist); the disk arm moves with it or the open blade
             // cuts through the hips. Track the chest against its idle pose and carry the disk target along by the difference.
             var bodyTurn = Quaternion.identity;
@@ -1447,9 +1449,10 @@ namespace WRLDZ.Presentation.ArInteraction
                 CurlRight(fist * (1f - card), Mathf.Max(fist * (1f - card), card), 0f);   // a card is held in a pinch
             }
 
-            // ---- the right hand never sinks into its own disk: a clip beat swinging across the body, the approach of a
-            // touch, a finger curling over the hub all leave it pushed out to its side of the plate
-            KeepRightHandOutOfDisk(s * hs);
+            // Keep-out pushes the hand off the plate. During a body draw the pads MUST stay on the TOP of the well —
+            // running keep-out here shoved the RH behind/beside the deck zone (owner: "grabbing from behind").
+            if (!(_cardHand != null && _cardHand.Drawing))
+                KeepRightHandOutOfDisk(s * hs);
 
             // the fan rides the left hand bone (parented) so it moves with the disk arm as one kit; seated toward the
             // fingertips / midline so cards clear the hub magazine and the blade plate

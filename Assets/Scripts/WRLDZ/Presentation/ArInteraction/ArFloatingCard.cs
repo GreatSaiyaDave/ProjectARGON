@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using WRLDZ.Core;
 using WRLDZ.Data;
 using WRLDZ.Duel;
 using WRLDZ.Presentation;
@@ -358,14 +359,11 @@ namespace WRLDZ.Presentation.ArInteraction
 
             var parent = transform.parent;
             var startS = _drawStartScale;
-            Debug.Log("[WRLDZ AR] DRAW-HAND-DISK-1211 card DrawFromDeckCo · top→slide→fan (not lift-only peel)");
 
-            // Battle City (A_pads_draw): sit on the TOP of the well, SLIDE along the plate toward the
-            // hand/fan, then arc into the fan. The old path only lifted 5 cm on +Y then flew — that silhouette
-            // never changed across 1209x–1210, so Play Mode looked identical.
-            const float holdDur = 0.28f;
-            const float slideDur = 0.38f;
-            const float slideM = 0.15f;   // brutal: ~half+ card out of the holder before the lift
+            // Battle City (A_pads_draw): hold on TOP, SLIDE along holder forearm (zone +X) toward hand/fan.
+            const float holdDur = 0.32f;
+            const float slideDur = 0.45f;
+            const float slideM = 0.22f;
 
             Vector3 DeckUp(Quaternion r)
             {
@@ -376,16 +374,30 @@ namespace WRLDZ.Presentation.ArInteraction
 
             Vector3 SlideDir(Vector3 p, Quaternion r, Vector3 up)
             {
+                var alongHolder = Vector3.ProjectOnPlane(r * Vector3.right, up);
                 Vector3 toFan;
                 if (parent != null) toFan = parent.TransformPoint(_handRestLocal) - p;
                 else toFan = (_handRestLocal - p);
-                var along = Vector3.ProjectOnPlane(toFan, up);
-                if (along.sqrMagnitude < 1e-8f)
-                    along = Vector3.ProjectOnPlane(r * Vector3.right, up);
-                return along.sqrMagnitude > 1e-8f ? along.normalized : Vector3.right;
+                var toFanFlat = Vector3.ProjectOnPlane(toFan, up);
+                if (alongHolder.sqrMagnitude > 1e-8f)
+                {
+                    alongHolder.Normalize();
+                    if (toFanFlat.sqrMagnitude > 1e-8f && Vector3.Dot(alongHolder, toFanFlat) < 0f)
+                        alongHolder = -alongHolder;
+                    return alongHolder;
+                }
+                if (toFanFlat.sqrMagnitude > 1e-8f) return toFanFlat.normalized;
+                return Vector3.right;
             }
 
-            // 0) Hold on the top face (pads would be here)
+            TrySampleDeck(out var logStart, out var logR, out _);
+            var logUp = DeckUp(logR);
+            var logSlide = SlideDir(logStart, logR, logUp);
+            var logSlideEnd = logStart + logUp * 0.008f + logSlide * slideM;
+            Debug.Log(
+                $"[WRLDZ AR] {WRLDZ.Core.WrldzBuild.Stamp} path=ArFloatingCard.DrawFromDeckCo " +
+                $"start={logStart:F3} slideEnd={logSlideEnd:F3} slideDir={logSlide:F2}");
+
             var u = 0f;
             while (u < 1f)
             {
@@ -399,8 +411,8 @@ namespace WRLDZ.Presentation.ArInteraction
                 yield return null;
             }
 
-            // 1) Slide sideways out of the well along the plate toward the hand/fan (NOT a vertical peel)
             u = 0f;
+            Vector3 lastSlide = logSlideEnd;
             while (u < 1f)
             {
                 if (this == null) yield break;
@@ -411,12 +423,14 @@ namespace WRLDZ.Presentation.ArInteraction
                 var slide = SlideDir(p, r, up);
                 var from = p + up * 0.008f;
                 var to = from + slide * slideM + up * 0.012f;
+                lastSlide = to;
                 transform.position = Vector3.Lerp(from, to, e);
-                // tip slightly as it clears the holder lip
                 transform.rotation = Quaternion.Slerp(r, r * Quaternion.Euler(-18f, 0f, 0f), e);
                 transform.localScale = startS;
                 yield return null;
             }
+            Debug.Log(
+                $"[WRLDZ AR] {WRLDZ.Core.WrldzBuild.Stamp} path=ArFloatingCard.DrawFromDeckCo.slideDone pos={lastSlide:F3}");
 
             // 2) Travel: arc from the slid pose into the fan rest
             u = 0f;

@@ -1,6 +1,8 @@
-DRAW-HAND-DISK-1211
+DRAW-HAND-DISK-1212
 
-Opponent draw: top-of-well press + plate slide toward hand/fan (A_pads_draw).
-Card path DrawFromDeckCo rewritten (was lift-only peel — looked unchanged in Play Mode).
-If this file still says ANIME-GESTURE-*, Hub opened an old folder — re-run get_latest_into_this_folder.sh.
+Opponent draw 1212: RH from IN FRONT/OVER well (never behind deck zone);
+pads on TOP; slide along forearm toward hand end; left arm+disk couple with pull.
+KeepRightHandOutOfDisk skipped while Drawing (was shoving hand behind the well).
+Console logs path+stamp+start/slide/end world positions.
+If this file still says ANIME-GESTURE-* or 1211, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.
