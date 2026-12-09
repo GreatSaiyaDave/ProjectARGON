@@ -76,6 +76,13 @@ namespace WRLDZ.Presentation.ArInteraction
         /// <summary>The translucent hand that holds the fan (both sides).</summary>
         public ArFloatingHand FloatingHand { get; private set; }
 
+        /// <summary>
+        /// Opponent only. When this accepts cards, draws, sets and reveals are carried by the NPC's
+        /// fingers. The player's volume leaves it null, so the spirit hand is unchanged.
+        /// </summary>
+        public NpcCardHand BodyCarrier;
+
+
         /// <summary>True when the hand owns the layout (switch on, FBX loaded).</summary>
         public bool HandLive => FloatingHand != null && FloatingHand.IsLive;
 
@@ -328,7 +335,9 @@ namespace WRLDZ.Presentation.ArInteraction
                     fc.RefreshArtFace(showFace: _facesNow);
                     if (Application.isPlaying && gameObject.activeInHierarchy)
                     {
-                        if (HandLive)
+                        if (NpcCardHand.RouteToBody(IsOpponent, BodyCarrier) && BodyCarrier.TryDraw(fc))
+                        { /* the NPC's fingers pinch it off the deck */ }
+                        else if (HandLive)
                             FloatingHand.QueueDraw(fc);   // pinch-draw: the hand sequences these
                         else
                             BeginArriveFromDeck(fc, arriveSlot++);
@@ -445,6 +454,36 @@ namespace WRLDZ.Presentation.ArInteraction
                 if (zone != null) zone.IncomingGestureUntil = 0f;
                 if (fc != null && fc.Card != null) _revealing.Remove(fc.Card.InstanceId);
                 GestureLanded?.Invoke();
+                return;
+            }
+
+            if (NpcCardHand.RouteToBody(IsOpponent, BodyCarrier))
+            {
+                if (!BodyCarrier.HandsFree && BodyCarrier.Held != fc) return;
+                var id = fc.Card != null ? fc.Card.InstanceId : 0;
+                var startedBody = reveal
+                    ? BodyCarrier.TryReveal(fc, zone,
+                        atReveal: () =>
+                        {
+                            ActivationBeat.RestartClock(id);
+                            if (zone != null) zone.IncomingGestureUntil = 0f;
+                            GestureLanded?.Invoke();
+                            return true;
+                        },
+                        done: _ => _revealing.Remove(id))
+                    : BodyCarrier.TryPlace(fc, zone, orient,
+                        atContact: () =>
+                        {
+                            if (zone != null)
+                            {
+                                zone.IncomingGestureUntil = 0f;
+                                zone.SnapLock(fc, orient);
+                            }
+                            GestureLanded?.Invoke();
+                            return true;
+                        });
+                if (startedBody) _places.Dequeue();
+                else if (!BodyCarrier.Busy) AbandonPlace();
                 return;
             }
 

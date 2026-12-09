@@ -18,9 +18,9 @@ namespace WRLDZ.Presentation.ArInteraction
     /// at human scale (1 m = the stage's units per metre).</item>
     /// <item>Left arm: two-bone IK puts the wrist on that pose; the disk (<see cref="ArDuelDiskRig.ExternalPose"/>) then
     /// rides the left hand bone, so it stays strapped on through a fall or a victory pose.</item>
-    /// <item>Right hand: the opponent <see cref="ArFloatingHand"/> still runs the card choreography (draw from the disk's
-    /// deck, fan, carry, set down on a zone) with its mesh hidden; the body's right hand is IK-solved onto its wrist every
-    /// frame and the fingers curl with its grip. During a full-arm gesture the roles swap: the fan follows the body.</item>
+    /// <item>Left hand holds the fan. Right hand: <see cref="NpcCardHand"/> takes a card from that fan and draws,
+    /// sets, or reveals it when bound; otherwise the hidden <see cref="ArFloatingHand"/> runs the spirit path and the
+    /// body's right hand IK-tracks its wrist. During a full-arm gesture the roles swap: the fan follows the body.</item>
     /// <item>Clips (<c>ArgonClips_Duel</c> from Meshy + the UAL set) play duel beats read from the engine: duel start,
     /// turn start, spell / trap activation, attack command, damage taken, a good hit, victory and defeat.</item>
     /// </list>
@@ -187,6 +187,7 @@ namespace WRLDZ.Presentation.ArInteraction
         }
 
         NpcDuelDisk _npcDisk;
+        NpcCardHand _cardHand;
         bool _wasDeployed;
         string _name = "";
         /// <summary>Sideways stand offset in metres (a tag-team partner beside the seat's duelist).</summary>
@@ -195,6 +196,41 @@ namespace WRLDZ.Presentation.ArInteraction
         public ArOpponentDuelist Partner;
         /// <summary>The duelist's own worn disk (previews / tests).</summary>
         public NpcDuelDisk OwnDisk => _npcDisk;
+        /// <summary>Referobot seat never takes the body card hand.</summary>
+        public bool IsReferobotSeat => false;
+        Vector3 _fanRestPos; bool _haveFanRest;
+        /// <summary>Where a reveal lifts its card from. The fan itself sits in the left hand.</summary>
+        internal bool TryGetFanRest(out Vector3 pos) { pos = _fanRestPos; return _haveFanRest; }
+
+        /// <summary>
+        /// Drop queued place-reaches aimed at <paramref name="zone"/>. The body is carrying that card;
+        /// a second slap would arrive after the fingers already let go.
+        /// </summary>
+        internal string TakePlaceThen(Transform zone)
+        {
+            if (zone == null) return null;
+            string then = null;
+            var keep = new Queue<Reach>();
+            while (_reaches.Count > 0)
+            {
+                var r = _reaches.Dequeue();
+                if (r.Kind == "place" && r.Target == zone)
+                {
+                    if (string.IsNullOrEmpty(then)) then = r.Then;
+                    continue;
+                }
+                keep.Enqueue(r);
+            }
+            while (keep.Count > 0) _reaches.Enqueue(keep.Dequeue());
+            if (_reach != null && _reach.Kind == "place" && _reach.Target == zone && _reach.T < 0.2f)
+            {
+                if (string.IsNullOrEmpty(then)) then = _reach.Then;
+                _reach = null;
+                _reachW = 0f;
+            }
+            return then;
+        }
+
 
         bool Build(AvatarAppearance look, int layer)
         {
@@ -242,6 +278,9 @@ namespace WRLDZ.Presentation.ArInteraction
                 Hand.AnchorOverride = _fanAnchor;
                 if (Hand.FloatingHand != null) Hand.FloatingHand.HideModel = true;
             }
+            _cardHand = gameObject.AddComponent<NpcCardHand>();
+            _cardHand.Bind(this);
+            if (Hand != null && _cardHand.AcceptsCards) Hand.BodyCarrier = _cardHand;
             if (Disk != null) Disk.ExternalPose = true;
             return true;
         }
@@ -488,7 +527,8 @@ namespace WRLDZ.Presentation.ArInteraction
             return $"root {_root.eulerAngles:0} | {E(hips)} | {E(_chest)} | {E(_head)} | body {_body.transform.eulerAngles:0} scale {_body.transform.lossyScale.y:0.000}";
         }
 
-        bool HandBusy => Hand != null && Hand.FloatingHand != null && Hand.FloatingHand.IsBusy;
+        bool HandBusy => (Hand != null && Hand.FloatingHand != null && Hand.FloatingHand.IsBusy)
+            || (_cardHand != null && _cardHand.Busy);
 
         // ------------------------------------------------------------------ deploy cinematic
 
@@ -1154,8 +1194,10 @@ namespace WRLDZ.Presentation.ArInteraction
             var forearmUp = arm.rot * Vector3.up;
             var wristPos = arm.pos + forearmForward * (0.18f * s * hs) + forearmUp * (0.02f * s * hs);
             // fan opens toward the opponent (facing) and slightly up, centered on the wrist
+            _fanRestPos = wristPos + facing * (0.06f * s * hs) + Vector3.up * (0.04f * s * hs);
+            _haveFanRest = true;
             _fanAnchor.SetPositionAndRotation(
-                wristPos + facing * (0.06f * s * hs) + Vector3.up * (0.04f * s * hs),
+                _fanRestPos,
                 Quaternion.LookRotation(facing, Vector3.up));
 
             // ---- a disk reach leans the chest toward the disk a little: before either arm is solved (applied after, it
@@ -1299,7 +1341,20 @@ namespace WRLDZ.Presentation.ArInteraction
             // ---- right hand onto the card choreography (or the fan onto the hand during a gesture)
             var fh = Hand != null ? Hand.FloatingHand : null;
             var ghost = fh != null && fh.IsLive && Hand.isActiveAndEnabled ? fh.WristPivot : null;
-            if (_reach != null || _reachW > 0.001f)
+            var cardDrive = false;
+            Vector3 cWrist = default, cHint = default; Quaternion cCanon = Quaternion.identity; float cPresent = 0f;
+            if (_deployRun == null && _cardHand != null)
+                cardDrive = _cardHand.TryDrive(dt, s * hs, facing, right, out cWrist, out cHint, out cCanon, out cPresent);
+            if (cardDrive)
+            {
+                if (_wRight > 0.001f && (DebugSkip & 2) == 0)
+                    TwoBoneIk(_rUpper, _rFore, _rHand, cWrist, cHint, cCanon * _rFrameInv, _wRight);
+                _cardHand.CardFingerWeights(cPresent, out var cPinch, out var cFingers);
+                CurlRight(0f, cPinch, cFingers > 0f ? cFingers : cPresent);
+                _cardHand.FollowFingers();
+                if (ghost != null) fh.ClearTrackedGrip();
+            }
+            else if (_reach != null || _reachW > 0.001f)
             {
                 SolveReach(s * hs, facing, right, ghost);
                 if (ghost != null) fh.ClearTrackedGrip();
@@ -1761,6 +1816,7 @@ namespace WRLDZ.Presentation.ArInteraction
             if (Hand != null)
             {
                 if (Hand.AnchorOverride == _fanAnchor) Hand.AnchorOverride = null;
+                if (Hand.BodyCarrier == _cardHand) Hand.BodyCarrier = null;
                 if (Hand.FloatingHand != null) { Hand.FloatingHand.HideModel = false; Hand.FloatingHand.ClearTrackedGrip(); }
             }
             if (Disk != null) Disk.ExternalPose = false;

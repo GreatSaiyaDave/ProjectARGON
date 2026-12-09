@@ -1,0 +1,1076 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using WRLDZ.Presentation;
+
+namespace WRLDZ.Presentation.ArInteraction
+{
+    /// <summary>
+    /// The NPC duelist's right hand takes a card from the fan in the left hand, holds it between
+    /// the index and middle fingers, and sets it down. The card is parented to that pinch, so it
+    /// moves because the hand moved — not because a hidden spirit hand slid it along a separate path.
+    ///
+    /// The player's spirit hand is never this. The disk deploy is never this: <see cref="YieldToDeploy"/>
+    /// lets the card go without writing a bone, so the deploy performance is unchanged.
+    /// </summary>
+    public sealed class NpcCardHand : MonoBehaviour
+    {
+        public enum Kind { Draw, Place, Reveal }
+
+        /// <summary>Fingertips sit this far off the card's back face (m). Inside the mesh is a miss.</summary>
+        public const float FaceClearM = 0.002f;
+
+        public bool AcceptsCards => _ready && _duelist != null && !_duelist.IsReferobotSeat;
+        public bool Busy => _job != null || _queue.Count > 0 || Time.unscaledTime < _holdUntil;
+        /// <summary>No card is in the fingers and none is waiting. A hold (arm beats waiting) does not count.</summary>
+        public bool HandsFree => _job == null && _queue.Count == 0;
+        public bool Holding => _job != null && _job.Grabbed;
+        public ArFloatingCard Held => Holding ? _job.Card : null;
+        /// <summary>The job in hand is a draw (off the deck into the fan).</summary>
+        public bool Drawing => _job != null && _job.Kind == Kind.Draw;
+
+        /// <summary>Opponent volume with a live body carrier. The player's volume must not take this branch.</summary>
+        public static bool RouteToBody(bool opponent, NpcCardHand carrier) =>
+            opponent && carrier != null && carrier.AcceptsCards;
+
+        ArOpponentDuelist _duelist;
+        Transform _hand, _index, _indexParent, _middle, _middleParent, _middleProx, _indexProx, _littleProx;
+        Transform _pinch;
+        Vector3 _pinchInCanon = new(0f, 0.08f, 0f);
+        // the pinch as the fingers last had it (hand frame), with the job's present curl on them
+        Vector3 _pinchLive;
+        bool _pinchLiveOk;
+        // the wrist the last frame's slot push aimed at (world)
+        Vector3 _pushWrist;
+        bool _pushWristOk;
+        bool _ready;
+        float _holdUntil = -1f;
+        Job _job;
+        readonly Queue<Job> _queue = new();
+
+        sealed class Job
+        {
+            public Kind Kind;
+            public ArFloatingCard Card;
+            public ArDiskZone Zone;
+            public ArZoneOrientation Orient;
+            public Func<bool> AtContact;
+            public Action<bool> Done;
+            public string Then;
+            public float T;
+            public bool Grabbed;
+            public bool Dispensed;
+            public bool ContactFired;
+            public Vector3 GrabScale;
+            public Vector3 FromPinch;
+            public bool HasFrom;
+            public bool FaceUpKnown, FaceUp;   // a place whose card lands face up is laid palm-down from above
+            // a face-down set into a disk slot: carried to the slot's mouth and pushed home in the fingers (SlotPose)
+            public bool SlotPush;
+            // where a card off the fan lay, kept from the last frame before the grab (after it, the card is in the fingers)
+            public Vector3 SrcP, SrcS;
+            public Quaternion SrcR = Quaternion.identity;
+            public bool HasSrc;
+            public KeptWay CarryWay;
+            // draw waypoints locked at grab so the press / slide / look do not chase a moving deck or fan
+            public Vector3 SlidePinch, LookPinch;
+            public Quaternion LookCanon = Quaternion.identity;
+            public bool HasDrawWay;
+        }
+
+        /// <summary>
+        /// A slerp that keeps the way round it started on. <see cref="Quaternion.Slerp"/> takes the short way, so between
+        /// two hands about 180° apart it swaps ways when either moves a degree, and the hand spins most of a turn in one
+        /// frame (edit-mode probe 2026-11-08: the reach from the ready hand to the deck or the fan is 160-180°, a draw's
+        /// carry 175-179°).
+        /// </summary>
+        public struct KeptWay
+        {
+            Quaternion _a, _b;
+            bool _on;
+
+            public void Reset() => _on = false;
+
+            /// <param name="facing">Zero: the short way as the blend starts. Otherwise, for two hands over ~150° apart, the
+            /// way whose halfway hand points its fingers (+Y) furthest along <paramref name="facing"/>: out in front of the
+            /// body, not back into it.</param>
+            public Quaternion Slerp(Quaternion a, Quaternion b, float t, Vector3 facing)
+            {
+                if (_on)
+                {
+                    a = Near(a, _a);
+                    b = Near(b, _b);
+                }
+                else
+                {
+                    b = Near(b, a);
+                    if (facing.sqrMagnitude > 1e-6f && Quaternion.Dot(a, b) < 0.26f)
+                    {
+                        var other = Neg(b);
+                        if (Vector3.Dot(Raw(a, other, 0.5f) * Vector3.up, facing) > Vector3.Dot(Raw(a, b, 0.5f) * Vector3.up, facing))
+                            b = other;
+                    }
+                    _on = true;
+                }
+                _a = a;
+                _b = b;
+                return Raw(a, b, Mathf.Clamp01(t));
+            }
+
+            static Quaternion Neg(Quaternion q) => new(-q.x, -q.y, -q.z, -q.w);
+            static Quaternion Near(Quaternion q, Quaternion to) => Quaternion.Dot(q, to) < 0f ? Neg(q) : q;
+
+            /// <summary>Slerp from <paramref name="a"/> to <paramref name="b"/> as given, without turning to the short way.</summary>
+            static Quaternion Raw(Quaternion a, Quaternion b, float t)
+            {
+                var d = Quaternion.Dot(a, b);
+                if (d > 0.9995f || d < -0.9995f) return Quaternion.Slerp(a, b, t);
+                var th = Mathf.Acos(d);
+                var sn = Mathf.Sin(th);
+                var wa = Mathf.Sin((1f - t) * th) / sn;
+                var wb = Mathf.Sin(t * th) / sn;
+                return new Quaternion(wa * a.x + wb * b.x, wa * a.y + wb * b.y, wa * a.z + wb * b.z, wa * a.w + wb * b.w).normalized;
+            }
+        }
+
+        public void Bind(ArOpponentDuelist duelist)
+        {
+            _duelist = duelist;
+            var anim = duelist != null ? duelist.GetComponentInChildren<Animator>() : null;
+            if (anim == null || !anim.isHuman)
+            {
+                _ready = false;
+                return;
+            }
+
+            Transform B(HumanBodyBones b) => anim.GetBoneTransform(b);
+            _hand = B(HumanBodyBones.RightHand);
+            _index = B(HumanBodyBones.RightIndexDistal);
+            _indexParent = B(HumanBodyBones.RightIndexIntermediate);
+            _middle = B(HumanBodyBones.RightMiddleDistal);
+            _middleParent = B(HumanBodyBones.RightMiddleIntermediate);
+            _middleProx = B(HumanBodyBones.RightMiddleProximal);
+            _indexProx = B(HumanBodyBones.RightIndexProximal);
+            _littleProx = B(HumanBodyBones.RightLittleProximal);
+            _ready = _hand != null && _index != null && _middle != null;
+            if (!_ready) return;
+
+            if (_pinch == null)
+            {
+                var go = new GameObject("NpcCardPinch");
+                go.transform.SetParent(transform, false);
+                _pinch = go.transform;
+            }
+
+            _pinch.localScale = Vector3.one;
+            MeasurePinch();
+        }
+
+        /// <summary>A card play is about to start. Arm beats wait so they do not pull the hand off it.</summary>
+        public void HoldForIncoming() => _holdUntil = Mathf.Max(_holdUntil, Time.unscaledTime + 0.45f);
+
+        public bool TryDraw(ArFloatingCard card)
+        {
+            if (!AcceptsCards || card == null) return false;
+            var deck = _duelist.Disk;
+            if (deck == null || !deck.TryGetDrawOriginWorldPose(out _, out _, out _)) return false;
+            card.BeginHandDraw();
+            deck.ReserveDraw();
+            Enqueue(new Job { Kind = Kind.Draw, Card = card });
+            return true;
+        }
+
+        public bool TryPlace(ArFloatingCard card, ArDiskZone zone, ArZoneOrientation orient, Func<bool> atContact)
+        {
+            if (!AcceptsCards || card == null || zone == null) return false;
+            Take(card);
+            var then = _duelist.TakePlaceThen(zone.transform);
+            Enqueue(new Job
+            {
+                Kind = Kind.Place, Card = card, Zone = zone, Orient = orient, AtContact = atContact, Then = then,
+                SlotPush = ArZoneLayout.IsSlotKind(zone.Kind) && orient == ArZoneOrientation.FaceDownSet
+            });
+            return true;
+        }
+
+        public bool TryReveal(ArFloatingCard card, ArDiskZone zone, Func<bool> atReveal, Action<bool> done)
+        {
+            if (!AcceptsCards || card == null) return false;
+            Take(card);
+            card.HeldByGesture = true;
+            card.KeepFaceHidden = false;
+            card.RefreshArtFace(showFace: true);
+            Enqueue(new Job { Kind = Kind.Reveal, Card = card, Zone = zone, AtContact = atReveal, Done = done });
+            return true;
+        }
+
+        /// <summary>Deploy owns the arm. Let the card go. Do not write a bone.</summary>
+        public void YieldToDeploy()
+        {
+            _holdUntil = -1f;
+            if (_job != null) Finish(_job, yielded: true);
+            while (_queue.Count > 0) Finish(_queue.Dequeue(), yielded: true);
+            _job = null;
+        }
+
+        /// <summary>
+        /// Own the right hand this frame. <paramref name="canonRot"/> is the hand frame
+        /// (+Y fingers, +Z out of the back). The caller turns that into the bone rotation.
+        /// </summary>
+        public bool TryDrive(float dt, float scale, Vector3 facing, Vector3 right,
+            out Vector3 wrist, out Vector3 hint, out Quaternion canonRot, out float present)
+        {
+            wrist = default;
+            hint = default;
+            canonRot = Quaternion.identity;
+            present = 0f;
+            if (!AcceptsCards || _duelist.IsDeploying) return false;
+            if (_job == null && _queue.Count > 0) _job = _queue.Dequeue();
+            if (_job == null) return false;
+            if (_job.Card == null)
+            {
+                Finish(_job, yielded: true);
+                _job = null;
+                return false;
+            }
+
+            var sc = Mathf.Max(0.05f, scale);
+            Step(_job, Mathf.Clamp(dt, 0f, 0.05f), sc);
+            if (_job == null) return false;
+
+            var pinchTarget = PinchTarget(_job, sc, facing, out canonRot);
+            present = Present(_job);
+            // a push into a slot puts the card where the fingers are, to the millimetre: aimed with the pinch measured at bind,
+            // the present curl had the pads 2.6 cm further into the palm and 1.6 cm back, so the card went into the plate
+            // (edit-mode probe 2026-11-09, Yugi, S/T 4). The other jobs keep the bind measure.
+            // a draw's pinch moves the pads off the bind measure. Aim with where they were last frame, or the card
+            // sits on the open hand while the thumb closes past it. A place keeps the bind measure: feeding the
+            // live pads back walked the set off the slot (probe 2026-11-08).
+            var aimLive = _pinchLiveOk && (_job.SlotPush || _job.Kind == Kind.Draw);
+            wrist = pinchTarget - canonRot * (aimLive ? _pinchLive : _pinchInCanon);
+            _pushWrist = wrist;
+            _pushWristOk = _job.SlotPush && _job.Grabbed;
+            // a take from the left fan crosses the body. A low elbow puts the forearm through the chest.
+            var across = _hand != null
+                ? Mathf.Clamp01(-Vector3.Dot(pinchTarget - _hand.position, right) / Mathf.Max(0.08f, 0.22f * sc))
+                : 0f;
+            hint = wrist + right * (0.28f * sc) + Vector3.up * ((-0.18f + 0.10f * across) * sc) - facing * (0.08f * sc);
+            return true;
+        }
+
+        /// <summary>
+        /// The wrist the push of a set into a slot aimed at last frame, from the grab to the release: the body leans toward
+        /// it when the straight arm falls short (<see cref="ArOpponentDuelist"/>).
+        /// </summary>
+        public bool SlotPushWrist(out Vector3 wrist)
+        {
+            wrist = _pushWrist;
+            return _pushWristOk && _job != null && _job.SlotPush && _job.Grabbed;
+        }
+
+        /// <summary>After the arm is solved: the pinch sits on the real fingers, and a held card sits on it.</summary>
+        public void FollowFingers()
+        {
+            if (_pinch == null || _hand == null) return;
+            var padI = Pad(_index, _indexParent);
+            var padM = Pad(_middle, _middleParent);
+            var at = (padI + padM) * 0.5f;
+            var canon = CanonWorld();
+            var back = canon * Vector3.forward;
+            var up = canon * Vector3.up;
+            _pinch.SetPositionAndRotation(at, Quaternion.LookRotation(-back, up));
+            _pinchLive = Quaternion.Inverse(canon) * (at - _hand.position);
+            _pinchLiveOk = true;
+            if (_job == null || !_job.Grabbed || _job.Card == null) return;
+            // a pad place has handed the card to the disk: seating it back on the pinch would pull it out of the snap
+            if (_job.ContactFired && _job.Kind == Kind.Place && !_job.SlotPush) return;
+            if (_job.Card.transform.parent != _pinch) Seat(_job.Card.transform, _pinch, FaceClearM, InsetOf(_job));
+            else KeepScale(_job);
+            // a face-up card turns over in the fingers on its way down, so the palm comes onto its face from above
+            // (DM S2E5 10:19.1 and S1E4 12:06.8: fingers on the card's face as it is laid on the zone)
+            if (_job.Kind == Kind.Place && _job.FaceUpKnown && _job.FaceUp && _job.Card.transform.parent == _pinch)
+                _job.Card.transform.localRotation = Quaternion.AngleAxis(180f * CarryU(_job), Vector3.up);
+        }
+
+        static float CarryU(Job job)
+        {
+            var start = CarryStart(job);
+            var carry = HoldAt(job);
+            var u = job.T < start ? 0f : Mathf.Clamp01((job.T - start) / Mathf.Max(0.05f, carry - start));
+            return u * u * (3f - 2f * u);
+        }
+
+        /// <summary>When the fingers close on the card (draw: after the deck press; place/reveal: after the reach).</summary>
+        static float GrabAt(Job job) =>
+            job != null && job.Kind == Kind.Draw ? ReachS + PressS : ReachS;
+
+        /// <summary>
+        /// When the carry leaves the source pose. Draw pulls immediately after the press. Place/reveal keep a short pinch
+        /// settle (GrabS) so the card is in the fingers before the overhead / slot path.
+        /// </summary>
+        static float CarryStart(Job job) =>
+            job != null && job.Kind == Kind.Draw ? GrabAt(job) : GrabAt(job) + GrabS;
+
+        /// <summary>When the job's hold ends (release / fan seat / reveal fire), before pad settle or dissolve.</summary>
+        static float HoldAt(Job job)
+        {
+            if (job == null) return ReachS;
+            var start = CarryStart(job);
+            if (job.Kind == Kind.Draw) return start + SlideS + LiftS + JoinFanS;
+            if (job.Kind == Kind.Reveal) return start + CarryPlaceS + ArFloatingHand.RevealHoldSeconds;
+            if (job.SlotPush) return start + CarryPlaceS + PushSlotS;
+            return start + CarryPlaceS;
+        }
+
+        void Enqueue(Job job)
+        {
+            if (job.Card != null && job.Card.Card != null)
+                Debug.Log($"[WRLDZ AR] NPC hand takes {job.Card.Card.Name} ({job.Kind})");
+            if (_job == null) _job = job;
+            else _queue.Enqueue(job);
+            _holdUntil = Mathf.Max(_holdUntil, Time.unscaledTime + 0.45f);
+        }
+
+        static void Take(ArFloatingCard card)
+        {
+            card.IsDragging = true;
+            card.CancelMotion();
+        }
+
+        // phase lengths (s). Draw beats follow DM disk-choreography A_pads_draw (S3E32 09:53.5, S2E44 11:00.8, S2E7 14:27.9):
+        // reach → fingertips rest on the deck → slide the card out along the holder → lift to a chest/shoulder look →
+        // either join the left-hand fan or (queued Place) whip overhead onto the field. Place carries longer than the
+        // 2026-11-08 0.56 s so the overhead hold reads before the slap (C_body S3E32 06:41 / Kaiba 07:53).
+        const float ReachS = 0.36f, PressS = 0.42f, GrabS = 0.12f;
+        const float SlideS = 0.14f, LiftS = 0.30f, JoinFanS = 0.28f;
+        const float CarryPlaceS = 0.72f;
+        /// <summary>
+        /// A set's push from the slot's mouth into its seat, the card in the fingers the whole way (DM S2E34 05:08.8: the
+        /// card goes into the slit edge first in the duelist's fingers; S2E33 17:11.4: the hand leaves a seated card). The
+        /// hand used to let go at the slot's present pose, 8 cm over the plate, and the disk flew the card into the slot on
+        /// its own (~1 s, no hand on it); the edit-mode probe, which runs no field controller, left it standing there.
+        /// </summary>
+        const float PushSlotS = 0.40f;
+        /// <summary>After a pad place lets go, the hand stays on the card while it settles, then lifts clear.</summary>
+        const float PlaceLiftS = 0.22f;
+        /// <summary>How far the hand rises off a seated pad card (m, times the body scale).</summary>
+        const float PlaceLiftM = 0.055f;
+        /// <summary>Draw slide out of the holder along the blade / hand-end axis (m, times body scale). Anime: card half off
+        /// the magazine before the lift (S3E32 09:54.75, S2E44 11:01.3).</summary>
+        const float DrawSlideM = 0.055f;
+        /// <summary>Draw look hold: card beside the chest / shoulder before it seats in the fan (S2E7 14:28.5, S2E44 11:01.8).</summary>
+        const float DrawLookUpM = 0.22f, DrawLookOutM = 0.10f, DrawLookSideM = 0.14f;
+        /// <summary>Pad place overhead apex (m, times body scale) — anime arm-up before the slap (C_body S3E32).</summary>
+        const float PlaceOverheadM = 0.34f;
+
+        /// <summary>
+        /// Where the fingertips hold a card pushed into a slot, from its outer end (fraction of its height). At
+        /// <see cref="ArFloatingHand.GripInset"/> (0.28, the slot's own peek) the seated fingers sat on the slit, under
+        /// the monster card of that column; here they are on the lip that stays out, just past the pocket's outer edge.
+        /// </summary>
+        const float SlotGripInset = 0.12f;
+
+        /// <summary>
+        /// A set card is held as its seat's twin, turned end over end: the same rectangle, both faces the card back, but
+        /// with its top toward the slot's mouth. The fingers then point out of the slot (toward the opponent) and the
+        /// palm is on top, as for a card laid on a pad. The slots' mouths face away from the wearer (ArPlaymatLayout), so
+        /// held as the seat itself the fingers (along the card, toward its top) would point back at the duelist's own body
+        /// from beyond the plate's outer edge, or, palm up, hold the card from underneath, inside the plate.
+        /// </summary>
+        static readonly Quaternion SlotTwin = Quaternion.AngleAxis(180f, Vector3.right);
+
+        /// <summary>The grip's distance from the card's near end, as a fraction of its height (+: from its bottom, the
+        /// usual grip; −: from its top).</summary>
+        static float InsetOf(Job job) => job != null && job.SlotPush ? -SlotGripInset : ArFloatingHand.GripInset;
+
+        void Step(Job job, float dt, float scale)
+        {
+            job.T += dt;
+            var grab = GrabAt(job);
+            var hold = HoldAt(job);
+            var pad = job.Kind == Kind.Place && !job.SlotPush;
+
+            if (!job.Grabbed && job.T >= grab)
+                Grab(job);
+
+            if (job.Kind == Kind.Reveal && job.T >= hold && !job.ContactFired)
+            {
+                Fire(job);
+                // rejected: the card went back to the fan. Do not shrink it.
+                if (job.Card == null || !job.Card.HeldByGesture)
+                {
+                    End(job, false);
+                    return;
+                }
+            }
+
+            if (job.T < hold) return;
+
+            // a pad card is let go at the hover the snap starts from. The hand stays on it until it is flush, then lifts.
+            if (pad && !job.ContactFired)
+            {
+                Release(job, flourish: false);
+                if (job.Card == null || !job.Card.IsLockedToZone)
+                {
+                    End(job, false);
+                    return;
+                }
+            }
+
+            if (job.T < hold + (pad ? ArDiskMotion.PadSnap + PlaceLiftS : 0f)) return;
+
+            if (job.Kind == Kind.Reveal)
+            {
+                var u = Mathf.Clamp01((job.T - hold) / ArFloatingHand.RevealDissolveSeconds);
+                if (job.Card != null)
+                    job.Card.transform.localScale = Vector3.Lerp(job.GrabScale, Vector3.zero, u);
+                if (u < 1f) return;
+                if (job.Card != null)
+                {
+                    _duelist.Hand?.RemoveCard(job.Card);
+                    ArObjectUtil.Destroy(job.Card.gameObject);
+                }
+                End(job, true);
+                return;
+            }
+
+            if (!job.ContactFired) Release(job);
+            else PlayThen(job);
+            End(job, true);
+        }
+
+        void Grab(Job job)
+        {
+            var card = job.Card;
+            if (card == null) return;
+            job.Grabbed = true;
+            if (job.Kind == Kind.Draw)
+            {
+                if (!job.Dispensed)
+                {
+                    job.Dispensed = true;
+                    _duelist.Disk?.TakeTopCardForDraw();
+                    if (Application.isPlaying) WrldzAudio.PlayCardDraw();
+                }
+
+                if (_duelist.Disk != null && _duelist.Disk.TryGetDrawOriginWorldPose(out var p, out var r, out var wsz))
+                {
+                    var s = ArFloatingCard.ScaleForCardHeight(Mathf.Max(0.02f, wsz.x));
+                    card.transform.SetParent(null, true);
+                    card.transform.SetPositionAndRotation(p, r);
+                    card.transform.localScale = Vector3.one * s;
+                }
+            }
+
+            // a card that was still arriving when this job was queued (the AI draws a card and sets it straight away) had its
+            // draw end in the meantime, which hands it back to the fan's idle spring (IsDragging off): in the fingers the
+            // spring tugged it toward its fan slot every frame, and a set handed the disk that tugged pose, 6 cm off its
+            // seat and turned 16° (Play-mode probe 2026-11-09)
+            if (job.Kind != Kind.Draw) Take(card);
+            job.GrabScale = card.transform.lossyScale;
+            if (_pinch != null) Seat(card.transform, _pinch, FaceClearM, InsetOf(job));
+        }
+
+        void Fire(Job job)
+        {
+            job.ContactFired = true;
+            var ok = job.Card != null && (job.AtContact == null || job.AtContact());
+            if (!ok && job.Card != null)
+            {
+                job.Card.HeldByGesture = false;
+                job.Card.KeepFaceHidden = true;
+                ReturnToFan(job.Card);
+            }
+
+            job.Done?.Invoke(ok);
+            job.Done = null;
+            job.AtContact = null;
+        }
+
+        void Release(Job job, bool flourish = true)
+        {
+            var card = job.Card;
+            if (card == null) return;
+            if (job.Kind == Kind.Draw)
+            {
+                var root = _duelist.Hand != null ? _duelist.Hand.VolumeRoot : null;
+                if (root != null) card.transform.SetParent(root, true);
+                card.IsDragging = false;
+                card.EndHandDraw();
+                return;
+            }
+
+            // the disk takes the card as the fingers last held it (the pinch is from the last frame's solve)
+            if (job.SlotPush && _pinch != null && card.transform.parent == _pinch) Seat(card.transform, _pinch, FaceClearM, InsetOf(job));
+            var ok = job.AtContact == null || job.AtContact();
+            job.ContactFired = true;
+            job.AtContact = null;
+            if (!ok)
+            {
+                ReturnToFan(card);
+                return;
+            }
+
+            // follow-through: the hand lingers a beat after releasing, like a real person.
+            // a pad place flourishes after the hand has lifted off the card, not as the fingers let go
+            _holdUntil = Mathf.Max(_holdUntil, Time.unscaledTime + 0.12f);
+
+            if (flourish) PlayThen(job);
+        }
+
+        void PlayThen(Job job)
+        {
+            if (job == null || string.IsNullOrEmpty(job.Then)) return;
+            _duelist.Play(job.Then);
+            job.Then = null;
+        }
+
+        /// <summary>
+        /// A draw closes onto the deck through the press, holds the pinch through the slide / look, then eases open as the
+        /// card joins the fan. A place or a reveal keeps the two-finger present grip. <paramref name="ik"/> is how far the
+        /// arm is on the job.
+        /// </summary>
+        public void CardFingerWeights(float ik, out float pinch, out float present)
+        {
+            pinch = 0f;
+            present = ik;
+            var job = _job;
+            if (job == null || job.Kind != Kind.Draw) return;
+            var grab = GrabAt(job);
+            var hold = HoldAt(job);
+            float shut;
+            if (job.T < ReachS)
+                shut = Mathf.SmoothStep(0f, 0.55f, job.T / Mathf.Max(0.05f, ReachS));
+            else if (job.T < grab)
+                shut = Mathf.Lerp(0.55f, 1f, Mathf.SmoothStep(0f, 1f, (job.T - ReachS) / Mathf.Max(0.05f, PressS)));
+            else
+            {
+                var along = Mathf.Clamp01((job.T - grab) / Mathf.Max(0.05f, hold - grab));
+                shut = 1f - Mathf.SmoothStep(0.45f, 1f, along) * 0.85f;
+            }
+            pinch = shut * ik;
+            present = 0f;
+        }
+
+        /// <summary>1 while the hand is lifting off a pad card: the curled fingers open. 0 otherwise.</summary>
+        public float PlaceFingerOpen()
+        {
+            var job = _job;
+            if (job == null || job.Kind != Kind.Place || job.SlotPush || !job.ContactFired) return 0f;
+            var liftAt = HoldAt(job) + ArDiskMotion.PadSnap;
+            if (job.T < liftAt) return 0f;
+            return Mathf.SmoothStep(0f, 1f, (job.T - liftAt) / PlaceLiftS);
+        }
+
+        void Finish(Job job, bool yielded)
+        {
+            if (job == null) return;
+            var card = job.Card;
+            if (job.Kind == Kind.Draw && !job.Dispensed)
+            {
+                job.Dispensed = true;
+                _duelist.Disk?.TakeTopCardForDraw();
+            }
+
+            if (card != null)
+            {
+                if (job.Kind == Kind.Reveal)
+                {
+                    if (!job.ContactFired) Fire(job);
+                    if (card != null)
+                    {
+                        _duelist.Hand?.RemoveCard(card);
+                        ArObjectUtil.Destroy(card.gameObject);
+                    }
+                }
+                else if (job.Kind == Kind.Place && !job.ContactFired)
+                {
+                    var ok = job.AtContact == null || job.AtContact();
+                    job.ContactFired = true;
+                    if (!ok) ReturnToFan(card);
+                    if (ok) PlayThen(job);
+                }
+                else if (job.Kind == Kind.Place)
+                    PlayThen(job);
+                else if (job.Kind == Kind.Draw)
+                {
+                    var root = _duelist.Hand != null ? _duelist.Hand.VolumeRoot : null;
+                    if (root != null && card != null) card.transform.SetParent(root, true);
+                    if (card != null)
+                    {
+                        card.IsDragging = false;
+                        card.EndHandDraw();
+                    }
+                }
+            }
+
+            job.Done?.Invoke(!yielded && job.ContactFired);
+            if (_job == job) _job = null;
+        }
+
+        void End(Job job, bool ok)
+        {
+            job.Done?.Invoke(ok);
+            if (_job == job) _job = null;
+        }
+
+        void ReturnToFan(ArFloatingCard card)
+        {
+            if (card == null) return;
+            var root = _duelist.Hand != null ? _duelist.Hand.VolumeRoot : null;
+            if (root != null) card.transform.SetParent(root, true);
+            card.HeldByGesture = false;
+            card.IsDragging = false;
+            card.ReturnToHandRest();
+        }
+
+        Vector3 PinchTarget(Job job, float scale, Vector3 facing, out Quaternion canon)
+        {
+            // the disk owns the card now: the fingers follow it down onto the pad, then rise off it
+            if (job.Kind == Kind.Place && !job.SlotPush && job.ContactFired && job.Card != null)
+            {
+                var card = job.Card.transform;
+                var g = job.FaceUp
+                    ? GripOnFace(card.position, card.rotation, card.lossyScale)
+                    : GripForPose(card.position, card.rotation, card.lossyScale, InsetOf(job));
+                canon = job.FaceUp ? CanonOnFace(card.rotation) : CanonFor(card.rotation, facing, false);
+                var settleEnd = HoldAt(job) + ArDiskMotion.PadSnap;
+                if (job.T >= settleEnd)
+                {
+                    var liftU = Mathf.SmoothStep(0f, 1f, (job.T - settleEnd) / PlaceLiftS);
+                    g += Vector3.up * (PlaceLiftM * scale * liftU);
+                }
+                return g;
+            }
+
+            if (job.Kind == Kind.Draw)
+                return DrawPinchTarget(job, scale, facing, out canon);
+
+            var carryStart = CarryStart(job);
+            var hold = HoldAt(job);
+            var u = job.T < carryStart ? 0f : Mathf.Clamp01((job.T - carryStart) / Mathf.Max(0.05f, hold - carryStart));
+            u = u * u * (3f - 2f * u);
+
+            Source(job, scale, facing, out var fromP, out var fromR, out var fromS);
+            // a card off the fan is read where it lies, and once grabbed it lies in the fingers: the target was the hand's own
+            // last pinch (it walked off 3.1-3.6 cm a frame through the grab) and the carry's start hand was the last hand
+            // turned by the card's turn-over in the fingers, every frame (edit-mode probe 2026-11-08, place / set f13-17
+            // and f32-33). The pose it had before the grab is kept.
+            if (!job.Grabbed || !job.HasSrc)
+            {
+                job.SrcP = fromP; job.SrcR = fromR; job.SrcS = fromS;
+                job.HasSrc = true;
+            }
+            else
+            {
+                fromP = job.SrcP; fromR = job.SrcR; fromS = job.SrcS;
+            }
+            Dest(job, scale, facing, out var toP, out var toR, out var toS);
+            var fromG = GripForPose(fromP, fromR, fromS, InsetOf(job));
+            if (job.Kind == Kind.Place && !job.FaceUpKnown)
+            {
+                // a set lands face down whatever the slot's insert angle says: ArZoneLayout.GetSlotInsertStart ignores the
+                // orientation (Euler -36° for every spell / trap slot), so every set read face up, turned over in the fingers on
+                // the way down and was turned back by the zone's lock at the release (edit-mode probe 2026-11-08)
+                job.FaceUp = job.Orient != ArZoneOrientation.FaceDownSet && Vector3.Dot(toR * Vector3.forward, Vector3.up) > 0.3f;
+                job.FaceUpKnown = true;
+            }
+            var faceUp = job.Kind == Kind.Place && job.FaceUp;
+            // a face-up card is laid with the palm on its face, from above; held by its back it went down palm up under
+            // the card, like a tray (edit-mode probe 2026-11-08)
+            var toG = faceUp ? GripOnFace(toP, toR, toS) : GripForPose(toP, toR, toS, InsetOf(job));
+            // slight pull-back (anticipation) in the first 12% of the reach, so the hand doesn't start at full speed
+            var reachU = job.T < ReachS ? Mathf.Clamp01(job.T / Mathf.Max(0.05f, ReachS)) : 1f;
+            var anticip = reachU < 0.12f ? Mathf.Sin(reachU / 0.12f * Mathf.PI) * 0.015f * scale : 0f;
+            var fromCanon = CanonFor(fromR, facing, false);
+            if (job.T < carryStart)
+            {
+                job.FromPinch = fromG - facing * anticip;
+                job.HasFrom = true;
+                canon = fromCanon;
+                return job.FromPinch;
+            }
+
+            var start = job.HasFrom ? job.FromPinch : fromG;
+            var toCanon = faceUp ? CanonOnFace(toR) : CanonFor(toR, facing, false);
+            // pad place: whip overhead then slap (C_body S3E32 / Kaiba 07:53). Slot push keeps a low arc into the mouth.
+            if (job.Kind == Kind.Place && !job.SlotPush)
+            {
+                var right = Vector3.Cross(Vector3.up, facing);
+                if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
+                right.Normalize();
+                var overhead = Vector3.Lerp(start, toG, 0.42f)
+                    + Vector3.up * (PlaceOverheadM * scale)
+                    + right * (0.08f * scale)
+                    - facing * (0.04f * scale);
+                Vector3 pinch;
+                float cu;
+                if (u < 0.55f)
+                {
+                    cu = Mathf.SmoothStep(0f, 1f, u / 0.55f);
+                    pinch = Arc(start, overhead, Vector3.up, cu, 0.04f * scale);
+                    canon = job.CarryWay.Slerp(fromCanon, fromCanon, cu, Vector3.zero);
+                }
+                else
+                {
+                    cu = Mathf.SmoothStep(0f, 1f, (u - 0.55f) / 0.45f);
+                    pinch = Arc(overhead, toG, Vector3.up, cu, 0.02f * scale);
+                    canon = job.CarryWay.Slerp(fromCanon, toCanon, cu, Vector3.zero);
+                }
+                return pinch;
+            }
+
+            var rise = 0.11f * scale;
+            var pinchLow = Arc(start, toG, Vector3.up, u, rise);
+            canon = job.CarryWay.Slerp(fromCanon, toCanon, u, Vector3.zero);
+            return pinchLow;
+        }
+
+        /// <summary>
+        /// Deck → pulled card → left-hand fan. Press on the magazine, slide out toward the hand end, lift to a look pose,
+        /// then seat in the fan (A_pads_draw). A queued Place after this job takes over from the look / fan without a second
+        /// deck reach.
+        /// </summary>
+        Vector3 DrawPinchTarget(Job job, float scale, Vector3 facing, out Quaternion canon)
+        {
+            var grab = GrabAt(job);
+            Source(job, scale, facing, out var fromP, out var fromR, out var fromS);
+            var fromG = GripForPose(fromP, fromR, fromS, InsetOf(job));
+            var fromCanon = CanonFor(fromR, facing, true);
+            var reachU = job.T < ReachS ? Mathf.Clamp01(job.T / Mathf.Max(0.05f, ReachS)) : 1f;
+            var anticip = reachU < 0.12f ? Mathf.Sin(reachU / 0.12f * Mathf.PI) * 0.015f * scale : 0f;
+
+            if (job.T < grab)
+            {
+                // reach + press: fingertips on the top card, intentional pause before the pull
+                job.FromPinch = fromG - facing * anticip;
+                job.HasFrom = true;
+                canon = fromCanon;
+                return job.FromPinch;
+            }
+
+            if (!job.HasDrawWay)
+            {
+                var right = Vector3.Cross(Vector3.up, facing);
+                if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
+                right.Normalize();
+                // slide toward the duelist's right / hand end of the holder (card long axis along the blade)
+                var along = Vector3.ProjectOnPlane(fromR * Vector3.right, Vector3.up);
+                if (along.sqrMagnitude < 1e-6f) along = right;
+                if (Vector3.Dot(along, right) < 0f) along = -along;
+                along.Normalize();
+                var start = job.HasFrom ? job.FromPinch : fromG;
+                job.SlidePinch = start + along * (DrawSlideM * scale) + Vector3.up * (0.012f * scale);
+                Dest(job, scale, facing, out var fanP, out var fanR, out _);
+                var chest = _duelist.TryGetFanRest(out var rest) ? rest
+                    : transform.position + Vector3.up * (1.15f * scale);
+                job.LookPinch = chest
+                    + Vector3.up * (DrawLookUpM * scale)
+                    + facing * (DrawLookOutM * scale)
+                    + right * (DrawLookSideM * scale);
+                // prefer a look that still leads into the fan seat (do not overshoot past it)
+                job.LookPinch = Vector3.Lerp(job.LookPinch, GripForPose(fanP, fanR, fromS, InsetOf(job)), 0.18f);
+                job.LookCanon = CanonFor(Quaternion.LookRotation(facing, Vector3.up), facing, false);
+                job.HasDrawWay = true;
+            }
+
+            Dest(job, scale, facing, out var toP, out var toR, out var toS);
+            var toG = GripForPose(toP, toR, toS, InsetOf(job));
+            var toCanon = CanonFor(toR, facing, false);
+            var startPinch = job.HasFrom ? job.FromPinch : fromG;
+            var t = job.T - grab;
+
+            if (t < SlideS)
+            {
+                var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, SlideS));
+                canon = job.CarryWay.Slerp(fromCanon, fromCanon, u, Vector3.zero);
+                return Vector3.Lerp(startPinch, job.SlidePinch, u);
+            }
+
+            t -= SlideS;
+            if (t < LiftS)
+            {
+                var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, LiftS));
+                canon = job.CarryWay.Slerp(fromCanon, job.LookCanon, u, facing);
+                return Arc(job.SlidePinch, job.LookPinch, Vector3.up, u, 0.05f * scale);
+            }
+
+            t -= LiftS;
+            {
+                var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, JoinFanS));
+                canon = job.CarryWay.Slerp(job.LookCanon, toCanon, u, Vector3.zero);
+                // soft settle into the fan — lower arc so the card reads as joining the left hand, not flying over the head
+                return Arc(job.LookPinch, toG, Vector3.up, u, 0.035f * scale);
+            }
+        }
+
+        static float Present(Job job)
+        {
+            // present weight builds through the reach and stays full through the press so the arm owns the deck pose
+            var presentEnd = job.Kind == Kind.Draw ? ReachS + PressS * 0.35f : ReachS;
+            if (job.T >= presentEnd) return 1f;
+            return Mathf.SmoothStep(0f, 1f, job.T / Mathf.Max(0.05f, presentEnd));
+        }
+
+        void Source(Job job, float scale, Vector3 facing, out Vector3 pos, out Quaternion rot, out Vector3 worldScale)
+        {
+            if (job.Kind == Kind.Draw && _duelist.Disk != null &&
+                _duelist.Disk.TryGetDrawOriginWorldPose(out pos, out rot, out var wsz))
+            {
+                worldScale = Vector3.one * ArFloatingCard.ScaleForCardHeight(Mathf.Max(0.02f, wsz.x));
+                return;
+            }
+
+            var card = job.Card;
+            pos = card != null ? card.transform.position : transform.position;
+            rot = card != null ? card.transform.rotation : Quaternion.LookRotation(facing, Vector3.up);
+            worldScale = card != null ? card.transform.lossyScale : Vector3.one * 0.05f;
+        }
+
+        void Dest(Job job, float scale, Vector3 facing, out Vector3 pos, out Quaternion rot, out Vector3 worldScale)
+        {
+            worldScale = job.Grabbed ? job.GrabScale : (job.Card != null ? job.Card.transform.lossyScale : Vector3.one * 0.05f);
+            if (job.Kind == Kind.Place && job.Zone != null)
+            {
+                if (job.SlotPush)
+                {
+                    SlotPose(job, out pos, out rot, out worldScale);
+                    return;
+                }
+
+                ZoneSeat(job.Zone, job.Orient, out pos, out rot, out var zs);
+                if (zs.sqrMagnitude > 1e-8f) worldScale = zs;
+                return;
+            }
+
+            if (job.Kind == Kind.Reveal)
+            {
+                var cam = ArStageView.FindCamera(transform);
+                var toYou = cam != null ? cam.transform.position - transform.position : facing;
+                toYou.y = 0f;
+                if (toYou.sqrMagnitude < 1e-6f) toYou = facing;
+                toYou.Normalize();
+                // the right-hand hold at the chest, not the fan anchor: the fan is in the left hand while this card is shown
+                var chest = _duelist.TryGetFanRest(out var rest) ? rest
+                    : _duelist.Hand != null && _duelist.Hand.AnchorOverride != null
+                    ? _duelist.Hand.AnchorOverride.position
+                    : transform.position + Vector3.up * (1.2f * scale);
+                pos = chest + Vector3.up * (0.22f * scale) + toYou * (0.12f * scale);
+                rot = Quaternion.LookRotation(toYou, Vector3.up);
+                return;
+            }
+
+            // draw lands in the fan slot the volume already measured
+            var card = job.Card;
+            var root = _duelist.Hand != null ? _duelist.Hand.VolumeRoot : null;
+            if (card != null && root != null)
+            {
+                pos = root.TransformPoint(card.HandRestLocal);
+                rot = root.rotation * card.HandRestRotation;
+                worldScale = Vector3.Scale(card.HandRestScale, Abs(root.lossyScale));
+                return;
+            }
+
+            pos = card != null ? card.transform.position : transform.position;
+            rot = card != null ? card.transform.rotation : Quaternion.identity;
+        }
+
+        /// <summary>
+        /// A set on its way into a slot (world pose of the card, held as <see cref="SlotTwin"/>): the carry ends at the slot's
+        /// mouth (<see cref="ArZoneLayout.GetSlotMouthPose"/>: in line with the slit, its leading edge at it), then the push
+        /// slides it into the zone's own seat (<see cref="ArDiskZone.LockLocalPosition"/>), the pose the disk's insert ends on.
+        /// </summary>
+        static void SlotPose(Job job, out Vector3 pos, out Quaternion rot, out Vector3 worldScale)
+        {
+            var zone = job.Zone;
+            var zt = zone.transform;
+            zone.RefreshFlushLock(job.Orient);
+            ArZoneLayout.GetSlotMouthPose(zone.Kind, out var mouthP, out var mouthR, out var mouthS, zt);
+            var v = Mathf.Clamp01((job.T - (CarryStart(job) + CarryPlaceS)) / PushSlotS);
+            v = v * v * (3f - 2f * v);
+            var lp = Vector3.Lerp(mouthP, zone.LockLocalPosition, v);
+            var lr = Quaternion.Slerp(mouthR, zone.LockLocalRotation, v);
+            var ls = Vector3.Lerp(mouthS, zone.LockLocalScale, v);
+            pos = zt.TransformPoint(lp);
+            rot = zt.rotation * lr * SlotTwin;
+            worldScale = Vector3.Scale(ls, Abs(zt.lossyScale));
+        }
+
+        static void ZoneSeat(ArDiskZone zone, ArZoneOrientation orient, out Vector3 pos, out Quaternion rot, out Vector3 worldScale)
+        {
+            zone.RefreshFlushLock(orient);
+            Vector3 lp;
+            Quaternion lr;
+            Vector3 ls;
+            if (ArZoneLayout.IsSlotKind(zone.Kind))
+                ArZoneLayout.GetSlotInsertStart(zone.Kind, orient, out lp, out lr, out ls, zone.transform);
+            else
+            {
+                lp = zone.LockLocalPosition + new Vector3(0f, 0.06f, 0f);
+                lr = zone.LockLocalRotation;
+                ls = zone.LockLocalScale * 1.08f;
+            }
+
+            pos = zone.transform.TransformPoint(lp);
+            rot = zone.transform.rotation * lr;
+            worldScale = Vector3.Scale(ls, Abs(zone.transform.lossyScale));
+        }
+
+        void KeepScale(Job job)
+        {
+            if (job.Card == null || _pinch == null) return;
+            if (job.SlotPush)
+            {
+                // the card goes into the slot at the slot's card size (the fan's is the same real card size; this keeps the
+                // seat exact if they ever differ), and stays on the grip as it resizes
+                SlotPose(job, out _, out _, out var slotS);
+                var k = CarryU(job);
+                ApplyWorldScale(job.Card.transform, Vector3.Lerp(job.GrabScale, slotS, k));
+                Seat(job.Card.transform, _pinch, FaceClearM, InsetOf(job));
+                return;
+            }
+
+            if (job.Kind != Kind.Draw) return;
+            var root = _duelist.Hand != null ? _duelist.Hand.VolumeRoot : null;
+            if (root == null) return;
+            // resize through the look + join so the card reads full-size through the pull, then seats at fan scale
+            var grab = GrabAt(job);
+            var growStart = grab + SlideS;
+            var growDur = LiftS + JoinFanS;
+            var u = Mathf.Clamp01((job.T - growStart) / Mathf.Max(0.05f, growDur));
+            u = u * u * (3f - 2f * u);
+            var fan = Vector3.Scale(job.Card.HandRestScale, Abs(root.lossyScale));
+            var s = Vector3.Lerp(job.GrabScale, fan, u);
+            ApplyWorldScale(job.Card.transform, s);
+        }
+
+        static Vector3 JobScale(Job job) =>
+            job.Card != null ? job.Card.transform.lossyScale : Vector3.one * 0.05f;
+
+        Quaternion CanonFor(Quaternion cardRot, Vector3 facing, bool deckDown)
+        {
+            if (deckDown)
+            {
+                var up = cardRot * Vector3.up;
+                var fingers = Vector3.ProjectOnPlane(cardRot * Vector3.right, up);
+                // fingers away from the body: along the deck card's +X they pointed back at the chest, the wrist target sat
+                // 8 cm past the deck (out of reach: the arm locked straight) and the hand folded back 130-160° (probe 2026-11-08)
+                if (Vector3.Dot(fingers, facing) < 0f) fingers = -fingers;
+                if (fingers.sqrMagnitude < 1e-6f) fingers = Vector3.ProjectOnPlane(facing, up);
+                if (fingers.sqrMagnitude < 1e-6f) fingers = Vector3.forward;
+                return Quaternion.LookRotation(up.sqrMagnitude > 1e-6f ? up.normalized : Vector3.up, fingers.normalized);
+            }
+
+            var face = cardRot * Vector3.forward;
+            if (face.sqrMagnitude < 1e-6f) face = facing;
+            var fingerUp = Vector3.ProjectOnPlane(cardRot * Vector3.up, face);
+            if (fingerUp.sqrMagnitude < 1e-6f) fingerUp = Vector3.up;
+            // Bone frame: +Z is the back of the hand. The palm (and the card face) point the other way.
+            return Quaternion.LookRotation(-face.normalized, fingerUp.normalized);
+        }
+
+        void MeasurePinch()
+        {
+            var canon = CanonWorld();
+            var at = (Pad(_index, _indexParent) + Pad(_middle, _middleParent)) * 0.5f;
+            var local = Quaternion.Inverse(canon) * (at - _hand.position);
+            if (local.sqrMagnitude > 1e-6f) _pinchInCanon = local;
+        }
+
+        Quaternion CanonWorld()
+        {
+            var fingers = _hand.InverseTransformDirection((_middleProx != null ? _middleProx.position : _middle.position) - _hand.position);
+            var thumbSide = _indexProx != null && _littleProx != null
+                ? _hand.InverseTransformDirection(_indexProx.position - _littleProx.position)
+                : Vector3.right;
+            if (fingers.sqrMagnitude < 1e-8f) fingers = Vector3.up;
+            var back = Vector3.Cross(thumbSide, fingers);
+            if (back.sqrMagnitude < 1e-8f) back = Vector3.forward;
+            return _hand.rotation * Quaternion.LookRotation(back.normalized, fingers.normalized);
+        }
+
+        static Vector3 Pad(Transform distal, Transform parent)
+        {
+            if (distal == null) return Vector3.zero;
+            if (parent == null) return distal.position;
+            return distal.position + (distal.position - parent.position) * 0.45f;
+        }
+
+        /// <summary>How far the card centre sits above the pinch, along the card (m).</summary>
+        public static float GripCenterRise(float cardHeight) =>
+            (0.5f - ArFloatingHand.GripInset) * cardHeight;
+
+        /// <summary>Quadratic arc. The midpoint is <paramref name="rise"/> along <paramref name="up"/>.</summary>
+        public static Vector3 Arc(Vector3 from, Vector3 to, Vector3 up, float k, float rise)
+        {
+            k = Mathf.Clamp01(k);
+            var mid = Vector3.Lerp(from, to, 0.5f) + up * rise;
+            var o = 1f - k;
+            return o * o * from + 2f * o * k * mid + k * k * to;
+        }
+
+        /// <summary>
+        /// Parent <paramref name="card"/> to <paramref name="pinch"/> and seat the grip on the pinch.
+        /// The pinch is <see cref="FaceClearM"/> behind the back face, not inside the card, <paramref name="inset"/> of its height
+        /// in from its bottom (+) or its top (−). World scale is kept.
+        /// </summary>
+        public static void Seat(Transform card, Transform pinch, float faceClear, float inset = ArFloatingHand.GripInset)
+        {
+            if (card == null || pinch == null) return;
+            var worldScale = card.lossyScale;
+            card.SetParent(pinch, false);
+            ApplyWorldScale(card, worldScale);
+            card.localRotation = Quaternion.identity;
+            var height = Mathf.Abs(worldScale.y) * ArFloatingCard.BodyLocalSize.y;
+            var halfT = Mathf.Abs(worldScale.z) * ArFloatingCard.BodyLocalSize.z * 0.5f;
+            var pls = pinch.lossyScale;
+            card.localPosition = new Vector3(
+                0f,
+                -GripAlong(inset) * height / Mathf.Max(1e-6f, Mathf.Abs(pls.y)),
+                (halfT + faceClear) / Mathf.Max(1e-6f, Mathf.Abs(pls.z)));
+        }
+
+        /// <summary>The grip with the fingers on the card's face (the card turned over in them): its back is away from the palm.</summary>
+        static Vector3 GripOnFace(Vector3 center, Quaternion rot, Vector3 worldScale)
+        {
+            var up = rot * Vector3.up;
+            var fwd = rot * Vector3.forward;
+            var h = Mathf.Abs(worldScale.y) * ArFloatingCard.BodyLocalSize.y;
+            var halfT = Mathf.Abs(worldScale.z) * ArFloatingCard.BodyLocalSize.z * 0.5f;
+            return center + up * ((ArFloatingHand.GripInset - 0.5f) * h) + fwd * (halfT + FaceClearM);
+        }
+
+        /// <summary>Palm on the card's face: the back of the hand along the face normal (up for a card lying face up).</summary>
+        static Quaternion CanonOnFace(Quaternion cardRot)
+        {
+            var face = cardRot * Vector3.forward;
+            var fingerUp = Vector3.ProjectOnPlane(cardRot * Vector3.up, face);
+            if (fingerUp.sqrMagnitude < 1e-6f) fingerUp = Vector3.forward;
+            return Quaternion.LookRotation(face.normalized, fingerUp.normalized);
+        }
+
+        public static Vector3 GripForPose(Vector3 center, Quaternion rot, Vector3 worldScale, float inset = ArFloatingHand.GripInset)
+        {
+            var up = rot * Vector3.up;
+            var fwd = rot * Vector3.forward;
+            var h = Mathf.Abs(worldScale.y) * ArFloatingCard.BodyLocalSize.y;
+            var halfT = Mathf.Abs(worldScale.z) * ArFloatingCard.BodyLocalSize.z * 0.5f;
+            return center + up * (GripAlong(inset) * h) - fwd * (halfT + FaceClearM);
+        }
+
+        /// <summary>The grip's offset from the card's centre along its up axis, as a fraction of its height, for an inset
+        /// from its bottom (+) or from its top (−).</summary>
+        static float GripAlong(float inset) => inset >= 0f ? inset - 0.5f : 0.5f + inset;
+
+        static void ApplyWorldScale(Transform card, Vector3 worldScale)
+        {
+            var pls = card.parent != null ? card.parent.lossyScale : Vector3.one;
+            card.localScale = new Vector3(
+                worldScale.x / Mathf.Max(1e-6f, Mathf.Abs(pls.x)),
+                worldScale.y / Mathf.Max(1e-6f, Mathf.Abs(pls.y)),
+                worldScale.z / Mathf.Max(1e-6f, Mathf.Abs(pls.z)));
+        }
+
+        static Vector3 Abs(Vector3 v) => new(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+    }
+}
