@@ -1,5 +1,5 @@
-CLEAN-0909
+CLEAN-1209
 
-Shadow filament menus. Obsidian slate + KaibaCorp cyan + millennia gold.
+Opponent NPC duelist animation beats (3D clip fallbacks + 2D anime gestures).
 If this file is missing, Hub opened an old folder.
 See GET_THE_GAME.txt at the repo root.

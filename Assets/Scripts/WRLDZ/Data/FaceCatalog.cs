@@ -249,7 +249,11 @@ namespace WRLDZ.Data
         public static (string mood, float hold) MoodForBeat(string beat) => beat switch
         {
             "start" => ("determined", 2.5f), "turn" => ("determined", 1.5f), "attack" => ("angry", 2.2f), "good" => ("smug", 2.5f),
-            "cast" => ("determined", 1.8f), "cast_big" => ("angry", 2.5f), "taunt" => ("smug", 3f), "scheme" => ("scheme", 3f),
+            // ArOpponentDuelist uses activate / summon_big / draw (cast / cast_big were never the Play() names)
+            "activate" or "cast" => ("determined", 1.8f),
+            "summon_big" or "cast_big" => ("angry", 2.5f),
+            "draw" => ("determined", 1.2f),
+            "taunt" => ("smug", 3f), "scheme" => ("scheme", 3f),
             "hit" => ("pain", 1.6f), "hit_big" => ("pain", 3.5f), "reveal" => ("surprised", 1.8f), "wait" => ("neutral", 0f),
             "victory" => ("laugh", 0f), "defeat" => ("sad", 0f),
             _ => ("neutral", 0f)

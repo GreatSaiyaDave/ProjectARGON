@@ -50,6 +50,9 @@ namespace WRLDZ.Presentation.Avatar
         float _angleSwitchCooldown;
         Vector3 _lastCameraPos;
         bool _visible = true;
+        Vector3 _quadBaseScale;
+        Coroutine _gestureCo;
+        int _gesturePriority = -1;
 
         /// <summary>Per-instance idle seed so nearby characters don't breathe in sync.</summary>
         float _idleSeed;
@@ -89,7 +92,8 @@ namespace WRLDZ.Presentation.Avatar
             // right third dark. Turned 180° so the art reads correctly and normalWS faces the
             // camera, which is the frame build_formmap_v2.py authors the maps in.
             _quad.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-            _quad.transform.localScale = new Vector3(HeightM * 0.6f, HeightM, 1f);
+            _quadBaseScale = new Vector3(HeightM * 0.6f, HeightM, 1f);
+            _quad.transform.localScale = _quadBaseScale;
             Destroy(_quad.GetComponent<Collider>());
 
             _renderer = _quad.GetComponent<MeshRenderer>();
@@ -200,7 +204,7 @@ namespace WRLDZ.Presentation.Avatar
         /// <summary>Swap the face expression variant.</summary>
         public void SetExpression(string expression)
         {
-            if (_material == null || _set == null) return;
+            if (_material == null || _set == null || IsGesturing) return;
             CurrentExpression = expression;
             var name = _set.expressions.neutral;
             if (expression == "serious" && !string.IsNullOrEmpty(_set.expressions.serious)) name = _set.expressions.serious;
@@ -215,10 +219,52 @@ namespace WRLDZ.Presentation.Avatar
             }
         }
 
-        /// <summary>Play a gesture overlay (draw, summon, attack, defeat) for a duration, then return to the angle sprite.</summary>
-        public void PlayGesture(string gestureName, float duration = 1.5f)
+        /// <summary>
+        /// A duel beat from <c>ArOpponentDuelist.Play</c>: expression + gesture overlay. Higher-priority beats
+        /// (attack / summon / defeat / victory) interrupt a softer idle or draw pose so the sprite keeps up with the duel.
+        /// </summary>
+        public void PlayDuelBeat(string beat, string gestureName, float duration = 1.5f)
         {
-            if (_material == null || _set == null || IsGesturing) return;
+            if (_material == null || _set == null) return;
+            ApplyExpressionForBeat(beat);
+            var priority = GesturePriority(gestureName, beat);
+            var interrupt = priority >= 2 || beat == "defeat" || beat == "victory";
+            PlayGesture(gestureName, duration, interrupt, priority);
+        }
+
+        static int GesturePriority(string gestureName, string beat)
+        {
+            if (beat == "defeat" || beat == "victory") return 3;
+            return gestureName switch
+            {
+                "defeat" => 3,
+                "attack" or "summon" => 2,
+                "draw" => 1,
+                _ => 0
+            };
+        }
+
+        void ApplyExpressionForBeat(string beat)
+        {
+            // Expressions only stick when not mid-gesture (the gesture texture owns the whole quad).
+            // After the gesture ends we re-apply so the face holds the mood for a beat.
+            var expr = beat switch
+            {
+                "victory" or "good" => "smiling",
+                "defeat" or "hit" or "hit_big" or "attack" or "summon_big" or "start" or "turn" or "activate" or "reveal" => "serious",
+                _ => "neutral"
+            };
+            CurrentExpression = expr;
+        }
+
+        /// <summary>Play a gesture overlay (draw, summon, attack, defeat) for a duration, then return to the angle sprite.</summary>
+        public void PlayGesture(string gestureName, float duration = 1.5f) =>
+            PlayGesture(gestureName, duration, interrupt: false, priority: 1);
+
+        public void PlayGesture(string gestureName, float duration, bool interrupt, int priority)
+        {
+            if (_material == null || _set == null) return;
+            if (IsGesturing && !interrupt && priority <= _gesturePriority) return;
             var name = "";
             switch (gestureName)
             {
@@ -232,7 +278,9 @@ namespace WRLDZ.Presentation.Avatar
             var path = QuadPref + _set.id + "/gesture_" + name;
             var tex = Resources.Load<Texture2D>(path);
             if (tex == null) return;
-            StartCoroutine(PlayGestureRoutine(tex, duration));
+            if (_gestureCo != null) StopCoroutine(_gestureCo);
+            _gesturePriority = priority;
+            _gestureCo = StartCoroutine(PlayGestureRoutine(tex, duration));
         }
 
         System.Collections.IEnumerator PlayGestureRoutine(Texture2D gestureTex, float duration)
@@ -242,7 +290,15 @@ namespace WRLDZ.Presentation.Avatar
             else _material.mainTexture = gestureTex;
             yield return new WaitForSeconds(duration);
             LoadAngleSprite(CurrentAngle);
+            // restore the beat's face mood after the pose (expr_* if authored; else the angle sprite stays)
+            if (!string.IsNullOrEmpty(CurrentExpression) && CurrentExpression != "neutral")
+            {
+                IsGesturing = false;
+                SetExpression(CurrentExpression);
+            }
             IsGesturing = false;
+            _gesturePriority = -1;
+            _gestureCo = null;
         }
 
         /// <summary>Toggle visibility (duel mode, zone mode, etc.).</summary>
@@ -290,11 +346,16 @@ namespace WRLDZ.Presentation.Avatar
 
         void IdleBreath()
         {
+            if (_quad == null) return;
             _idleTime += Time.deltaTime;
             var t = _idleTime + _idleSeed;
-            var breath = Mathf.Sin(t * 1.8f) * 0.008f;
-            var sway = Mathf.Sin(t * 0.9f) * 0.003f;
+            // Slightly stronger life signs than the first pass: still subtle, reads as a living duelist on the street.
+            var breath = Mathf.Sin(t * 1.8f) * 0.012f;
+            var sway = Mathf.Sin(t * 0.9f) * 0.005f;
+            var pulse = 1f + Mathf.Sin(t * 1.8f) * 0.006f;
             _quad.transform.localPosition = new Vector3(sway, _baseY + breath, 0f);
+            if (_quadBaseScale.sqrMagnitude > 1e-6f)
+                _quad.transform.localScale = new Vector3(_quadBaseScale.x * pulse, _quadBaseScale.y * (1f + Mathf.Sin(t * 1.8f) * 0.004f), 1f);
         }
 
         void SwitchAngle()

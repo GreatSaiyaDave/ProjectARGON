@@ -140,7 +140,11 @@ Bakura, Marik, Keith, Bonz, Téa by name; everyone else a stable look seeded fro
   working hand, the attack target, or you.
 - **Clips:** `Resources/WRLDZ/Avatar3D/ArgonClips_Duel.fbx` — 15 Meshy moves (library + text-to-motion) retargeted onto
   ArgonAvatarRig by `~/argon-avatar/tools/custom/retarget_duel_clips.py` (root motion baked into pose, drift clamped);
-  UAL clips are the fallbacks. Zone Mode (`OppDisk` off) hides the body.
+  fallbacks come from `UAL_Standard.fbx` (CC0; Punch_Jab / Hit_Chest / Death01 / Dance_Loop / Spell_Simple_*).
+  `ArgonClips_UAL.fbx` alone is not enough — its Idle/Walk takes were committed empty (2026-10-18). Load order is
+  UAL_Standard → ArgonClips_UAL (skip empty) → ArgonClips_Duel. Zone Mode (`OppDisk` off) hides the body.
+- **2D anime beats (2026-12-09):** sprite duelists no longer drop `Play("draw")` (Beat had no draw row). Victory /
+  hit map to attack / defeat overlays; expressions follow the beat; higher-priority poses interrupt soft idle/draw.
 - **Check without Play mode:** `WRLDZ ▸ Debug ▸ Opponent Duelist Preview` or
   `unity cmd eval --code 'return WRLDZ.Editor.OpponentDuelistPreview.Render("Seto Kaiba");'` → `Temp/OpponentDuelist/*.png`.
 

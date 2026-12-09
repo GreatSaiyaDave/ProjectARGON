@@ -31,6 +31,8 @@ namespace WRLDZ.Presentation.ArInteraction
     {
         const string DuelClipsRes = "WRLDZ/Avatar3D/ArgonClips_Duel";
         const string UalClipsRes = "WRLDZ/Avatar3D/ArgonClips_UAL";
+        /// <summary>CC0 Universal Animation Library (real curves). ArgonClips_UAL's Idle/Walk takes were committed empty.</summary>
+        const string UalStandardRes = "WRLDZ/Avatar3D/UAL_Standard";
 
         public IArTrackingSource Tracker;
         public ArDuelDiskRig Disk;
@@ -315,18 +317,40 @@ namespace WRLDZ.Presentation.ArInteraction
 
         void LoadClips()
         {
-            foreach (var res in new[] { UalClipsRes, DuelClipsRes })
+            // UAL_Standard first (Punch_Jab / Hit_Chest / Death01 / Dance_Loop / Spell_Simple_* fallbacks),
+            // then ArgonClips_UAL (skip empty restored takes), then the Meshy duel set (wins on Duel_* names).
+            foreach (var res in new[] { UalStandardRes, UalClipsRes, DuelClipsRes })
                 foreach (var c in Resources.LoadAll<AnimationClip>(res))
                 {
-                    var take = c.name.Substring(c.name.LastIndexOf('|') + 1);
+                    if (c == null || c.empty) continue;
+                    var take = TakeName(c.name);
+                    if (string.IsNullOrEmpty(take)) continue;
                     _clips[take] = c;
                 }
             _idleClip = Clip("Duel_Idle", "Idle_Loop");
+            if (_idleClip == null)
+                Debug.LogWarning("[WRLDZ AR] Opponent duelist · no idle clip (Duel_Idle / Idle_Loop) — body stays in bind pose");
+            else
+                Debug.Log($"[WRLDZ AR] Opponent duelist · {_clips.Count} clips · idle '{_idleClip.name}'");
+        }
+
+        /// <summary>
+        /// FBX takes arrive as "Rig|Idle_Loop", "ArgonAvatarRig|Duel_Cast", or the empty restored pack's
+        /// "…|Idle_Loop|baselayer". Prefer the last segment; when that is baselayer, use the previous one.
+        /// </summary>
+        static string TakeName(string clipName)
+        {
+            if (string.IsNullOrEmpty(clipName)) return "";
+            var parts = clipName.Split('|');
+            var take = parts[parts.Length - 1];
+            if (string.Equals(take, "baselayer", System.StringComparison.OrdinalIgnoreCase) && parts.Length >= 2)
+                take = parts[parts.Length - 2];
+            return take;
         }
 
         AnimationClip Clip(params string[] names)
         {
-            foreach (var n in names) if (n != null && _clips.TryGetValue(n, out var c)) return c;
+            foreach (var n in names) if (n != null && _clips.TryGetValue(n, out var c) && c != null && !c.empty) return c;
             return null;
         }
 
@@ -350,7 +374,11 @@ namespace WRLDZ.Presentation.ArInteraction
         void PlayGestureNow(Gesture g)
         {
             var clip = Clip(g.Clips);
-            if (clip == null) return;
+            if (clip == null)
+            {
+                Debug.LogWarning($"[WRLDZ AR] Opponent duelist · beat '{g?.Name}' has no clip among [{(g?.Clips != null ? string.Join(", ", g.Clips) : "")}]");
+                return;
+            }
             if (_gesture.IsValid()) { _graph.Disconnect(_mixer, 1); _gesture.Destroy(); }
             _gesture = AnimationClipPlayable.Create(_graph, clip);
             _gesture.SetApplyFootIK(true);
@@ -364,22 +392,23 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             // the living face wears the beat (AvatarFaceRig: anger on an attack, pain on a hit, a laugh for the win)
             if (_body != null && _body.TryGetComponent<AvatarFaceRig>(out var face)) face.PlayBeat(beat);
-            var g = Beat(beat);
-            if (g == null) return;
             // a beaten duelist's disk powers down: the blade folds (and stays out of the floor while the body lies there)
             if (beat == "defeat" && _npcDisk != null) _npcDisk.Override = false;
             else if (beat == "victory" && _npcDisk != null) _npcDisk.Override = null;
             if (Partner != null && (beat == "defeat" || beat == "victory" || beat == "start")) Partner.Play(beat);
 
-            // 2D anime billboard: route the beat to a gesture overlay instead of 3D animation clips
+            // 2D anime billboard: route the beat to a gesture overlay + expression (no 3D clip graph).
+            // Must not depend on Beat() — PollEngine calls Play("draw") for sprites, and draw had no Gesture row,
+            // so the early null return dropped every draw / several mapped beats entirely.
             if (_usingAnime && _animeActor != null)
             {
                 var gesture = BeatToAnimeGesture(beat);
-                var duration = g.Hold ? 4f : (g.Hold_Pacer > 0f ? g.Hold_Pacer * 3f : 1.5f);
-                _animeActor.PlayGesture(gesture, duration);
+                _animeActor.PlayDuelBeat(beat, gesture, AnimeGestureDuration(beat));
                 return;
             }
 
+            var g = Beat(beat);
+            if (g == null) return;
             if (g.Hold) _queue.Clear();   // the end of the duel overrides everything
             g.QueuedAt = Time.unscaledTime;
             if (_queue.Count < 3) _queue.Enqueue(g);
@@ -388,11 +417,27 @@ namespace WRLDZ.Presentation.ArInteraction
         /// <summary>Map duel beats to 2D anime gesture overlay names (used when _usingAnime is true).</summary>
         static string BeatToAnimeGesture(string beat) => beat switch
         {
-            "attack" => "attack", "defeat" => "defeat", "hit_big" => "defeat",
-            "activate" => "draw", "reveal" => "summon", "summon_big" => "summon",
-            "start" => "idle", "turn" => "idle", "hit" => "idle", "good" => "attack",
-            "wait" => "idle", "victory" => "idle",
+            // no dedicated victory sprite yet — attack reads as the triumphant command pose
+            "attack" or "good" or "victory" => "attack",
+            "defeat" or "hit_big" or "hit" => "defeat",
+            "activate" or "draw" => "draw",
+            "reveal" or "summon_big" or "start" => "summon",
+            "turn" or "wait" => "idle",
             _ => "idle"
+        };
+
+        static float AnimeGestureDuration(string beat) => beat switch
+        {
+            "defeat" or "victory" => 4f,
+            "summon_big" or "start" => 2.4f,
+            "attack" or "good" => 1.8f,
+            "hit_big" => 2.2f,
+            "hit" => 1.2f,
+            "activate" or "reveal" => 1.8f,
+            "draw" => 1.2f,
+            "turn" => 1.5f,
+            "wait" => 2.0f,
+            _ => 1.5f
         };
 
         static Gesture Beat(string name) => name switch
@@ -405,6 +450,8 @@ namespace WRLDZ.Presentation.ArInteraction
             // the disk arm holds still while the casting arm sweeps across the body: carried round with the twist, the hub
             // met the sweeping hand (Rex, Bonz)
             "summon_big" => new Gesture { Name = name, Clips = new[] { "Duel_CastBig", "Duel_Cast", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 0.8f, Twist = 0.35f },
+            // anime sprites call Play("draw"); 3D usually ReachDisk("draw") instead — keep a short reveal if asked
+            "draw" => new Gesture { Name = name, Clips = new[] { "Duel_Reveal", "Duel_Cast", "Spell_Simple_Enter" }, Arms = Arms.Right, MaxWait = 0.4f },
             "attack" => new Gesture { Name = name, Clips = new[] { "Duel_AttackCommand", "Punch_Jab" }, Arms = Arms.Right, MaxWait = 0.3f },
             "hit" => new Gesture { Name = name, Clips = new[] { "Duel_Hit", "Hit_Chest" }, Arms = Arms.None, MaxWait = 0.2f },
             "hit_big" => new Gesture { Name = name, Clips = new[] { "Duel_HitBig", "Hit_Head", "Duel_Hit" }, Arms = Arms.Right, MaxWait = 0.2f },
@@ -413,8 +460,8 @@ namespace WRLDZ.Presentation.ArInteraction
             // the disk arm stays on its pose: lifting the disk overhead drove the blade through tall anime hair
             "victory" => new Gesture { Name = name, Clips = new[] { "Duel_Victory", "Dance_Loop" }, Arms = Arms.Right, Hold = true },
             // the disk arm stays on IK (limp at the side, then on the street beside the fallen body; see Solve): released
-            // to the clip, the open or folding blade swung through the head and hair
-            "defeat" => new Gesture { Name = name, Clips = new[] { "Duel_Defeat", "Death" }, Arms = Arms.Right, Hold = true },
+            // to the clip, the open or folding blade swung through the head and hair. UAL take is Death01 (not Death).
+            "defeat" => new Gesture { Name = name, Clips = new[] { "Duel_Defeat", "Death01", "Death" }, Arms = Arms.Right, Hold = true },
             _ => null
         };
 

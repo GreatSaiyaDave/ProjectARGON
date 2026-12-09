@@ -8,9 +8,9 @@ namespace WRLDZ.Core
     /// </summary>
     public static class WrldzBuild
     {
-        public const string Stamp = "CLEAN-0909";
+        public const string Stamp = "CLEAN-1209";
         public const string Line =
-            "[WRLDZ] BUILD " + Stamp + " · shadow filament menus · if missing, Hub opened an old folder";
+            "[WRLDZ] BUILD " + Stamp + " · opponent duelist anim beats · if missing, Hub opened an old folder";
 
         public static void Log() => Debug.Log(Line);
     }
