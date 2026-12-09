@@ -225,7 +225,11 @@ namespace WRLDZ.Presentation.ArInteraction
             // the kit glued if anything else moves the bone this frame.
             if (rig.parent != lowerArm)
                 rig.SetParent(lowerArm, worldPositionStays: true);
-            rig.SetPositionAndRotation(pos, rot);
+            // 1216: write local TRS after parent so a later bone move cannot leave a one-frame world float
+            var localPos = lowerArm.InverseTransformPoint(pos);
+            var localRot = Quaternion.Inverse(lowerArm.rotation) * rot;
+            rig.localPosition = localPos;
+            rig.localRotation = localRot;
             return true;
         }
 

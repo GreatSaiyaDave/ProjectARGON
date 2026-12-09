@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1215
+DRAW-HAND-DISK-1216
 
-Opponent stance 1215: KneeSide + outward knee bias — legs read straight/natural, no knock-knees.
-Keeps 1214 forearm disk cradle; 1213 RH→LH seat; 1212 top-press/slide/couple.
-If this file still says 1214 or older, Hub opened an old folder — re-run get_latest.
+Opponent human-audit 1216: knees outward + shallow plant; chest-level disk; RH→LH soft seat; place splay.
+Keeps 1215 KneeSide; 1214 forearm cradle; 1213 fan seat; 1212 pad slide.
+If this file still says 1215 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.

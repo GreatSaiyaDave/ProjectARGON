@@ -318,11 +318,13 @@ namespace WRLDZ.Presentation
             }
             else _lockValid = false;
 
-            // hips: let the lower foot reach (a terrain lower than the animation's floor), rise a little for a higher one
+            // hips: let the lower foot reach (a terrain lower than the animation's floor), rise a little for a higher one.
+            // 1216: duelists (EasePlanted) cap drop harder — flat-arena hip sink was over-crouching both knees.
             var s = Mathf.Max(0.2f, transform.lossyScale.y);
             var dropL = Vector3.Dot(tL - aL, up);
             var dropR = Vector3.Dot(tR - aR, up);
-            var want = Mathf.Clamp(Mathf.Min(dropL, dropR), -MaxDrop * s, MaxRise * s) * Weight;
+            var maxDrop = EasePlanted ? MaxDrop * 0.42f : MaxDrop;
+            var want = Mathf.Clamp(Mathf.Min(dropL, dropR), -maxDrop * s, MaxRise * s) * Weight;
             _hipsOffset = Mathf.Lerp(_hipsOffset, want, 1f - Mathf.Exp(-dt / 0.07f));
             _hips.position += up * _hipsOffset;
 
@@ -487,10 +489,11 @@ namespace WRLDZ.Presentation
             return Quaternion.AngleAxis(toAnim * trust, ln) * side;
         }
 
-        /// <summary>The side turned forward until it is at most ~84° off <paramref name="fwd"/> (both perpendicular to the leg).</summary>
+        /// <summary>The side turned forward until it is at most ~70° off <paramref name="fwd"/> (both perpendicular to the leg).</summary>
         static Vector3 Forwardish(Vector3 side, Vector3 fwd)
         {
-            const float minDot = 0.1f;
+            // 1216: tighter than 0.1 — medial clip noise was still leaking past Forwardish into knock-knees.
+            const float minDot = 0.34f;
             var d = Vector3.Dot(side, fwd);
             if (d >= minDot) return side;
             var perp = side - fwd * d;
@@ -508,11 +511,22 @@ namespace WRLDZ.Presentation
             var toT = target - aPos;
             var len = Mathf.Clamp(toT.magnitude, Mathf.Abs(ab - bc) + 1e-4f, (ab + bc) * 0.9995f);
             var dir = toT.sqrMagnitude > 1e-10f ? toT.normalized : (cPos - aPos).normalized;
-            // preferred bend: body-forward blended slightly outward so planted stance never reads knock-kneed (1215).
-            // A near-straight clip's medial knee noise + hip drop used to bend both knees inward.
-            var outward = leg.IsLeft ? -transform.right : transform.right;
-            var preferred = (transform.forward + outward * 0.55f).normalized;
+            // preferred bend: body-forward + outward so planted stance never reads knock-kneed (1215/1216).
+            var outward = Vector3.ProjectOnPlane(leg.IsLeft ? -transform.right : transform.right, dir);
+            if (outward.sqrMagnitude < 1e-8f) outward = leg.IsLeft ? -transform.right : transform.right;
+            outward.Normalize();
+            var preferred = (transform.forward + outward * 0.85f).normalized;
             var bend = KneeSide(ref leg.Side, transform, aPos, bPos, cPos, target, ab, bc, preferred, _dt);
+            // Hard reject medial: if the carried side still points inward, pull it toward outward+forward (1216).
+            var across = Vector3.ProjectOnPlane(bend, dir);
+            if (across.sqrMagnitude > 1e-10f)
+            {
+                across.Normalize();
+                if (Vector3.Dot(across, outward) < 0.25f)
+                    bend = Vector3.Slerp(across, (preferred + outward).normalized, 0.72f).normalized;
+                else
+                    bend = across;
+            }
             var cosA = Mathf.Clamp((ab * ab + len * len - bc * bc) / (2f * ab * len), -1f, 1f);
             var sinA = Mathf.Sqrt(1f - cosA * cosA);
             var knee = aPos + dir * (cosA * ab) + bend * (sinA * ab);

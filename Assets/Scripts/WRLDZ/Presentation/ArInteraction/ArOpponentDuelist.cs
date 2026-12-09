@@ -257,11 +257,13 @@ namespace WRLDZ.Presentation.ArInteraction
             _body.DisableLocomotion();
             _body.IgnoreBodyHide = true;          // the PLAYER's body hides in duels; this one is the opponent
             _body.SetPresence(1f);
-            // 1215: sole plant eases (no tiptoe flip) + KneeSide outward bias in AvatarFootGrounding.Solve
+            // 1215/1216: sole plant eases; KneeSide outward; lock idle feet; shallow hip drop (no crouch knees)
             if (_body.TryGetComponent<AvatarFootGrounding>(out var grounding))
             {
                 grounding.EasePlanted = true;
                 grounding.Weight = 1f;
+                grounding.LockFeet = 0.72f;
+                grounding.MaxDrop = 0.22f;
             }
             _anim = _body.GetComponent<Animator>();
             if (_anim == null || !_anim.isHuman)
@@ -1181,9 +1183,11 @@ namespace WRLDZ.Presentation.ArInteraction
             facing.Normalize();
             var right = Vector3.Cross(Vector3.up, facing);
             var floorY = LifeSize ? arm.pos.y - 0.95f * s : Arena != null && Arena.ArenaRoot != null ? Arena.ArenaRoot.position.y : arm.pos.y - 1.22f * s;
-            var pos = arm.pos - facing * (0.32f * s * hs) + right * (0.08f * s * hs);
+            // 1216: bladed ready stance — left (disk) shoulder forward, weight slightly off the midline (anime A-frame)
+            var pos = arm.pos - facing * (0.30f * s * hs) + right * (0.14f * s * hs);
             pos.y = floorY;
-            var rot = Quaternion.LookRotation(facing, Vector3.up);
+            var rot = Quaternion.LookRotation(facing, Vector3.up)
+                      * Quaternion.AngleAxis(-8f, Vector3.up);   // torso yaw: left shoulder toward opponent
             var firstPlace = !_placed;
             if (!_placed) { _rootPos = pos; _rootRot = rot; _placed = true; }
             // while the right hand draws, keep the body locked to the disk arm so they read as one kit
@@ -1230,7 +1234,8 @@ namespace WRLDZ.Presentation.ArInteraction
             Quaternion leftTargetRot;
             if (_lUpper != null)
             {
-                const float yawDeg = 55f, riseDeg = 6f, plateToward = 0.47f;
+                // 1216 audit: Battle City ready holds the blade mid-chest, elbow ~90° (S3E34 / S2E7), not waist-hang.
+                const float yawDeg = 48f, riseDeg = 14f, plateToward = 0.55f;
                 var yaw = yawDeg * Mathf.Deg2Rad;
                 var rise = riseDeg * Mathf.Deg2Rad;
                 var along = (right * Mathf.Cos(yaw) + facing * Mathf.Sin(yaw)) * Mathf.Cos(rise)
@@ -1245,12 +1250,12 @@ namespace WRLDZ.Presentation.ArInteraction
                 var armLen = (_lFore != null && _lHand != null)
                     ? (_lFore.position - _lUpper.position).magnitude + (_lHand.position - _lFore.position).magnitude
                     : 0.45f * s * hs;
-                // ~82% reach: elbow bent, disk clear of the ribs (full stretch pinned the plate into the coat)
-                leftPos = _lUpper.position + along * (armLen * 0.82f);
-                // keep stage framing height from the tracker wrist, but XZ from the body so the kit rides the NPC
-                leftPos.y = Mathf.Lerp(leftPos.y, arm.pos.y, 0.25f);
-                leftHint = _lUpper.position + elbowDir * (0.28f * s * hs) - Vector3.up * (0.10f * s * hs)
-                           - facing * (0.05f * s * hs) - right * (0.04f * s * hs);
+                // ~78% reach: tighter elbow bend so the plate sits across the mid-chest (anime ready)
+                leftPos = _lUpper.position + along * (armLen * 0.78f);
+                // Body owns height; only a light blend to tracker so the kit does not hang at waist
+                leftPos.y = Mathf.Lerp(leftPos.y, arm.pos.y, 0.12f);
+                leftHint = _lUpper.position + elbowDir * (0.26f * s * hs) - Vector3.up * (0.06f * s * hs)
+                           - facing * (0.04f * s * hs) - right * (0.05f * s * hs);
             }
             else
             {
@@ -1412,7 +1417,12 @@ namespace WRLDZ.Presentation.ArInteraction
                 if (_wRight > 0.001f && (DebugSkip & 2) == 0)
                     TwoBoneIk(_rUpper, _rFore, _rHand, cWrist, cHint, cCanon * _rFrameInv, _wRight);
                 _cardHand.CardFingerWeights(cPresent, out var cPinch, out var cFingers);
-                CurlRight(0f, cPinch, cFingers > 0f ? cFingers : cPresent);
+                // 1216: pad place splay (C_body Kaiba slap) — PlaceFingerOpen was unused; open fingers on contact
+                var splay = _cardHand.PlaceFingerOpen();
+                if (splay > 0.001f)
+                    CurlRight(0f, Mathf.Lerp(cPinch, 0f, splay), Mathf.Lerp(cFingers > 0f ? cFingers : cPresent, 0.15f, splay));
+                else
+                    CurlRight(0f, cPinch, cFingers > 0f ? cFingers : cPresent);
                 _cardHand.FollowFingers();
                 if (ghost != null) fh.ClearTrackedGrip();
             }
@@ -1540,7 +1550,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 if (_lFore != null && _lHand != null)
                 {
                     var plateCanon = holdFan ? diskCanon : _lHand.rotation * Quaternion.Inverse(_lFrameInv);
-                    _npcDisk.Tick(_lFore, _lHand, plateCanon, 0f);
+                    _npcDisk.Tick(_lFore, _lHand, plateCanon, dt);
                 }
             }
         }

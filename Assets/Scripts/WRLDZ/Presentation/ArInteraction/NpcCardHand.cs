@@ -372,8 +372,8 @@ namespace WRLDZ.Presentation.ArInteraction
         // 2026-11-08 0.56 s so the overhead hold reads before the slap (C_body S3E32 06:41 / Kaiba 07:53).
         const float ReachS = 0.45f, PressS = 0.70f, GrabS = 0.12f;
         // 1212: longer plate slide so scrub cannot match the old short lift-arc
-        // 1213: longer look + join so RH→LH seat reads as a real handoff (not a pop into the fan)
-        const float SlideS = 0.42f, LiftS = 0.34f, JoinFanS = 0.44f;
+        // 1213/1216: longer look + join so RH→LH seat reads as a real handoff (not a pop into the fan)
+        const float SlideS = 0.42f, LiftS = 0.38f, JoinFanS = 0.56f;
         const float CarryPlaceS = 0.72f;
         /// <summary>
         /// A set's push from the slot's mouth into its seat, the card in the fingers the whole way (DM S2E34 05:08.8: the
@@ -538,7 +538,8 @@ namespace WRLDZ.Presentation.ArInteraction
                     card.transform.SetPositionAndRotation(worldP, worldR);
                     ApplyWorldScale(card.transform, worldS);
                     var restP = root.TransformPoint(card.HandRestLocal);
-                    var near = (worldP - restP).sqrMagnitude < (0.04f * 0.04f);
+                    // 1216: wider soft-seat gate — anime handoff eases into the fan; hard snap only when already home
+                    var near = (worldP - restP).sqrMagnitude < (0.065f * 0.065f);
                     card.IsDragging = false;
                     if (near) card.EndHandDraw();
                     else
@@ -806,7 +807,7 @@ namespace WRLDZ.Presentation.ArInteraction
             right.Normalize();
 
             // FROM IN FRONT / OVER the well (A_pads_draw): never from behind the deck zone (−facing).
-            // Descend from chest/shoulder height onto the TOP face.
+            // Descend from chest/shoulder height onto the TOP face — last beat eases into a weighted pad settle (1216).
             var approachPinch = pressPinch
                 + deckUp * (0.32f * scale)     // OVER the plate
                 + facing * (0.16f * scale)     // IN FRONT of the well (toward the open/player side)
@@ -817,11 +818,12 @@ namespace WRLDZ.Presentation.ArInteraction
             if (job.T < ReachS)
             {
                 var u = Mathf.SmoothStep(0f, 1f, job.T / Mathf.Max(0.05f, ReachS));
-                // ease-out so the last third is clearly descending onto the top face
+                // ease-out onto the top face; last 20% compresses like weight landing on pads
                 var e = 1f - (1f - u) * (1f - u);
+                if (e > 0.8f) e = 0.8f + (e - 0.8f) * 0.55f;
                 job.FromPinch = Vector3.Lerp(approachPinch, pressPinch, e);
                 job.HasFrom = true;
-                canon = Quaternion.Slerp(approachCanon, pressCanon, e);
+                canon = Quaternion.Slerp(approachCanon, pressCanon, Mathf.Clamp01(e * 1.05f));
                 return job.FromPinch;
             }
 
@@ -887,12 +889,12 @@ namespace WRLDZ.Presentation.ArInteraction
 
             t -= LiftS;
             {
-                // RH→LH seat: ease into the fan grip, low arc (laid into the palm, not tossed)
+                // RH→LH seat: ease into the fan grip, low arc (laid into the palm, not tossed) — 1216 longer settle
                 var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, JoinFanS));
-                // last third eases harder so the card settles in the LH without overshoot
-                var e = u < 0.65f ? u / 0.65f * 0.7f : 0.7f + Mathf.SmoothStep(0f, 1f, (u - 0.65f) / 0.35f) * 0.3f;
+                // last half eases harder so the card settles in the LH without overshoot / teleport
+                var e = u < 0.55f ? u / 0.55f * 0.62f : 0.62f + Mathf.SmoothStep(0f, 1f, (u - 0.55f) / 0.45f) * 0.38f;
                 canon = job.CarryWay.Slerp(job.LookCanon, toCanon, e, Vector3.zero);
-                return Arc(job.LookPinch, toG, Vector3.up, e, 0.028f * scale);
+                return Arc(job.LookPinch, toG, Vector3.up, e, 0.022f * scale);
             }
         }
 
