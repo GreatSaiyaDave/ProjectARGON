@@ -1,5 +1,6 @@
-ANIME-GESTURE-1209
+DRAW-HAND-DISK-1211
 
-Anime-frame victory / attack cutouts for 2D AnimeCharacterActor (owner PC episode bank).
-If this file is missing, Hub opened an old folder.
+Opponent draw: top-of-well press + plate slide toward hand/fan (A_pads_draw).
+Card path DrawFromDeckCo rewritten (was lift-only peel — looked unchanged in Play Mode).
+If this file still says ANIME-GESTURE-*, Hub opened an old folder — re-run get_latest_into_this_folder.sh.
 See GET_THE_GAME.txt at the repo root.

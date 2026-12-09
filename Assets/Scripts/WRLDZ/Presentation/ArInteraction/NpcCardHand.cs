@@ -195,6 +195,7 @@ namespace WRLDZ.Presentation.ArInteraction
             if (deck == null || !deck.TryGetDrawOriginWorldPose(out _, out _, out _)) return false;
             card.BeginHandDraw();
             deck.ReserveDraw();
+            Debug.Log("[WRLDZ AR] DRAW-HAND-DISK-1211 NPC DrawTopSlide · approach over plate → press top → slide +right/hand-end");
             Enqueue(new Job { Kind = Kind.Draw, Card = card });
             return true;
         }
@@ -360,8 +361,8 @@ namespace WRLDZ.Presentation.ArInteraction
         // reach → fingertips rest on the deck → slide the card out along the holder → lift to a chest/shoulder look →
         // either join the left-hand fan or (queued Place) whip overhead onto the field. Place carries longer than the
         // 2026-11-08 0.56 s so the overhead hold reads before the slap (C_body S3E32 06:41 / Kaiba 07:53).
-        const float ReachS = 0.40f, PressS = 0.55f, GrabS = 0.12f;
-        const float SlideS = 0.22f, LiftS = 0.30f, JoinFanS = 0.32f;
+        const float ReachS = 0.45f, PressS = 0.65f, GrabS = 0.12f;
+        const float SlideS = 0.28f, LiftS = 0.28f, JoinFanS = 0.30f;
         const float CarryPlaceS = 0.72f;
         /// <summary>
         /// A set's push from the slot's mouth into its seat, the card in the fingers the whole way (DM S2E34 05:08.8: the
@@ -376,7 +377,7 @@ namespace WRLDZ.Presentation.ArInteraction
         const float PlaceLiftM = 0.055f;
         /// <summary>Draw slide out of the holder along the blade / hand-end axis (m, times body scale). Anime: card half off
         /// the magazine before the lift (S3E32 09:54.75, S2E44 11:01.3).</summary>
-        const float DrawSlideM = 0.12f;  // A.md: card half off the holder (~one long-side) before the lift
+        const float DrawSlideM = 0.16f;  // 1211: brutally visible slide out of the well (A.md half-off+)
         /// <summary>Draw look hold: card beside the chest / shoulder before it seats in the fan (S2E7 14:28.5, S2E44 11:01.8).</summary>
         const float DrawLookUpM = 0.24f, DrawLookOutM = 0.10f, DrawLookSideM = 0.14f;
         /// <summary>Pad place overhead apex (m, times body scale) — anime arm-up before the slap (C_body S3E32).</summary>
@@ -762,7 +763,7 @@ namespace WRLDZ.Presentation.ArInteraction
             right.Normalize();
 
             // High approach over the plate from the body-right, then down onto the top (visibly not a rim dig)
-            var approachPinch = pressPinch + deckUp * (0.10f * scale) + right * (0.06f * scale) - facing * (0.02f * scale);
+            var approachPinch = pressPinch + deckUp * (0.18f * scale) + right * (0.08f * scale) - facing * (0.03f * scale);
             var approachCanon = Quaternion.LookRotation((pressPinch - approachPinch).normalized, slideDir);
 
             if (job.T < ReachS)

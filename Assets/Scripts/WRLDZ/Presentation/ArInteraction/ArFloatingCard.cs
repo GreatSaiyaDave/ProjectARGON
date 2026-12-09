@@ -358,25 +358,67 @@ namespace WRLDZ.Presentation.ArInteraction
 
             var parent = transform.parent;
             var startS = _drawStartScale;
+            Debug.Log("[WRLDZ AR] DRAW-HAND-DISK-1211 card DrawFromDeckCo · top→slide→fan (not lift-only peel)");
 
-            // 1) Peel: lift along the magazine's own up so a rotated disk still reads.
+            // Battle City (A_pads_draw): sit on the TOP of the well, SLIDE along the plate toward the
+            // hand/fan, then arc into the fan. The old path only lifted 5 cm on +Y then flew — that silhouette
+            // never changed across 1209x–1210, so Play Mode looked identical.
+            const float holdDur = 0.28f;
+            const float slideDur = 0.38f;
+            const float slideM = 0.15f;   // brutal: ~half+ card out of the holder before the lift
+
+            Vector3 DeckUp(Quaternion r)
+            {
+                var up = r * Vector3.up;
+                if (Vector3.Dot(up, Vector3.up) < 0f) up = -up;
+                return up.sqrMagnitude > 1e-8f ? up.normalized : Vector3.up;
+            }
+
+            Vector3 SlideDir(Vector3 p, Quaternion r, Vector3 up)
+            {
+                Vector3 toFan;
+                if (parent != null) toFan = parent.TransformPoint(_handRestLocal) - p;
+                else toFan = (_handRestLocal - p);
+                var along = Vector3.ProjectOnPlane(toFan, up);
+                if (along.sqrMagnitude < 1e-8f)
+                    along = Vector3.ProjectOnPlane(r * Vector3.right, up);
+                return along.sqrMagnitude > 1e-8f ? along.normalized : Vector3.right;
+            }
+
+            // 0) Hold on the top face (pads would be here)
             var u = 0f;
-            var liftDur = ArDiskMotion.DrawLift;
             while (u < 1f)
             {
                 if (this == null) yield break;
-                u += Time.unscaledDeltaTime / liftDur;
-                var e = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u));
+                u += Time.unscaledDeltaTime / holdDur;
                 TrySampleDeck(out var p, out var r, out _);
-                var up = r * Vector3.up;
-                var peel = p + up * 0.052f;
-                transform.position = Vector3.Lerp(p, peel, e);
-                transform.rotation = Quaternion.Slerp(r, r * Quaternion.Euler(-32f, 0f, 8f), e);
+                var up = DeckUp(r);
+                transform.position = p + up * 0.006f;
+                transform.rotation = r;
                 transform.localScale = startS;
                 yield return null;
             }
 
-            // 2) Travel: quadratic arc from the live peel pose to the live hand rest.
+            // 1) Slide sideways out of the well along the plate toward the hand/fan (NOT a vertical peel)
+            u = 0f;
+            while (u < 1f)
+            {
+                if (this == null) yield break;
+                u += Time.unscaledDeltaTime / slideDur;
+                var e = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u));
+                TrySampleDeck(out var p, out var r, out _);
+                var up = DeckUp(r);
+                var slide = SlideDir(p, r, up);
+                var from = p + up * 0.008f;
+                var to = from + slide * slideM + up * 0.012f;
+                transform.position = Vector3.Lerp(from, to, e);
+                // tip slightly as it clears the holder lip
+                transform.rotation = Quaternion.Slerp(r, r * Quaternion.Euler(-18f, 0f, 0f), e);
+                transform.localScale = startS;
+                yield return null;
+            }
+
+            // 2) Travel: arc from the slid pose into the fan rest
             u = 0f;
             var travelDur = ArDiskMotion.DrawTravel;
             var flipped = false;
@@ -387,7 +429,9 @@ namespace WRLDZ.Presentation.ArInteraction
                 var k = Mathf.Clamp01(u);
                 var e = k * k * (3f - 2f * k);
                 TrySampleDeck(out var p, out var r, out _);
-                var from = p + r * Vector3.up * 0.052f;
+                var up = DeckUp(r);
+                var slide = SlideDir(p, r, up);
+                var from = p + up * 0.020f + slide * slideM;
                 Vector3 to;
                 Quaternion endR;
                 if (parent != null)
@@ -402,10 +446,10 @@ namespace WRLDZ.Presentation.ArInteraction
                 }
 
                 var span = to - from;
-                var arcH = Mathf.Clamp(span.magnitude * 0.32f, 0.07f, 0.18f);
-                var mid = from + span * 0.48f + Vector3.up * arcH;
+                var arcH = Mathf.Clamp(span.magnitude * 0.28f, 0.08f, 0.22f);
+                var mid = from + span * 0.45f + Vector3.up * arcH;
                 transform.position = QuadBezier(from, mid, to, e);
-                transform.rotation = Quaternion.Slerp(r * Quaternion.Euler(-32f, 0f, 8f), endR, e);
+                transform.rotation = Quaternion.Slerp(r * Quaternion.Euler(-18f, 0f, 0f), endR, e);
                 transform.localScale = Vector3.Lerp(startS, _handRestScale, e);
 
                 if (!flipped && e >= 0.58f)
