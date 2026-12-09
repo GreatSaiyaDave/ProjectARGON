@@ -1011,8 +1011,12 @@ namespace WRLDZ.Presentation.ArInteraction
             var hand = e.Opponent.Hand.Count;
             if (hand > _oppHand)
             {
-                if (!_usingAnime && (Hand == null || Hand.FloatingHand == null || !Hand.FloatingHand.IsLive)) ReachDisk("draw");
-                else if (_usingAnime) Play("draw");
+                // Body NpcCardHand owns the draw (HandVolume → TryDraw). ReachDisk("draw") used to fire whenever the
+                // opponent had no spirit FloatingHand — which is always — so the right arm fought the body fingers.
+                if (_usingAnime) Play("draw");
+                else if (!(_cardHand != null && _cardHand.AcceptsCards)
+                         && (Hand == null || Hand.FloatingHand == null || !Hand.FloatingHand.IsLive))
+                    ReachDisk("draw");
             }
             _oppHand = hand;
 
@@ -1210,18 +1214,48 @@ namespace WRLDZ.Presentation.ArInteraction
             if (_chest != null && leanW > 0.001f)
                 _chest.rotation = Quaternion.AngleAxis(9f * leanW, right) * _chest.rotation;
 
-            // ---- left arm onto the disk pose
-            var elbowDir = PickAxis(arm.rot, (-right * 0.8f - facing * 0.25f - Vector3.up * 0.2f).normalized);
-            var handFingers = -elbowDir;
-            var handBack = PickAxis(arm.rot, Vector3.up, elbowDir);
-            var leftTargetRot = Quaternion.LookRotation(handBack, handFingers);
-            var leftHint = arm.pos + elbowDir * (0.30f * s * hs) - Vector3.up * (0.12f * s * hs) - facing * (0.06f * s * hs);
+            // ---- left arm onto the disk pose (body-owned: wrist from the left shoulder across the belly).
+            // The tracker arm used to be the wrist target, so the disk floated with the stage prop while the NPC
+            // stood behind it — they did not move together. Shoulder → across-stomach matches Battle City ready.
+            Vector3 elbowDir, handFingers, handBack, leftHint, leftPos;
+            Quaternion leftTargetRot;
+            if (_lUpper != null)
+            {
+                const float yawDeg = 55f, riseDeg = 6f, plateToward = 0.47f;
+                var yaw = yawDeg * Mathf.Deg2Rad;
+                var rise = riseDeg * Mathf.Deg2Rad;
+                var along = (right * Mathf.Cos(yaw) + facing * Mathf.Sin(yaw)) * Mathf.Cos(rise)
+                            + Vector3.up * Mathf.Sin(rise);
+                along.Normalize();
+                elbowDir = -along;
+                handFingers = along;
+                handBack = Vector3.ProjectOnPlane(Vector3.up + facing * plateToward, along);
+                if (handBack.sqrMagnitude < 1e-6f) handBack = Vector3.up;
+                handBack.Normalize();
+                leftTargetRot = Quaternion.LookRotation(handBack, handFingers);
+                var armLen = (_lFore != null && _lHand != null)
+                    ? (_lFore.position - _lUpper.position).magnitude + (_lHand.position - _lFore.position).magnitude
+                    : 0.45f * s * hs;
+                // ~82% reach: elbow bent, disk clear of the ribs (full stretch pinned the plate into the coat)
+                leftPos = _lUpper.position + along * (armLen * 0.82f);
+                // keep stage framing height from the tracker wrist, but XZ from the body so the kit rides the NPC
+                leftPos.y = Mathf.Lerp(leftPos.y, arm.pos.y, 0.25f);
+                leftHint = _lUpper.position + elbowDir * (0.28f * s * hs) - Vector3.up * (0.10f * s * hs)
+                           - facing * (0.05f * s * hs) - right * (0.04f * s * hs);
+            }
+            else
+            {
+                elbowDir = PickAxis(arm.rot, (-right * 0.8f - facing * 0.25f - Vector3.up * 0.2f).normalized);
+                handFingers = -elbowDir;
+                handBack = PickAxis(arm.rot, Vector3.up, elbowDir);
+                leftTargetRot = Quaternion.LookRotation(handBack, handFingers);
+                leftHint = arm.pos + elbowDir * (0.30f * s * hs) - Vector3.up * (0.12f * s * hs) - facing * (0.06f * s * hs);
+                leftPos = arm.pos;
+            }
             // working the disk / presenting it for a right-hand draw: bring it up a little, tipped toward the eyes
             var lift = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW);
-            // (3 cm in toward the body: 7 cm put the hub into the chest / bust while the other hand worked it)
-            // draw present rises + tips the plate toward the right hand (anime: left arm is the platform that moves with the pull)
             var liftDir = Vector3.up * 0.07f - facing * 0.02f + right * 0.04f;
-            var leftPos = arm.pos + liftDir * (s * hs * lift) + _reachPull * _reachW;
+            leftPos += liftDir * (s * hs * lift) + _reachPull * _reachW;
             var leftRot = Quaternion.AngleAxis(-14f * lift, right) * Quaternion.AngleAxis(-8f * _drawDiskW, facing) * leftTargetRot;
             // the clip moves the torso (a lean into a cast, a stagger, a twist); the disk arm moves with it or the open blade
             // cuts through the hips. Track the chest against its idle pose and carry the disk target along by the difference.
@@ -1417,25 +1451,25 @@ namespace WRLDZ.Presentation.ArInteraction
             // touch, a finger curling over the hub all leave it pushed out to its side of the plate
             KeepRightHandOutOfDisk(s * hs);
 
-            // the fan sits in the left palm at the hand end of the disk — clear of the hub / magazine / blade
+            // the fan rides the left hand bone (parented) so it moves with the disk arm as one kit; seated toward the
+            // fingertips / midline so cards clear the hub magazine and the blade plate
             if (holdFan && _lHand != null)
             {
                 var sc2 = Mathf.Max(1e-4f, s * hs);
-                var palmL = _lIndexProx != null && _lMiddleProx != null
-                    ? (_lIndexProx.position + _lMiddleProx.position) * 0.5f
-                    : _lHand.position;
+                if (_fanAnchor.parent != _lHand) _fanAnchor.SetParent(_lHand, false);
                 var handCanon = _lHand.rotation * Quaternion.Inverse(_lFrameInv);
-                var fingers = handCanon * Vector3.up;
-                var grip = palmL
-                    + fingers * (0.050f * sc2)
-                    + facing * (0.040f * sc2)
-                    - right * (0.045f * sc2)
-                    + Vector3.up * (0.014f * sc2);
-                _fanRestPos = grip;
-                _fanRestRot = Quaternion.LookRotation(facing, Vector3.up);
+                // hand-local: +Y fingers (canon), +Z out of the back → palm is −Z; sit cards above the palm toward tips
+                var localGrip = new Vector3(-0.02f * sc2, 0.070f * sc2, -0.035f * sc2);
+                _fanAnchor.localPosition = localGrip;
+                _fanAnchor.localRotation = Quaternion.Inverse(_lHand.rotation) * Quaternion.LookRotation(facing, Vector3.up);
+                _fanRestPos = _fanAnchor.position;
+                _fanRestRot = _fanAnchor.rotation;
                 _haveFanRest = true;
-                _fanAnchor.SetPositionAndRotation(grip, _fanRestRot);
-                if (fh != null) fh.SetTrackedWrist(grip, handCanon);
+                if (fh != null) fh.SetTrackedWrist(_fanRestPos, handCanon);
+            }
+            else if (_fanAnchor != null && _fanAnchor.parent != transform)
+            {
+                _fanAnchor.SetParent(transform, true);
             }
 
             // ---- head: the hand while it works, the attack target while attacking, you otherwise
