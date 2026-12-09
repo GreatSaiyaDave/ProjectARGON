@@ -996,9 +996,12 @@ namespace WRLDZ.Presentation.ArInteraction
             if (MainDeckZone != null)
             {
                 var ls = MainDeckZone.lossyScale;
+                // Top of the well stack: zone +Y is the card-back face (ArDeckWellCards / A_pads_draw).
                 pos = MainDeckZone.TransformPoint(new Vector3(
                     0f, ArDeckWellCards.StackHeight(Mathf.Max(_shownCount, 0)) + 0.0012f, 0f));
                 rot = MainDeckZone.rotation;
+                // Raw well extents (metres×lossy). NpcCardHand draws use DeckTopPress (not GripForPose).
+                // ArFloatingHand still sizes the peel from wsz.x ≈ card long side along the housing.
                 worldScale = new Vector3(
                     ArDeckWellCards.Width * ls.x,
                     ArDeckWellCards.Thickness * ls.y,
