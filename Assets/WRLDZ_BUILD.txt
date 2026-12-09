@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1217
+DRAW-HAND-DISK-1218
 
-CRITICAL: opponent disk visible again — Strap uses kit world scale (not bone lossy); force localScale + solid parts on.
-Keeps 1216 stance/handoff polish; 1214 forearm parent (pose glued, scale fixed).
-If this file still says 1216 or older, Hub opened an old folder — re-run get_latest.
+Whole-set anime polish: place raise-hold→fast slap; quiet disk on draw; wider stance; beat pacers; gaze on deck.
+Keeps 1217 disk visibility (kit world scale Strap); 1216 knees/stance; 1214 forearm parent.
+If this file still says 1217 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.

@@ -366,34 +366,33 @@ namespace WRLDZ.Presentation.ArInteraction
             card.CancelMotion();
         }
 
-        // phase lengths (s). Draw beats follow DM disk-choreography A_pads_draw (S3E32 09:53.5, S2E44 11:00.8, S2E7 14:27.9):
-        // reach → fingertips rest on the deck → slide the card out along the holder → lift to a chest/shoulder look →
-        // either join the left-hand fan or (queued Place) whip overhead onto the field. Place carries longer than the
-        // 2026-11-08 0.56 s so the overhead hold reads before the slap (C_body S3E32 06:41 / Kaiba 07:53).
+        // phase lengths (s). Draw: A_pads_draw (S3E32 09:53.5, S2E44 11:00.8, S2E7 14:27.9).
+        // Place: C_body (S3E32 06:41 / Kaiba 07:53) — raise hold 0.5–0.95 s then slap in ≤0.25 s, palm hover after.
         const float ReachS = 0.45f, PressS = 0.70f, GrabS = 0.12f;
-        // 1212: longer plate slide so scrub cannot match the old short lift-arc
-        // 1213/1216: longer look + join so RH→LH seat reads as a real handoff (not a pop into the fan)
-        const float SlideS = 0.42f, LiftS = 0.38f, JoinFanS = 0.56f;
-        const float CarryPlaceS = 0.72f;
+        // 1212/1216: plate slide + soft RH→LH; 1218: look hold a beat longer (S2E44 chest/face)
+        const float SlideS = 0.42f, LiftS = 0.42f, JoinFanS = 0.58f;
+        // 1218: room for announce raise (~0.65 of carry) then fast slap (C.md raised→slap 0.05–0.23 s)
+        const float CarryPlaceS = 1.05f;
         /// <summary>
         /// A set's push from the slot's mouth into its seat, the card in the fingers the whole way (DM S2E34 05:08.8: the
         /// card goes into the slit edge first in the duelist's fingers; S2E33 17:11.4: the hand leaves a seated card). The
         /// hand used to let go at the slot's present pose, 8 cm over the plate, and the disk flew the card into the slot on
         /// its own (~1 s, no hand on it); the edit-mode probe, which runs no field controller, left it standing there.
         /// </summary>
-        const float PushSlotS = 0.40f;
-        /// <summary>After a pad place lets go, the hand stays on the card while it settles, then lifts clear.</summary>
-        const float PlaceLiftS = 0.22f;
+        const float PushSlotS = 0.45f;
+        /// <summary>Palm hover after slap (C.md 0.55–2.05 s; ship the short end so AI pacing stays snappy).</summary>
+        const float PlaceLiftS = 0.58f;
         /// <summary>How far the hand rises off a seated pad card (m, times the body scale).</summary>
-        const float PlaceLiftM = 0.055f;
+        const float PlaceLiftM = 0.065f;
         /// <summary>Draw slide out of the holder along the blade / hand-end axis (m, times body scale). Anime: card half off
         /// the magazine before the lift (S3E32 09:54.75, S2E44 11:01.3).</summary>
         const float DrawSlideM = 0.28f;  // 1212: almost a full card length out of the holder before lift (A.md half-off+)
-        /// <summary>Draw look hold: card beside the chest / shoulder before it seats in the fan (S2E7 14:28.5, S2E44 11:01.8).</summary>
-        // Look hold stays clear of the LH fan and the deck well, then the join seats into the palm
-        const float DrawLookUpM = 0.20f, DrawLookOutM = 0.08f, DrawLookSideM = 0.10f;
-        /// <summary>Pad place overhead apex (m, times body scale) — anime arm-up before the slap (C_body S3E32).</summary>
-        const float PlaceOverheadM = 0.34f;
+        /// <summary>Draw look: card beside face/chest before fan seat (S2E7 14:28.5–31, S2E44 11:01.8).</summary>
+        const float DrawLookUpM = 0.28f, DrawLookOutM = 0.06f, DrawLookSideM = 0.12f;
+        /// <summary>Pad place overhead apex (m) — arm up beside/above head (C_body S3E32 06:42.4 / Kaiba 07:53.5).</summary>
+        const float PlaceOverheadM = 0.48f;
+        /// <summary>Fraction of place carry spent rising to / holding the announce pose (rest = fast slap).</summary>
+        const float PlaceRaiseFrac = 0.68f;
 
         /// <summary>
         /// Where the fingertips hold a card pushed into a slot, from its outer end (fraction of its height). At
@@ -757,29 +756,37 @@ namespace WRLDZ.Presentation.ArInteraction
 
             var start = job.HasFrom ? job.FromPinch : fromG;
             var toCanon = faceUp ? CanonOnFace(toR) : CanonFor(toR, facing, false);
-            // pad place: whip overhead then slap (C_body S3E32 / Kaiba 07:53). Slot push keeps a low arc into the mouth.
+            // pad place: announce raise (hold beside head) then fast slap (C_body S3E32 / Kaiba 07:53).
+            // Slot push keeps a low arc into the mouth.
             if (job.Kind == Kind.Place && !job.SlotPush)
             {
                 var right = Vector3.Cross(Vector3.up, facing);
                 if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
                 right.Normalize();
-                var overhead = Vector3.Lerp(start, toG, 0.42f)
+                // Up and out to his right at head height — card back toward camera (C.md 2.1 #4)
+                var overhead = Vector3.Lerp(start, toG, 0.28f)
                     + Vector3.up * (PlaceOverheadM * scale)
-                    + right * (0.08f * scale)
-                    - facing * (0.04f * scale);
+                    + right * (0.14f * scale)
+                    - facing * (0.02f * scale);
                 Vector3 pinch;
                 float cu;
-                if (u < 0.55f)
+                if (u < PlaceRaiseFrac)
                 {
-                    cu = Mathf.SmoothStep(0f, 1f, u / 0.55f);
-                    pinch = Arc(start, overhead, Vector3.up, cu, 0.04f * scale);
+                    // Ease up quickly, then linger in the raised pose (visible raise 0.5–0.95 s in anime)
+                    var tRaise = u / PlaceRaiseFrac;
+                    cu = tRaise < 0.45f
+                        ? Mathf.SmoothStep(0f, 1f, tRaise / 0.45f)
+                        : 1f;
+                    pinch = Arc(start, overhead, Vector3.up, cu, 0.035f * scale);
                     canon = job.CarryWay.Slerp(fromCanon, fromCanon, cu, Vector3.zero);
                 }
                 else
                 {
-                    cu = Mathf.SmoothStep(0f, 1f, (u - 0.55f) / 0.45f);
-                    pinch = Arc(overhead, toG, Vector3.up, cu, 0.02f * scale);
-                    canon = job.CarryWay.Slerp(fromCanon, toCanon, cu, Vector3.zero);
+                    // Fast slap — anime hides most of the downward travel in a cut (0.05–0.23 s)
+                    cu = Mathf.SmoothStep(0f, 1f, (u - PlaceRaiseFrac) / Mathf.Max(0.05f, 1f - PlaceRaiseFrac));
+                    var e = cu * cu; // ease-in so the last frames hit the pad hard
+                    pinch = Arc(overhead, toG, Vector3.up, e, 0.015f * scale);
+                    canon = job.CarryWay.Slerp(fromCanon, toCanon, e, Vector3.zero);
                 }
                 return pinch;
             }

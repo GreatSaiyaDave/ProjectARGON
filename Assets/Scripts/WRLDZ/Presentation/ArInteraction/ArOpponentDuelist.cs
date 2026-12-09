@@ -471,7 +471,7 @@ namespace WRLDZ.Presentation.ArInteraction
             "attack" or "good" => "attack",
             "defeat" or "hit_big" or "hit" => "defeat",
             "activate" or "draw" => "draw",
-            "reveal" or "summon_big" or "start" => "summon",
+            "reveal" or "summon" or "summon_big" or "start" => "summon",
             "turn" or "wait" => "idle",
             _ => "idle"
         };
@@ -479,12 +479,12 @@ namespace WRLDZ.Presentation.ArInteraction
         static float AnimeGestureDuration(string beat) => beat switch
         {
             "defeat" or "victory" => 4f,
-            "summon_big" or "start" => 2.4f,
-            "attack" or "good" => 1.8f,
+            "summon" or "summon_big" or "start" => 2.6f,
+            "attack" or "good" => 1.9f,
             "hit_big" => 2.2f,
             "hit" => 1.2f,
-            "activate" or "reveal" => 1.8f,
-            "draw" => 1.2f,
+            "activate" or "reveal" => 2.0f,
+            "draw" => 1.4f,
             "turn" => 1.5f,
             "wait" => 2.0f,
             _ => 1.5f
@@ -495,18 +495,20 @@ namespace WRLDZ.Presentation.ArInteraction
             // the disk arm stays on its pose (the torso carries it): the clip's own left arm lowered the open blade through the thigh
             "start" => new Gesture { Name = name, Clips = new[] { "Duel_DuelStart", "Duel_BattlePose", "Spell_Simple_Enter" }, Arms = Arms.Right },
             "turn" => new Gesture { Name = name, Clips = new[] { "Duel_Taunt", "Duel_Scheme", "Idle_Talking_Loop" }, Arms = Arms.Right, Hold_Pacer = 1.2f },
-            "activate" => new Gesture { Name = name, Clips = new[] { "Duel_Cast", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 0.6f },
-            "reveal" => new Gesture { Name = name, Clips = new[] { "Duel_Reveal", "Duel_Cast", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 0.6f },
+            // 1218: pacers track C_body raise hold (0.5–0.95 s) + palm hover — not a flash cut
+            "activate" => new Gesture { Name = name, Clips = new[] { "Duel_Cast", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 0.85f },
+            "reveal" => new Gesture { Name = name, Clips = new[] { "Duel_Reveal", "Duel_Cast", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 0.85f },
             // the disk arm holds still while the casting arm sweeps across the body: carried round with the twist, the hub
             // met the sweeping hand (Rex, Bonz)
-            "summon_big" => new Gesture { Name = name, Clips = new[] { "Duel_CastBig", "Duel_Cast", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 0.8f, Twist = 0.35f },
+            "summon" => new Gesture { Name = name, Clips = new[] { "Duel_Cast", "Duel_CastBig", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 1.0f, Twist = 0.45f },
+            "summon_big" => new Gesture { Name = name, Clips = new[] { "Duel_CastBig", "Duel_Cast", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 1.15f, Twist = 0.35f },
             // anime sprites call Play("draw"); 3D usually ReachDisk("draw") instead — keep a short reveal if asked
             "draw" => new Gesture { Name = name, Clips = new[] { "Duel_Reveal", "Duel_Cast", "Spell_Simple_Enter" }, Arms = Arms.Right, MaxWait = 0.4f },
-            "attack" => new Gesture { Name = name, Clips = new[] { "Duel_AttackCommand", "Punch_Jab" }, Arms = Arms.Right, MaxWait = 0.3f },
+            "attack" => new Gesture { Name = name, Clips = new[] { "Duel_AttackCommand", "Punch_Jab" }, Arms = Arms.Right, MaxWait = 0.3f, Hold_Pacer = 0.55f },
             "hit" => new Gesture { Name = name, Clips = new[] { "Duel_Hit", "Hit_Chest" }, Arms = Arms.None, MaxWait = 0.2f },
             "hit_big" => new Gesture { Name = name, Clips = new[] { "Duel_HitBig", "Hit_Head", "Duel_Hit" }, Arms = Arms.Right, MaxWait = 0.2f },
-            "good" => new Gesture { Name = name, Clips = new[] { "Duel_FistPump", "Spell_Simple_Shoot" }, Arms = Arms.Right },
-            "wait" => new Gesture { Name = name, Clips = new[] { "Duel_HandOnHip", "Duel_Scheme", "Idle_Talking_Loop" }, Arms = Arms.Right, MaxWait = 0.5f },
+            "good" => new Gesture { Name = name, Clips = new[] { "Duel_FistPump", "Spell_Simple_Shoot" }, Arms = Arms.Right, Hold_Pacer = 0.7f },
+            "wait" => new Gesture { Name = name, Clips = new[] { "Duel_HandOnHip", "Duel_Scheme", "Idle_Talking_Loop" }, Arms = Arms.Right, MaxWait = 0.5f, Hold_Pacer = 0.9f },
             // the disk arm stays on its pose: lifting the disk overhead drove the blade through tall anime hair
             "victory" => new Gesture { Name = name, Clips = new[] { "Duel_Victory", "Dance_Loop" }, Arms = Arms.Right, Hold = true },
             // the disk arm stays on IK (limp at the side, then on the street beside the fallen body; see Solve): released
@@ -1183,11 +1185,11 @@ namespace WRLDZ.Presentation.ArInteraction
             facing.Normalize();
             var right = Vector3.Cross(Vector3.up, facing);
             var floorY = LifeSize ? arm.pos.y - 0.95f * s : Arena != null && Arena.ArenaRoot != null ? Arena.ArenaRoot.position.y : arm.pos.y - 1.22f * s;
-            // 1216: bladed ready stance — left (disk) shoulder forward, weight slightly off the midline (anime A-frame)
-            var pos = arm.pos - facing * (0.30f * s * hs) + right * (0.14f * s * hs);
+            // 1216/1218: bladed ready + wide planted feet (C.md Kaiba/Bakura wide stance, shoulder+)
+            var pos = arm.pos - facing * (0.28f * s * hs) + right * (0.18f * s * hs);
             pos.y = floorY;
             var rot = Quaternion.LookRotation(facing, Vector3.up)
-                      * Quaternion.AngleAxis(-8f, Vector3.up);   // torso yaw: left shoulder toward opponent
+                      * Quaternion.AngleAxis(-10f, Vector3.up);   // torso yaw: left shoulder toward opponent
             var firstPlace = !_placed;
             if (!_placed) { _rootPos = pos; _rootRot = rot; _placed = true; }
             // while the right hand draws, keep the body locked to the disk arm so they read as one kit
@@ -1222,10 +1224,10 @@ namespace WRLDZ.Presentation.ArInteraction
             _haveFanRest = true;
             _fanAnchor.SetPositionAndRotation(hold, _fanRestRot);
 
-            // ---- a disk reach / right-hand draw leans the chest toward the disk a little
-            var leanW = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW * 0.85f);
+            // ---- draw leans the chest toward the disk (Joey side-front head-down over hub); keep it subtle
+            var leanW = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW * 0.55f);
             if (_chest != null && leanW > 0.001f)
-                _chest.rotation = Quaternion.AngleAxis(9f * leanW, right) * _chest.rotation;
+                _chest.rotation = Quaternion.AngleAxis(7f * leanW, right) * _chest.rotation;
 
             // ---- left arm onto the disk pose (body-owned: wrist from the left shoulder across the belly).
             // The tracker arm used to be the wrist target, so the disk floated with the stage prop while the NPC
@@ -1266,12 +1268,12 @@ namespace WRLDZ.Presentation.ArInteraction
                 leftHint = arm.pos + elbowDir * (0.30f * s * hs) - Vector3.up * (0.12f * s * hs) - facing * (0.06f * s * hs);
                 leftPos = arm.pos;
             }
-            // Present disk with the RH draw: raise + tip toward eyes (Battle City). Stronger than a tap so arms+disk
-            // read sequential with the pull — never a static prop while the right hand moves alone.
-            var lift = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW);
-            var liftDir = Vector3.up * 0.14f + facing * 0.05f + right * 0.04f;
+            // Present with RH: anime keeps the disk LOW at the belly for most draws (A.md / C.md); only tip slightly.
+            // Reach / deploy still get a fuller present. Never a static prop while the right hand moves alone.
+            var lift = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW * 0.45f);
+            var liftDir = Vector3.up * 0.07f + facing * 0.03f + right * 0.02f;
             leftPos += liftDir * (s * hs * lift) + _reachPull * _reachW;
-            var leftRot = Quaternion.AngleAxis(-18f * lift, right) * Quaternion.AngleAxis(-12f * _drawDiskW, facing) * leftTargetRot;
+            var leftRot = Quaternion.AngleAxis(-10f * lift, right) * Quaternion.AngleAxis(-6f * _drawDiskW, facing) * leftTargetRot;
             // the clip moves the torso (a lean into a cast, a stagger, a twist); the disk arm moves with it or the open blade
             // cuts through the hips. Track the chest against its idle pose and carry the disk target along by the difference.
             var bodyTurn = Quaternion.identity;
@@ -1479,9 +1481,9 @@ namespace WRLDZ.Presentation.ArInteraction
                 var sc2 = Mathf.Max(1e-4f, s * hs);
                 if (_fanAnchor.parent != _lHand) _fanAnchor.SetParent(_lHand, false);
                 var handCanon = _lHand.rotation * Quaternion.Inverse(_lFrameInv);
-                // hand-local: +Y fingers, +Z back of hand → palm −Z. Further toward tips + deeper in palm than 1212
-                // so the fan sits in the LH like a real stack, clear of the deck zone at the wrist/hub.
-                var localGrip = new Vector3(0.008f * sc2, 0.100f * sc2, -0.055f * sc2);
+                // 1218: fan at belly/hip in the left hand (C.md 2.1 #1) — toward tips, clear of hub, not raised to chin
+                // unless a thinking beat owns the arm. hand-local: +Y fingers, +Z back → palm −Z.
+                var localGrip = new Vector3(0.010f * sc2, 0.085f * sc2, -0.048f * sc2);
                 _fanAnchor.localPosition = localGrip;
                 _fanAnchor.localRotation = Quaternion.Inverse(_lHand.rotation) * Quaternion.LookRotation(facing, Vector3.up);
                 // Push clear of the live deck well if still overlapping (world-space, after parenting)
@@ -1515,10 +1517,12 @@ namespace WRLDZ.Presentation.ArInteraction
                 _fanAnchor.SetParent(transform, true);
             }
 
-            // ---- head: the hand while it works, the attack target while attacking, you otherwise
+            // ---- head: deck while drawing (Joey/C.md), card while placing (gaze drops to disk before slap), else you
             var look = you.position + Vector3.up * (0.25f * s);
             if (_reach != null && _reach.Target != null) look = _reach.Target.position;
-            else if (cardDrive && _cardHand != null && _cardHand.Held != null && !_cardHand.Drawing)
+            else if (drawing && Disk != null && Disk.TryGetDrawOriginWorldPose(out var deckLook, out _, out _))
+                look = deckLook;
+            else if (cardDrive && _cardHand != null && _cardHand.Held != null)
                 look = _cardHand.Held.transform.position;
             else if (fh != null && fh.IsBusy && ghost != null) look = ghost.position;
             else if (_current != null && _current.Name == "attack" && _engine?.ActivePresentation != null &&
