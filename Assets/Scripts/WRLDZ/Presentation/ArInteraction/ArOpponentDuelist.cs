@@ -257,6 +257,12 @@ namespace WRLDZ.Presentation.ArInteraction
             _body.DisableLocomotion();
             _body.IgnoreBodyHide = true;          // the PLAYER's body hides in duels; this one is the opponent
             _body.SetPresence(1f);
+            // 1215: sole plant eases (no tiptoe flip) + KneeSide outward bias in AvatarFootGrounding.Solve
+            if (_body.TryGetComponent<AvatarFootGrounding>(out var grounding))
+            {
+                grounding.EasePlanted = true;
+                grounding.Weight = 1f;
+            }
             _anim = _body.GetComponent<Animator>();
             if (_anim == null || !_anim.isHuman)
             {

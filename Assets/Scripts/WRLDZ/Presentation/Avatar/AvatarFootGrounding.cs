@@ -40,6 +40,21 @@ namespace WRLDZ.Presentation
 
         /// <summary>Steepest surface a sole lies on (degrees); steeper hits are treated as this slope.</summary>
         public float MaxSlope = 40f;
+        /// <summary>
+        /// 0..1: hold each planted foot's ground position where it was when the lock rose (OverworldAvatar3d drives it
+        /// to 1 through an idle-stance crossfade and eases it back, 2026-10-25): two standing clips with different
+        /// stance widths otherwise slide the feet across the floor for the whole blend.
+        /// </summary>
+        [Range(0f, 1f)] public float LockFeet;
+        Vector3 _lockL, _lockR;
+        bool _lockValid;
+
+        /// <summary>
+        /// Ease each sole's planted share instead of taking it fresh every frame (duel opponents, ArOpponentDuelist): their
+        /// clips stand on tiptoe, so a stagger that lifts a foot turned the flattened sole 60-80° in 2-3 frames. Off for the
+        /// walk, whose toe-off is as it was.
+        /// </summary>
+        public bool EasePlanted;
 
         /// <summary>Pelvis roll toward the lower foot, as a share of the feet's height difference angle (0 = none), capped at <see cref="MaxPelvisRoll"/>°.</summary>
         public float PelvisRoll = 0.4f, MaxPelvisRoll = 6f;
@@ -54,12 +69,15 @@ namespace WRLDZ.Presentation
         sealed class Leg
         {
             public Transform Upper, Lower, Foot, Toes;
+            public bool IsLeft;                 // outward knee bias: left = −body.right, right = +body.right (1215)
             public bool HasSole;
             public Vector3 SoleNormal;          // foot-local, pointing out of the sole (down when planted)
             public Vector3[] Contacts;          // foot-local sole contact points: heel, toe, toe inner, toe outer
             public float GroundRel;             // smoothed ground height above the body's floor plane (m)
             public Vector3 Normal = Vector3.up; // smoothed ground normal (world)
             public bool Primed;
+            public KneeSideState Side;          // the knee's bend side, carried from frame to frame
+            public float Planted, PlantedVel;   // how planted the sole is (1 flat on the ground, 0 as animated), eased
         }
 
         // ------------------------------------------------------------------ setup
@@ -83,10 +101,12 @@ namespace WRLDZ.Presentation
             _left.Lower = _anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
             _left.Foot = _anim.GetBoneTransform(HumanBodyBones.LeftFoot);
             _left.Toes = _anim.GetBoneTransform(HumanBodyBones.LeftToes);
+            _left.IsLeft = true;
             _right.Upper = _anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
             _right.Lower = _anim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
             _right.Foot = _anim.GetBoneTransform(HumanBodyBones.RightFoot);
             _right.Toes = _anim.GetBoneTransform(HumanBodyBones.RightToes);
+            _right.IsLeft = false;
             return _hips != null && _left.Upper && _left.Lower && _left.Foot && _right.Upper && _right.Lower && _right.Foot;
         }
 
@@ -123,6 +143,23 @@ namespace WRLDZ.Presentation
         /// stature calibration assumed the rest pose; the body is scaled up by this so "175 cm" is the standing height).
         /// </summary>
         public float StandingDrop { get; private set; }
+
+        /// <summary>
+        /// <paramref name="foot"/> laid flat on a level street from its measured sole: the rotation (the minimal turn from
+        /// <paramref name="footRot"/>, so its heading stays) and the ankle's height over the street with the deepest sole
+        /// contact on it (world units). False before the soles are measured or for a bone that is not a foot here.
+        /// (2026-11-12: a beaten duel opponent sets a raised foot down while lying.)
+        /// </summary>
+        public bool FlatSole(Transform foot, Quaternion footRot, out Quaternion flat, out float ankleHeight)
+        {
+            flat = footRot; ankleHeight = 0f;
+            var leg = foot != null && foot == _left.Foot ? _left : foot != null && foot == _right.Foot ? _right : null;
+            if (!_ready || leg == null || !leg.HasSole || leg.Contacts == null) return false;
+            flat = Quaternion.FromToRotation(footRot * leg.SoleNormal, Vector3.down) * footRot;
+            var scale = leg.Foot.lossyScale.x;   // bind-space points are in the foot's units
+            foreach (var c in leg.Contacts) ankleHeight = Mathf.Max(ankleHeight, Vector3.Dot(flat * (c * scale), Vector3.down));
+            return true;
+        }
 
         float MeasureStandingDrop()
         {
@@ -253,7 +290,7 @@ namespace WRLDZ.Presentation
         Vector3 _lastPos;
 
         /// <summary>Forget the eased ground (after a teleport: the feet must not slide up from the old height).</summary>
-        public void Reprime() { _left.Primed = _right.Primed = false; _hipsOffset = 0f; _pelvisRoll = 0f; }
+        public void Reprime() { _left.Primed = _right.Primed = false; _left.Side.Have = _right.Side.Have = false; _hipsOffset = 0f; _pelvisRoll = 0f; }
 
         void LateUpdate() => Ground(Time.deltaTime);
 
@@ -271,6 +308,15 @@ namespace WRLDZ.Presentation
             // animated pose (the Animator has written it this frame)
             Plan(_left, up, floor, out var aL, out var qL, out var tL, out var rotL);
             Plan(_right, up, floor, out var aR, out var qR, out var tR, out var rotR);
+            // a stance crossfade: the planted soles stay where they were (horizontal only; the height still follows)
+            if (LockFeet > 0.001f)
+            {
+                if (!_lockValid) { _lockL = tL; _lockR = tR; _lockValid = true; }
+                var dL = Vector3.ProjectOnPlane(_lockL - tL, up) * LockFeet;
+                var dR = Vector3.ProjectOnPlane(_lockR - tR, up) * LockFeet;
+                aL += dL; tL += dL; aR += dR; tR += dR;
+            }
+            else _lockValid = false;
 
             // hips: let the lower foot reach (a terrain lower than the animation's floor), rise a little for a higher one
             var s = Mathf.Max(0.2f, transform.lossyScale.y);
@@ -315,10 +361,24 @@ namespace WRLDZ.Presentation
             foreach (var c in leg.Contacts) lift = Mathf.Min(lift, Vector3.Dot(leg.Foot.TransformPoint(c) - floor, up));
             lift = Mathf.Max(0f, lift);
             var planted = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.025f, 0.10f, lift));
+            // (EasePlanted) a stagger lifts a foot 10 cm in 2-3 frames, and the sole turned from flat on the street to the
+            // clip's pointed foot at 25-44° a frame (defeat f3-5, hit_big f6-8; 17 DK opponents, motion harness 2026-11-10).
+            // Eased (~0.3 s to let go, ~0.2 s to plant) and at most 2.5 shares a second: the flat-to-pointed turn (~78°)
+            // goes at <= ~6.5° a frame (at 0.09 / 0.05 s it still went 16-26° a frame and lifted the ankle 6 cm in one,
+            // hit f8-13; motion triage 2026-11-11).
+            if (!leg.Primed || !EasePlanted) { leg.Planted = planted; leg.PlantedVel = 0f; }
+            else
+            {
+                leg.Planted = Mathf.Clamp01(Mathf.SmoothDamp(leg.Planted, planted, ref leg.PlantedVel, planted < leg.Planted ? 0.16f : 0.10f, 2.5f, _dt));
+                planted = leg.Planted;
+            }
             // a standing clip's toe contact is never exact (the tiptoe rest pose leaves it 1-2 cm up): the first 2 cm are
             // not a lift, a swing's 5-15 cm are
             var s0 = Mathf.Max(0.2f, transform.lossyScale.y);
-            lift = Mathf.Max(0f, lift - 0.02f * s0);
+            // (EasePlanted) eased out of the dead zone over its next 2 cm: cut at 2 cm, the clip's own lift came through all
+            // at once as a stagger cleared it (~3 cm of a 6-12 cm one-frame ankle rise, hit f9-10)
+            var dz = lift - 0.02f * s0;
+            lift = !EasePlanted ? Mathf.Max(0f, dz) : dz <= 0f ? 0f : dz < 0.02f * s0 ? dz * dz / (0.04f * s0) : dz - 0.01f * s0;
 
             // the surface under the foot (an AR plane or scanned mesh, the map's ground, a table, a step); with nothing
             // there, the body's own floor plane. Only the height and the normal are eased (so a scanned mesh never makes
@@ -363,6 +423,81 @@ namespace WRLDZ.Presentation
             return found;
         }
 
+        /// <summary>A leg's knee side carried from frame to frame by <see cref="KneeSide"/> (in the frame's own space).</summary>
+        public struct KneeSideState { public Vector3 Local, Vel; public bool Have; }
+
+        /// <summary>Most the solved knee moves sideways as its side turns, in leg lengths a second.</summary>
+        const float KneeSideSpeed = 1f;
+
+        /// <summary>
+        /// The direction a leg's knee bends out from the hip-ankle line when two-bone IK puts the ankle at
+        /// <paramref name="target"/> (unit, perpendicular to that line). The clips' foot IK leaves most stances dead straight,
+        /// where the animated knee's side is noise, and a knee our IK bends further (a held foot, the hips sunk to reach the
+        /// ground) magnifies that noise: the clip's side swinging 55° at a 4 cm bend threw the solved knee 20-40 cm in a frame,
+        /// and a straight leg's stale side bent knees backwards for 20 frames (17 DK opponents, motion harness 2026-11-10).
+        /// So the side is carried in <paramref name="frame"/>'s space and follows the animated knee only as far as it is clearly
+        /// bent (2-6 % of the leg's length), it turns at most <see cref="KneeSideSpeed"/> leg lengths a second at the solved
+        /// knee (eased, so it never starts or stops in a frame), and it never points behind the leg (the clips never do).
+        /// Where the target is the animated ankle itself (an IK easing off, a foot the clip owns) the animated knee's own side
+        /// is used, carried only as the target moves away (0.5-4 % of the leg): carried there too, the leg sat off the clip's
+        /// and snapped back as the defeat let the grounding go (knees 14-17 cm in a frame, defeat f9-11, 2026-11-11).
+        /// </summary>
+        public static Vector3 KneeSide(ref KneeSideState st, Transform frame, Vector3 hip, Vector3 animKnee, Vector3 animAnkle,
+            Vector3 target, float upperLen, float lowerLen, Vector3 forward, float dt)
+        {
+            var line = target - hip;
+            if (line.sqrMagnitude < 1e-10f) line = animAnkle - hip;
+            var ln = line.sqrMagnitude > 1e-10f ? line.normalized : -frame.up;
+            Vector3 Across(Vector3 v) => Vector3.ProjectOnPlane(v, ln);
+            var fwd = Across(forward);
+            if (fwd.sqrMagnitude < 1e-8f) fwd = Across(frame.up);   // a leg along the body's forward (a kick): up
+            if (fwd.sqrMagnitude < 1e-8f) fwd = Vector3.Cross(ln, frame.right);
+            fwd.Normalize();
+            Vector3 Unit(Vector3 v, Vector3 fallback) { var p = Across(v); return p.sqrMagnitude > 1e-10f ? p.normalized : fallback; }
+
+            var len = Mathf.Max(1e-5f, upperLen + lowerLen);
+            var animLine = animAnkle - hip;
+            var animBend = animLine.sqrMagnitude > 1e-10f ? Vector3.ProjectOnPlane(animKnee - hip, animLine) : Vector3.zero;
+            var clear = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.06f, animBend.magnitude / len));
+            var prev = st.Have && frame != null ? Unit(frame.rotation * st.Local, fwd) : fwd;
+            var want = clear > 0f ? Vector3.Slerp(prev, Unit(animBend, prev), clear) : prev;
+            want = Forwardish(Unit(want, prev), fwd);
+
+            Vector3 side;
+            if (!st.Have || dt <= 0f || frame == null) { side = want; st.Vel = Vector3.zero; }
+            else
+            {
+                // how far the solved knee stands off the line: it moves that far times the side's turn (radians)
+                var d = Mathf.Clamp(line.magnitude, Mathf.Abs(upperLen - lowerLen) + 1e-4f, len * 0.999f);
+                var along = (upperLen * upperLen - lowerLen * lowerLen + d * d) / (2f * d);
+                var h = Mathf.Sqrt(Mathf.Max(0f, upperLen * upperLen - along * along));
+                var maxRate = KneeSideSpeed * len / Mathf.Max(h, 0.04f * len);
+                var vel = frame.rotation * st.Vel;
+                side = Vector3.SmoothDamp(prev, want, ref vel, 0.06f, maxRate, dt);
+                side = Forwardish(Unit(side, want), fwd);
+                st.Vel = Quaternion.Inverse(frame.rotation) * vel;
+            }
+            if (frame != null) { st.Local = Quaternion.Inverse(frame.rotation) * side; st.Have = true; }
+            // (as far as the animated knee is clearly bent: on a near-straight leg its side is noise, and a step taken off it
+            // swapped that noise for the carried side as the foot moved, the knee 7-20 cm a frame, taunt f9-10 /
+            // f61-64; turned about the leg's own line, never across it)
+            var trust = (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.005f, 0.04f, (target - animAnkle).magnitude / len))) * clear;
+            if (trust <= 0f) return side;
+            var toAnim = Vector3.SignedAngle(side, Unit(animBend, side), ln);
+            return Quaternion.AngleAxis(toAnim * trust, ln) * side;
+        }
+
+        /// <summary>The side turned forward until it is at most ~84° off <paramref name="fwd"/> (both perpendicular to the leg).</summary>
+        static Vector3 Forwardish(Vector3 side, Vector3 fwd)
+        {
+            const float minDot = 0.1f;
+            var d = Vector3.Dot(side, fwd);
+            if (d >= minDot) return side;
+            var perp = side - fwd * d;
+            if (perp.sqrMagnitude < 1e-8f) return fwd;
+            return (fwd * minDot + perp.normalized * Mathf.Sqrt(1f - minDot * minDot)).normalized;
+        }
+
         /// <summary>Two-bone IK: the ankle to <paramref name="target"/>, the knee kept in the animation's bend plane.</summary>
         void Solve(Leg leg, Vector3 target, Quaternion footRot)
         {
@@ -373,10 +508,11 @@ namespace WRLDZ.Presentation
             var toT = target - aPos;
             var len = Mathf.Clamp(toT.magnitude, Mathf.Abs(ab - bc) + 1e-4f, (ab + bc) * 0.9995f);
             var dir = toT.sqrMagnitude > 1e-10f ? toT.normalized : (cPos - aPos).normalized;
-            // the knee's side: the animated knee's offset from the hip→ankle line (forward of the leg when it is straight)
-            var bend = (bPos - aPos) - dir * Vector3.Dot(bPos - aPos, dir);
-            if (bend.sqrMagnitude < 1e-8f) bend = Vector3.ProjectOnPlane(transform.forward, dir);   // a dead-straight leg bends forward
-            bend.Normalize();
+            // preferred bend: body-forward blended slightly outward so planted stance never reads knock-kneed (1215).
+            // A near-straight clip's medial knee noise + hip drop used to bend both knees inward.
+            var outward = leg.IsLeft ? -transform.right : transform.right;
+            var preferred = (transform.forward + outward * 0.55f).normalized;
+            var bend = KneeSide(ref leg.Side, transform, aPos, bPos, cPos, target, ab, bc, preferred, _dt);
             var cosA = Mathf.Clamp((ab * ab + len * len - bc * bc) / (2f * ab * len), -1f, 1f);
             var sinA = Mathf.Sqrt(1f - cosA * cosA);
             var knee = aPos + dir * (cosA * ab) + bend * (sinA * ab);

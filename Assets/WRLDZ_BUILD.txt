@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1214
+DRAW-HAND-DISK-1215
 
-Opponent disk 1214: kit parented to left forearm cradle — no lag/float/detach as the arm moves.
-Keeps 1213 RH→LH seat + LH deck clearance; 1212 top-press/slide/couple.
-If this file still says 1213 or older, Hub opened an old folder — re-run get_latest.
+Opponent stance 1215: KneeSide + outward knee bias — legs read straight/natural, no knock-knees.
+Keeps 1214 forearm disk cradle; 1213 RH→LH seat; 1212 top-press/slide/couple.
+If this file still says 1214 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.
