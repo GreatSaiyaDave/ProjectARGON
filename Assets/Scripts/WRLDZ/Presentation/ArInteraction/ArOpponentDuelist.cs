@@ -417,8 +417,8 @@ namespace WRLDZ.Presentation.ArInteraction
         /// <summary>Map duel beats to 2D anime gesture overlay names (used when _usingAnime is true).</summary>
         static string BeatToAnimeGesture(string beat) => beat switch
         {
-            // no dedicated victory sprite yet — attack reads as the triumphant command pose
-            "attack" or "good" or "victory" => "attack",
+            "victory" => "victory",
+            "attack" or "good" => "attack",
             "defeat" or "hit_big" or "hit" => "defeat",
             "activate" or "draw" => "draw",
             "reveal" or "summon_big" or "start" => "summon",

@@ -237,7 +237,7 @@ namespace WRLDZ.Presentation.Avatar
             if (beat == "defeat" || beat == "victory") return 3;
             return gestureName switch
             {
-                "defeat" => 3,
+                "defeat" or "victory" => 3,
                 "attack" or "summon" => 2,
                 "draw" => 1,
                 _ => 0
@@ -265,22 +265,46 @@ namespace WRLDZ.Presentation.Avatar
         {
             if (_material == null || _set == null) return;
             if (IsGesturing && !interrupt && priority <= _gesturePriority) return;
-            var name = "";
-            switch (gestureName)
-            {
-                case "draw": name = _set.gestures.draw; break;
-                case "summon": name = _set.gestures.summon; break;
-                case "attack": name = _set.gestures.attack; break;
-                case "defeat": name = _set.gestures.defeat; break;
-                case "idle": name = _set.gestures.idle; break;
-            }
-            if (string.IsNullOrEmpty(name)) return;
-            var path = QuadPref + _set.id + "/gesture_" + name;
-            var tex = Resources.Load<Texture2D>(path);
+            var tex = LoadGestureTexture(gestureName);
             if (tex == null) return;
             if (_gestureCo != null) StopCoroutine(_gestureCo);
             _gesturePriority = priority;
             _gestureCo = StartCoroutine(PlayGestureRoutine(tex, duration));
+        }
+
+        /// <summary>
+        /// Resolve a gesture slot to a texture. Victory falls back to attack when the cutout is missing;
+        /// other slots fall back to idle so a sparse set still animates.
+        /// </summary>
+        Texture2D LoadGestureTexture(string gestureName)
+        {
+            string Slot(string key) => key switch
+            {
+                "draw" => _set.gestures.draw,
+                "summon" => _set.gestures.summon,
+                "attack" => _set.gestures.attack,
+                "defeat" => _set.gestures.defeat,
+                "victory" => string.IsNullOrEmpty(_set.gestures.victory) ? "victory" : _set.gestures.victory,
+                "idle" => _set.gestures.idle,
+                _ => ""
+            };
+            var chain = gestureName switch
+            {
+                "victory" => new[] { "victory", "attack", "idle" },
+                "attack" => new[] { "attack", "idle" },
+                "summon" => new[] { "summon", "attack", "idle" },
+                "draw" => new[] { "draw", "idle" },
+                "defeat" => new[] { "defeat", "idle" },
+                _ => new[] { gestureName, "idle" }
+            };
+            foreach (var key in chain)
+            {
+                var name = Slot(key);
+                if (string.IsNullOrEmpty(name)) name = key;
+                var tex = Resources.Load<Texture2D>(QuadPref + _set.id + "/gesture_" + name);
+                if (tex != null) return tex;
+            }
+            return null;
         }
 
         System.Collections.IEnumerator PlayGestureRoutine(Texture2D gestureTex, float duration)

@@ -195,6 +195,9 @@ leaves `_body` null and returns before `ReadBones()` / `Disk.ExternalPose`.
   own `LateUpdate` and the stage framing use.
 - The opponent's card fan needs nothing: `ArHandVolume.PlaceVolume` falls back to the tracker's opponent torso when
   `AnchorOverride` is unset.
+- **Gesture cutouts (2026-12-09, stamp `ANIME-GESTURE-1209`):** `Play("victory"/…)` routes to `gesture_victory.png`
+  (anime-frame rembg cutouts from the owner PC episode bank). Missing victory falls back to attack.
+
 
 ### Pre-duel deploy cinematic (2026-09-29) — `PreDuelCinematic` step 1, ~5 s
 Replaces the old "both disks swing open together" step. The opponent goes first (a disk hanging in front of your face

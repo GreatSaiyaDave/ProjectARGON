@@ -1,0 +1,277 @@
+{
+ "id": "mai_fist_raise",
+ "source": "S1E12 Trial By Red-Eyes (\"Trial By Red-Eyes ｜ Yu-Gi-Oh Season 1 Episode 12.mp4\") t=264.556-267.267: cut-in n007 (264.556) on Mai at the edge of the field watching Joey vs Rex, waist-up 3/4 (camera at her front-left), her RIGHT hand on her hip, her LEFT arm raised with a clenched fist, shouting. The arm PUMPS three times on a one-second cycle (24 native frames, the same five drawings P0..P4 reused, tools/armtrack.py): up P0 n007-n009 -> P1 n010 -> P2 n013 -> P3 n015 -> P4 n019-n020 (265.057-265.140) -> P3 n021 -> P2 n025 -> P1 n028 -> P0 n031-n032 (265.557-265.640) -> ... P4 n043-n044 (266.058-266.141) -> ... P0 n055-n056 (266.558-266.641) -> ... P4 n067-n068 (267.058-267.142) -> P3 n069-n071; cut to Rex n072 (267.267). Spacing slow at both ends (elbow height by drawing 213/202/183/155/142 px = 0/.16/.42/.82/1 of the stroke at 0/.25/.54/.79/1 of its time: an ease in-out), so each stroke is one ease-3 segment between the two extremes, keyed at the middle of the extreme drawing's hold. The body follows a little (head 4-5 px up and her left collar 12 px up at P4, hips still: tools/patchshift.py): not keyed. The cycle never holds (no still pose in the shot). LEFT arm in the anime, mirrored onto the free right arm (the game's left forearm carries the disk and the card fan); her right hand on her hip in the anime is not shown. Head and chest not keyed (her head stays turned toward the duel the whole shot, only the mouth moves; the game's gaze is the player). The candidate note's 'small pump then held' was wrong: the native frames show three full pumps. Game-side: the rise from rest into the first drawing (t 0 -> 0.50: the shot cuts in with the fist already up), and after the cut (t 3.149) the down stroke finished to P0 (3.467) and the cross-fade home (4.00). Key t = anime pts - 264.118, rounded down to the game's 30 fps frame (13-15 ms).",
+ "keys": [
+  {
+   "t": 0.0,
+   "hand": [
+    0.044,
+    -0.38,
+    0.133
+   ],
+   "elbow": [
+    0.089,
+    -0.248,
+    0.001
+   ],
+   "fingers": [
+    0.0,
+    -0.981,
+    0.196
+   ],
+   "back": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "fist": 0.2,
+   "pinch": 0.0,
+   "point": 0.0,
+   "head": [
+    0,
+    0,
+    0
+   ],
+   "lean": [
+    0,
+    0,
+    0
+   ],
+   "source": "rest (game-side: the shot cuts in with the fist already up)"
+  },
+  {
+   "t": 0.5,
+   "hand": [
+    0.281,
+    0.185,
+    0.0
+   ],
+   "elbow": [
+    0.264,
+    -0.006,
+    0.0
+   ],
+   "fingers": [
+    0.087,
+    0.996,
+    0.0
+   ],
+   "back": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "fist": 1.0,
+   "ease": 3,
+   "settle": 0,
+   "arc": 0.0,
+   "source": "tracks/mai/work/e12n/f007.jpg n007 264.556 (cut-in; P0 held n007-n009 to 264.681, keyed at the hold's middle 264.618): P0, the low drawing: fist (skin centroid px 460,62) at her forehead (eyes y ~110, chin ~170 at x 275-320), elbow bent about 80-90 deg with the forearm near vertical (5 deg out in the frame), the elbow out at her side at chest/shoulder height (forearm's lowest point px 468,213; shoulder joint ~370-380,175-180: upper arm ~16 deg below horizontal FROM HER RAISED SHOULDER, the anime lifts her left collar with the arm, patchshift collar -12 px at P4), curled fingers + thumb toward the camera (her front). On the rig (wrist y 0.185, knuckles ~0.30) the forearm stands upright on an elbow at shoulder height, not below it as drawn: the rig's shoulder joint sits about one eye-to-chin unit lower against her face than the anime's (eye render r3r f015: eyes y ~154, chin ~179, RightUpperArm projected at y 205, 2.0 units below the eyes; the anime's joint ~175-180 is 1.1-1.2 units below its eyes y ~110-118, chin ~170: it draws the shoulder at chin height and lifts the collar with the arm, while the rig's joint stays, shoulder_lift 0); the forearm + fist measure about the same against the face (rig ~2.7 units elbow joint to fist centre, anime 2.3-2.7), so with the forearm upright an elbow 6-7 cm below the shoulder joint (the drawing's in-frame slope) would bring the fist centre down to about her eyes (eye-to-chin ~0.10 m on the rig at that depth). Even so the rig's fist centre ends ~0.6 eye-to-chin units above her eyes (glove centre y ~140) against the anime's ~0.8-0.9 (fist px 37-100, centroid y 62): about 3 cm lower, the price of keeping the elbow at shoulder height (compare_mai_fist_raise.jpg); game-side rise from rest over 0.50 s (not in the shot)"
+  },
+  {
+   "t": 0.967,
+   "hand": [
+    0.336,
+    0.277,
+    0.0
+   ],
+   "elbow": [
+    0.24,
+    0.111,
+    0.0
+   ],
+   "fingers": [
+    0.5,
+    0.866,
+    0.0
+   ],
+   "back": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "fist": 1.0,
+   "ease": 3,
+   "settle": 0,
+   "arc": 0.0,
+   "source": "tracks/mai/work/e12n/f019.jpg n019 265.057 (P4 held n019-n020 to 265.140, middle 265.098; in-betweens P1 f010 264.681, P2 f013 264.806, P3 f015 264.890): P4, the extended drawing: the arm thrown up and out, fist past the frame top above her head (visible fist centroid px 529,22, top cut at y 0), forearm 29 deg out from vertical in the frame (~38 deg if it lies in her side plane: the camera is ~45 deg to her front-left, the upper arm is foreshortened to 103 px against a 115 px forearm), elbow up to px 477,142 (above the shoulder joint ~370-380,175-180: the upper arm rises ~19 deg in the frame), elbow open ~140-150 deg; her left collar rises 12 px and her head 4-5 px with it (not keyed: the rig's clavicle stays, shoulder_lift 0). On the rig: wrist [0.336,0.277,0] at 95% reach, forearm 30 deg out (its in-frame height, 97 px against 111 px at P0, gives ~30 deg in 3D, so it is not wholly in her side plane), upper arm ~25 deg up"
+  },
+  {
+   "t": 1.467,
+   "hand": [
+    0.281,
+    0.185,
+    0.0
+   ],
+   "elbow": [
+    0.264,
+    -0.006,
+    0.0
+   ],
+   "fingers": [
+    0.087,
+    0.996,
+    0.0
+   ],
+   "back": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "fist": 1.0,
+   "ease": 3,
+   "settle": 0,
+   "arc": 0.0,
+   "source": "tracks/mai/work/e12n/f031.jpg n031 265.557 (P0 held n031-n032 to 265.640, middle 265.599; in-betweens P3 f021 265.140, P2 f025 265.307, P1 f028 265.432): P0 again (the same drawing as n007)"
+  },
+  {
+   "t": 1.967,
+   "hand": [
+    0.336,
+    0.277,
+    0.0
+   ],
+   "elbow": [
+    0.24,
+    0.111,
+    0.0
+   ],
+   "fingers": [
+    0.5,
+    0.866,
+    0.0
+   ],
+   "back": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "fist": 1.0,
+   "ease": 3,
+   "settle": 0,
+   "arc": 0.0,
+   "source": "tracks/mai/work/e12n/f043.jpg n043 266.058 (P4 held n043-n044 to 266.141, middle 266.099; in-betweens P1 f033 265.640, P2 f037 265.807, P3 f040 265.932): P4 again"
+  },
+  {
+   "t": 2.467,
+   "hand": [
+    0.281,
+    0.185,
+    0.0
+   ],
+   "elbow": [
+    0.264,
+    -0.006,
+    0.0
+   ],
+   "fingers": [
+    0.087,
+    0.996,
+    0.0
+   ],
+   "back": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "fist": 1.0,
+   "ease": 3,
+   "settle": 0,
+   "arc": 0.0,
+   "source": "tracks/mai/work/e12n/f055.jpg n055 266.558 (P0 held n055-n056 to 266.641, middle 266.600; in-betweens P3 f045 266.141, P2 f048 266.266, P1 f052 266.433): P0 again"
+  },
+  {
+   "t": 2.967,
+   "hand": [
+    0.336,
+    0.277,
+    0.0
+   ],
+   "elbow": [
+    0.24,
+    0.111,
+    0.0
+   ],
+   "fingers": [
+    0.5,
+    0.866,
+    0.0
+   ],
+   "back": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "fist": 1.0,
+   "ease": 3,
+   "settle": 0,
+   "arc": 0.0,
+   "source": "tracks/mai/work/e12n/f067.jpg n067 267.058 (P4 held n067-n068 to 267.142, middle 267.100; in-betweens P1 f057 266.641, P2 f060 266.767, P3 f063 266.892): P4 the third time"
+  },
+  {
+   "t": 3.467,
+   "hand": [
+    0.281,
+    0.185,
+    0.0
+   ],
+   "elbow": [
+    0.264,
+    -0.006,
+    0.0
+   ],
+   "fingers": [
+    0.087,
+    0.996,
+    0.0
+   ],
+   "back": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "fist": 1.0,
+   "ease": 3,
+   "settle": 0,
+   "arc": 0.0,
+   "source": "game-side after the cut: the last drawing tracks/mai/work/e12n/f069.jpg n069-n071 (267.142-267.225, P3) starts the down stroke; cut to Rex n072 267.267 (t 3.149); the stroke is finished to P0 at the cycle's own time (267.600) so the arm goes home from P0"
+  },
+  {
+   "t": 4.0,
+   "hand": [
+    0.044,
+    -0.38,
+    0.133
+   ],
+   "elbow": [
+    0.089,
+    -0.248,
+    0.001
+   ],
+   "fingers": [
+    0.0,
+    -0.981,
+    0.196
+   ],
+   "back": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "fist": 0.2,
+   "pinch": 0.0,
+   "point": 0.0,
+   "head": [
+    0,
+    0,
+    0
+   ],
+   "lean": [
+    0,
+    0,
+    0
+   ],
+   "ease": 3,
+   "source": "game-side: back to rest (not in the anime)"
+  }
+ ]
+}

@@ -1,5 +1,5 @@
-CLEAN-1209
+ANIME-GESTURE-1209
 
-Opponent NPC duelist animation beats (3D clip fallbacks + 2D anime gestures).
+Anime-frame victory / attack cutouts for 2D AnimeCharacterActor (owner PC episode bank).
 If this file is missing, Hub opened an old folder.
 See GET_THE_GAME.txt at the repo root.

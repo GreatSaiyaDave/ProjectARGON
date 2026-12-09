@@ -29,6 +29,7 @@ AnimeCharacters/
 │   ├── gesture_summon.png
 │   ├── gesture_attack.png
 │   ├── gesture_defeat.png
+│   ├── gesture_victory.png
 │   └── gesture_idle.png
 └── README.md
 ```
@@ -64,6 +65,7 @@ Gesture overlays are composited on top of the base angle sprite to convey action
 | `gesture_summon.png` | Summoning a monster |
 | `gesture_attack.png` | Attacking / battle stance |
 | `gesture_defeat.png` | Defeated / knocked down pose |
+| `gesture_victory.png` | Triumph pose (anime-frame cutout when authored) |
 | `gesture_idle.png` | Idle / waiting pose |
 
 ## Guidelines
@@ -133,10 +135,12 @@ Duel beats from `ArOpponentDuelist.Play()` map to anime gestures:
 
 | Duel Beat | Anime Gesture |
 |-----------|--------------|
-| `attack` | attack |
-| `defeat` | defeat |
-| `hit_big` | defeat |
-| `activate` | draw |
-| `reveal` | summon |
-| `summon_big` | summon |
-| `start`, `turn`, `hit`, `wait`, `victory` | idle |
+| `attack`, `good` | attack |
+| `victory` | victory (falls back to attack if missing) |
+| `defeat`, `hit`, `hit_big` | defeat |
+| `activate`, `draw` | draw |
+| `reveal`, `summon_big`, `start` | summon |
+| `turn`, `wait` | idle |
+
+Rebuild gesture cutouts from the owner's local anime-1123 frame bank:
+`image-to-3dlab/.venv/bin/python Tools/avatar/build_anime_gesture_cutouts.py`.

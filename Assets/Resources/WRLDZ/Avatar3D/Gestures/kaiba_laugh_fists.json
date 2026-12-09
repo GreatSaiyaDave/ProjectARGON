@@ -1,0 +1,127 @@
+{
+ "id": "kaiba_laugh_fists",
+ "source": "S1E23 Face Off, Part 2 (\"Face Off, Part 2 ｜ Yu-Gi-Oh Season 1 Episode 23.mp4\") t=670.917-676.667: full-body extreme low angle against the storm sky, Kaiba laughing, both fists up. Frames: anime-1123/candidates/kaiba_e23_670/fNNN.jpg (12 fps, t in its meta.json) and tracks/kaiba/work/e23_675/fNNN.jpg (12 fps from 675.5; f015 = 676.667 is the last frame of the shot). One static drawing for the whole shot (the camera pulls back f024-f026). Reviewer re-measure (tracks/kaiba/review/work/lf_f024_arm.jpg, f024 native px at 5x): right shoulder joint ~(256,140), elbow ~(208,209), cuff/wrist ~(166,164), fist centre ~(146,134); the upper arm is 84 px = the rig's 0.26 m (323 px/m; the coat-shoulder width 120 px gives 343 px/m): upper arm down-out about 55 deg below horizontal (f049: 44 deg), forearm up and OUT about 47 deg above horizontal, wrist 0.28 m out and 0.07 m under the shoulder joint, fist centre 0.34 m out at about shoulder-joint height, beside and below the chin; the author's 17 deg upper arm and wrist above the shoulder were not what f024/f049 show. Fist: curled fingers (palm side) toward the camera. Depth is not measurable in a frontal shot: the forearm is drawn 61.5 px against the 68 px its 0.21 m would give, so it leans about 25 deg out of the picture plane; forward (wrist z +0.06) is assumed. Head thrown far back, mouth wide open to the sky, the underside of the jaw showing, the eyes hidden (f024). Both fists are up in the anime; only the free right arm is traced (the LEFT forearm holds the disk and the fan: its fist out at chest height is not used). Game-side: the anime cuts in on the pose (no motion into it), so the rise from rest over 0.30 s and the return over 0.60 s after the cut are the game's. The head key is ADDED to the game gaze, which bows Kaiba's head to the player: head 0 reads as Kaiba looking down at the player and -30 (the author's value) as level at him (review renders v1/l30_f060 and v1/lf_f060, eye view); -60 turns the face up past level so that from the player's eye the underside of the jaw shows and the eyes are mostly hidden, as in f024 (v1/l60_f060). The exact angle is not measurable in the extreme low angle; -60 is the smallest probed value that reads as thrown back. Chest lean is not measurable from the low angle and stays 0. Known render limits (review/work/cuff_variants.jpg): the long coat sleeve's cuff overlaps the base of the raised fist; it does so in the author's version and in every wrist/twist/fist variant tried (the model's sleeve, not changed); the face cannot open its mouth (appearance). t = key t + 670.917 (f024, the cut-in).",
+ "keys": [
+  {
+   "t": 0.0,
+   "source": "rest; f023 (t=670.833) is the previous shot (Tea)",
+   "hand": [
+    0.17,
+    -0.3,
+    0.0
+   ],
+   "elbow": [
+    0.24,
+    -0.1,
+    -0.08
+   ],
+   "fingers": [
+    0,
+    -1,
+    0.2
+   ],
+   "back": [
+    1,
+    0,
+    0
+   ],
+   "fist": 0.2,
+   "pinch": 0.2,
+   "head": [
+    0,
+    0,
+    0
+   ],
+   "lean": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "t": 0.3,
+   "source": "f024 (t=670.917, cut-in; native 5x lf_f024_arm.jpg) / f049 (t=673.000): wrist 0.28 out, 0.07 under the shoulder joint, the forearm up-out from an elbow low at his side (upper arm about 55 deg below horizontal), fist at shoulder-joint height out beside the head, palm side forward; head thrown back laughing (f024: jaw underside, eyes hidden; chin up 60 on the gaze); game-side rise 0-0.30 s",
+   "hand": [
+    0.28,
+    -0.07,
+    0.06
+   ],
+   "elbow": [
+    0.15,
+    -0.21,
+    0.0
+   ],
+   "fingers": [
+    0.55,
+    0.83,
+    0.1
+   ],
+   "back": [
+    0.3,
+    -0.15,
+    -0.94
+   ],
+   "fist": 1,
+   "pinch": 0,
+   "head": [
+    0,
+    -60,
+    0
+   ],
+   "lean": [
+    0,
+    0,
+    0
+   ],
+   "ease": 3,
+   "settle": 0
+  },
+  {
+   "t": 5.75,
+   "source": "e23_675 f015 (t=676.667): the same static drawing held to the end of the shot (cut to the close-up at 676.75)",
+   "hand": [
+    0.28,
+    -0.07,
+    0.06
+   ],
+   "ease": 0
+  },
+  {
+   "t": 6.35,
+   "source": "game-side return to rest",
+   "ease": 3,
+   "hand": [
+    0.17,
+    -0.3,
+    0.0
+   ],
+   "elbow": [
+    0.24,
+    -0.1,
+    -0.08
+   ],
+   "fingers": [
+    0,
+    -1,
+    0.2
+   ],
+   "back": [
+    1,
+    0,
+    0
+   ],
+   "fist": 0.2,
+   "pinch": 0.2,
+   "head": [
+    0,
+    0,
+    0
+   ],
+   "lean": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}
