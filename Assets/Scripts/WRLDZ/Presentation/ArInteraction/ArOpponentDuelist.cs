@@ -27,7 +27,7 @@ namespace WRLDZ.Presentation.ArInteraction
     /// Runs after the hand volume and the disk (execution order) so it reads this frame's choreography.
     /// </summary>
     [DefaultExecutionOrder(650)]   // after ArHandVolume (600): the fan sits on this frame's hand and the IK reads this frame's wrist pivot
-    public sealed class ArOpponentDuelist : MonoBehaviour
+    public sealed partial class ArOpponentDuelist : MonoBehaviour
     {
         const string DuelClipsRes = "WRLDZ/Avatar3D/ArgonClips_Duel";
         const string UalClipsRes = "WRLDZ/Avatar3D/ArgonClips_UAL";
@@ -1268,12 +1268,12 @@ namespace WRLDZ.Presentation.ArInteraction
                 leftHint = arm.pos + elbowDir * (0.30f * s * hs) - Vector3.up * (0.12f * s * hs) - facing * (0.06f * s * hs);
                 leftPos = arm.pos;
             }
-            // Present with RH: anime keeps the disk LOW at the belly for most draws (A.md / C.md); only tip slightly.
-            // Reach / deploy still get a fuller present. Never a static prop while the right hand moves alone.
-            var lift = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW * 0.45f);
-            var liftDir = Vector3.up * 0.07f + facing * 0.03f + right * 0.02f;
+            // The disk arm presents the well as the right hand arrives, then settles as the card
+            // joins the left palm. The kit stays on the forearm (1219 world-follow); this only moves the arm.
+            var lift = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW * 0.92f);
+            var liftDir = Vector3.up * 0.06f + facing * 0.045f;
             leftPos += liftDir * (s * hs * lift) + _reachPull * _reachW;
-            var leftRot = Quaternion.AngleAxis(-10f * lift, right) * Quaternion.AngleAxis(-6f * _drawDiskW, facing) * leftTargetRot;
+            var leftRot = Quaternion.AngleAxis(-14f * lift, right) * Quaternion.AngleAxis(-8f * _drawDiskW, facing) * leftTargetRot;
             // the clip moves the torso (a lean into a cast, a stagger, a twist); the disk arm moves with it or the open blade
             // cuts through the hips. Track the chest against its idle pose and carry the disk target along by the difference.
             var bodyTurn = Quaternion.identity;
@@ -1406,6 +1406,18 @@ namespace WRLDZ.Presentation.ArInteraction
                 _npcDisk.Tick(_lFore, _lHand, holdFan ? diskCanon : _lHand.rotation * Quaternion.Inverse(_lFrameInv), dt);
             // ---- and never through the street: lying after a defeat, the disk rests on it
             KeepDiskAboveStreet(floorY, s, leftPos, leftHint, leftRot, dt);
+
+            // The draw samples the fan rest for its slide sign and its look. The chest fallback
+            // written at the start of the solve pointed that sign back toward the elbow, so the
+            // fingers slid into the arm instead of out of the well. Aim at this frame's left palm.
+            if (holdFan && _lHand != null)
+            {
+                var scAim = Mathf.Max(1e-4f, s * hs);
+                var palmRot = _lHand.rotation * Quaternion.Inverse(_lFrameInv);
+                _fanRestPos = _lHand.position + palmRot * (new Vector3(0.010f, 0.085f, -0.048f) * scAim);
+                _fanRestRot = Quaternion.LookRotation(facing, Vector3.up);
+                _haveFanRest = true;
+            }
 
             // ---- right hand onto the card choreography (or the fan onto the hand during a gesture)
             var fh = Hand != null ? Hand.FloatingHand : null;

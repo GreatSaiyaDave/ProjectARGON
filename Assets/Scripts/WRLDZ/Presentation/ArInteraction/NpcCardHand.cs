@@ -195,8 +195,11 @@ namespace WRLDZ.Presentation.ArInteraction
             if (deck == null || !deck.TryGetDrawOriginWorldPose(out var origin, out var originR, out _)) return false;
             card.BeginHandDraw();
             deck.ReserveDraw();
-            DeckTopPress(origin, originR, 1f, Vector3.forward, out var pressPinch, out _, out var slideDir, out var deckUp);
-            var slideEnd = pressPinch + slideDir * DrawSlideM + deckUp * 0.01f;
+            var queued = MeasureDrawWell(origin, originR, Vector3.forward, origin, false, 1f);
+            var pressPinch = queued.Press;
+            var slideDir = queued.SlideDir;
+            var deckUp = queued.DeckUp;
+            var slideEnd = queued.SlideEnd;
             Debug.Log(
                 $"[WRLDZ AR] {WRLDZ.Core.WrldzBuild.Stamp} path=NpcCardHand.DrawTopSlide " +
                 $"start={origin:F3} press={pressPinch:F3} slideEnd={slideEnd:F3} " +
@@ -275,11 +278,25 @@ namespace WRLDZ.Presentation.ArInteraction
             wrist = pinchTarget - canonRot * (aimLive ? _pinchLive : _pinchInCanon);
             _pushWrist = wrist;
             _pushWristOk = _job.SlotPush && _job.Grabbed;
-            // a take from the left fan crosses the body. A low elbow puts the forearm through the chest.
-            var across = _hand != null
-                ? Mathf.Clamp01(-Vector3.Dot(pinchTarget - _hand.position, right) / Mathf.Max(0.08f, 0.22f * sc))
-                : 0f;
-            hint = wrist + right * (0.28f * sc) + Vector3.up * ((-0.18f + 0.10f * across) * sc) - facing * (0.08f * sc);
+            if (_job.Kind == Kind.Draw)
+            {
+                // On the well the elbow stays out, forward, and above the plate so the hand
+                // descends from in front / over the magazine. A hint below and behind the wrist
+                // (−facing) folded the forearm up from behind the deck.
+                // Once the card has left the well, the same forward elbow carries it to the left palm.
+                var onWell = _job.T < CarryStart(_job) + SlideS;
+                hint = onWell
+                    ? DrawElbowHint(wrist, facing, right, sc)
+                    : wrist + right * (0.24f * sc) + facing * (0.10f * sc) + Vector3.up * (0.04f * sc);
+            }
+            else
+            {
+                // a take from the left fan crosses the body. A low elbow puts the forearm through the chest.
+                var across = _hand != null
+                    ? Mathf.Clamp01(-Vector3.Dot(pinchTarget - _hand.position, right) / Mathf.Max(0.08f, 0.22f * sc))
+                    : 0f;
+                hint = wrist + right * (0.28f * sc) + Vector3.up * ((-0.18f + 0.10f * across) * sc) - facing * (0.08f * sc);
+            }
             return true;
         }
 
@@ -384,9 +401,11 @@ namespace WRLDZ.Presentation.ArInteraction
         const float PlaceLiftS = 0.58f;
         /// <summary>How far the hand rises off a seated pad card (m, times the body scale).</summary>
         const float PlaceLiftM = 0.065f;
-        /// <summary>Draw slide out of the holder along the blade / hand-end axis (m, times body scale). Anime: card half off
-        /// the magazine before the lift (S3E32 09:54.75, S2E44 11:01.3).</summary>
-        const float DrawSlideM = 0.28f;  // 1212: almost a full card length out of the holder before lift (A.md half-off+)
+        /// <summary>
+        /// How far the top card travels along the holder before the lift, as a fraction of the well card's long side.
+        /// A fixed 0.28 m was several card lengths and read as a swipe off the disk.
+        /// </summary>
+        const float DrawSlideCardFrac = 0.82f;
         /// <summary>Draw look: card beside face/chest before fan seat (S2E7 14:28.5–31, S2E44 11:01.8).</summary>
         const float DrawLookUpM = 0.28f, DrawLookOutM = 0.06f, DrawLookSideM = 0.12f;
         /// <summary>Pad place overhead apex (m) — arm up beside/above head (C_body S3E32 06:42.4 / Kaiba 07:53.5).</summary>
@@ -806,21 +825,20 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             var pressEnd = CarryStart(job); // ReachS + PressS — slide starts here
             Source(job, scale, facing, out var fromP, out var fromR, out _);
-            // A.md / A_pads_draw: pads FLAT on the TOP card back (zone +Y). Slide along the holder FOREARM axis
-            // (MainDeckZone local +X) toward the hand/wrist end — never body-right guess, never GripForPose/−Z rim.
-            DeckTopPress(fromP, fromR, scale, facing, out var pressPinch, out var pressCanon, out var slideDir, out var deckUp);
+            // Live well every frame: the disk arm presents during the draw, so a slide target
+            // cached on the first slide frame left the fingers swiping through last frame's air.
+            var fanPos = Vector3.zero;
+            var haveFan = _duelist != null && _duelist.TryGetFanRest(out fanPos);
+            var well = MeasureDrawWell(fromP, fromR, facing, fanPos, haveFan, scale);
+            var pressPinch = well.Press;
+            var pressCanon = well.PressCanon;
+            var slideDir = well.SlideDir;
+            var deckUp = well.DeckUp;
+            var approachPinch = well.Approach;
+            var approachCanon = Quaternion.LookRotation(deckUp, slideDir);
             var right = Vector3.Cross(Vector3.up, facing);
             if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
             right.Normalize();
-
-            // FROM IN FRONT / OVER the well (A_pads_draw): never from behind the deck zone (−facing).
-            // Descend from chest/shoulder height onto the TOP face — last beat eases into a weighted pad settle (1216).
-            var approachPinch = pressPinch
-                + deckUp * (0.32f * scale)     // OVER the plate
-                + facing * (0.16f * scale)     // IN FRONT of the well (toward the open/player side)
-                + right * (0.14f * scale)      // from the RH shoulder
-                - slideDir * (0.03f * scale);  // slight elbow-side bias so the drop lands center-top
-            var approachCanon = Quaternion.LookRotation(deckUp, slideDir);
 
             if (job.T < ReachS)
             {
@@ -843,66 +861,143 @@ namespace WRLDZ.Presentation.ArInteraction
                 return job.FromPinch;
             }
 
+            // Look rides the live left palm so the held card is carried into that hand, not a frozen chest point.
+            var chest = haveFan ? fanPos : transform.position + Vector3.up * (1.15f * scale);
+            var lookPinch = chest
+                + Vector3.up * (DrawLookUpM * scale)
+                + facing * (DrawLookOutM * scale)
+                + right * (DrawLookSideM * scale);
+            var away = lookPinch - fromP;
+            var flat = Vector3.ProjectOnPlane(away, Vector3.up);
+            if (flat.sqrMagnitude < (0.12f * scale) * (0.12f * scale))
+                lookPinch += right * (0.10f * scale) + Vector3.up * (0.04f * scale);
+            var lookCanon = CanonFor(Quaternion.LookRotation(facing, Vector3.up), facing, false);
+            var slideEnd = pressPinch + slideDir * well.SlideMeters + deckUp * (0.004f * scale);
             if (!job.HasDrawWay)
             {
-                var start = job.HasFrom ? job.FromPinch : pressPinch;
-                // Brutal plate slide along forearm toward wrist/fan — scrub cannot match old rim/lift silhouette
-                job.SlidePinch = start + slideDir * (DrawSlideM * scale) + deckUp * (0.010f * scale);
-                // Look: card held as a real object at chest — clear of LH fan AND the deck well (no float into either)
-                var chest = _duelist.TryGetFanRest(out var rest) ? rest
-                    : transform.position + Vector3.up * (1.15f * scale);
-                job.LookPinch = chest
-                    + Vector3.up * (DrawLookUpM * scale)
-                    + facing * (DrawLookOutM * scale)
-                    + right * (DrawLookSideM * scale);
-                // Keep look distinct from the fan seat — a muddy lerp made the handoff read as a teleport
-                if (_duelist.Disk != null &&
-                    _duelist.Disk.TryGetDrawOriginWorldPose(out var deckP, out _, out _))
-                {
-                    var away = job.LookPinch - deckP;
-                    var flat = Vector3.ProjectOnPlane(away, Vector3.up);
-                    if (flat.sqrMagnitude < (0.12f * scale) * (0.12f * scale))
-                        job.LookPinch += right * (0.10f * scale) + Vector3.up * (0.04f * scale);
-                }
-                job.LookCanon = CanonFor(Quaternion.LookRotation(facing, Vector3.up), facing, false);
                 job.HasDrawWay = true;
                 Debug.Log(
                     $"[WRLDZ AR] {WRLDZ.Core.WrldzBuild.Stamp} path=NpcCardHand.slide " +
-                    $"press={start:F3} slideEnd={job.SlidePinch:F3} look={job.LookPinch:F3} dir={slideDir:F2}");
+                    $"press={pressPinch:F3} slideEnd={slideEnd:F3} look={lookPinch:F3} dir={slideDir:F2} " +
+                    $"slideM={well.SlideMeters:F3}");
             }
 
             // Resample fan Dest every frame so the seat tracks a moving LH (body+disk kit)
             Dest(job, scale, facing, out var toP, out var toR, out var toS);
             var toG = GripForPose(toP, toR, toS, InsetOf(job));
             var toCanon = CanonFor(toR, facing, false);
-            var startPinch = job.HasFrom ? job.FromPinch : pressPinch;
             var t = job.T - pressEnd;
 
             if (t < SlideS)
             {
                 var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, SlideS));
-                canon = job.CarryWay.Slerp(pressCanon, pressCanon, u, Vector3.zero);
-                return Vector3.Lerp(startPinch, job.SlidePinch, u);
+                canon = pressCanon;
+                return Vector3.Lerp(pressPinch, slideEnd, u);
             }
 
             t -= SlideS;
             if (t < LiftS)
             {
-                // Weighted lift off the plate into a look hold (card still pinched — real mass, short arc)
+                // Card stays in the fingers: short arc off the plate to the look, still a held card.
                 var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, LiftS));
-                canon = job.CarryWay.Slerp(pressCanon, job.LookCanon, u, facing);
-                return Arc(job.SlidePinch, job.LookPinch, Vector3.up, u, 0.045f * scale);
+                canon = job.CarryWay.Slerp(pressCanon, lookCanon, u, facing);
+                return Arc(slideEnd, lookPinch, Vector3.up, u, 0.045f * scale);
             }
 
             t -= LiftS;
             {
-                // RH→LH seat: ease into the fan grip, low arc (laid into the palm, not tossed) — 1216 longer settle
+                // RH→LH: the same held card eases into the left palm. No toss, no frozen waypoint.
                 var u = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.05f, JoinFanS));
-                // last half eases harder so the card settles in the LH without overshoot / teleport
                 var e = u < 0.55f ? u / 0.55f * 0.62f : 0.62f + Mathf.SmoothStep(0f, 1f, (u - 0.55f) / 0.45f) * 0.38f;
-                canon = job.CarryWay.Slerp(job.LookCanon, toCanon, e, Vector3.zero);
-                return Arc(job.LookPinch, toG, Vector3.up, e, 0.022f * scale);
+                canon = job.CarryWay.Slerp(lookCanon, toCanon, e, Vector3.zero);
+                return Arc(lookPinch, toG, Vector3.up, e, 0.022f * scale);
             }
+        }
+
+        /// <summary>
+        /// Battle City draw well, shared by the live hand and the batch probe.
+        /// Press is on the top face. Approach is over that face and toward <paramref name="facing"/>
+        /// (in front of the well). Slide runs along zone local +X toward <paramref name="fanWorld"/>
+        /// for one card, still on the plate.
+        /// </summary>
+        public struct DrawWellSample
+        {
+            public Vector3 DeckUp;
+            public Vector3 SlideDir;
+            public Vector3 Press;
+            public Vector3 Approach;
+            public Vector3 SlideEnd;
+            public Quaternion PressCanon;
+            public float SlideMeters;
+        }
+
+        public static float DrawSlideDistance(float scale)
+        {
+            var sc = Mathf.Max(0.05f, scale);
+            var cardLong = ArDeckWellCards.Width * sc;
+            return Mathf.Clamp(cardLong * DrawSlideCardFrac, 0.040f * sc, 0.095f * sc);
+        }
+
+        /// <summary>Elbow out, forward, and above the wrist so the draw comes down onto the well.</summary>
+        public static Vector3 DrawElbowHint(Vector3 wrist, Vector3 facing, Vector3 right, float scale)
+        {
+            var sc = Mathf.Max(0.05f, scale);
+            if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
+            else right.Normalize();
+            var f = facing.sqrMagnitude > 1e-6f ? facing.normalized : Vector3.forward;
+            return wrist + right * (0.22f * sc) + f * (0.20f * sc) + Vector3.up * (0.10f * sc);
+        }
+
+        public static DrawWellSample MeasureDrawWell(
+            Vector3 topCenter, Quaternion zoneRot, Vector3 facing, Vector3 fanWorld, bool haveFan, float scale)
+        {
+            scale = Mathf.Max(0.05f, scale);
+            if (facing.sqrMagnitude < 1e-8f) facing = Vector3.forward;
+            facing.Normalize();
+
+            var deckUp = zoneRot * Vector3.up;
+            if (deckUp.sqrMagnitude < 1e-8f) deckUp = Vector3.up;
+            if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
+            deckUp.Normalize();
+
+            var alongHolder = Vector3.ProjectOnPlane(zoneRot * Vector3.right, deckUp);
+            if (alongHolder.sqrMagnitude < 1e-8f)
+                alongHolder = Vector3.ProjectOnPlane(Vector3.Cross(Vector3.up, facing), deckUp);
+            if (alongHolder.sqrMagnitude < 1e-8f) alongHolder = Vector3.right;
+            alongHolder.Normalize();
+
+            var bodyRight = Vector3.Cross(Vector3.up, facing);
+            if (bodyRight.sqrMagnitude > 1e-8f) bodyRight.Normalize();
+            else bodyRight = Vector3.right;
+
+            var handEnd = alongHolder;
+            if (haveFan)
+            {
+                var toFan = Vector3.ProjectOnPlane(fanWorld - topCenter, deckUp);
+                if (toFan.sqrMagnitude > 1e-8f)
+                    handEnd = Vector3.Dot(alongHolder, toFan) >= 0f ? alongHolder : -alongHolder;
+            }
+            else
+                handEnd = Vector3.Dot(alongHolder, bodyRight) >= 0f ? alongHolder : -alongHolder;
+
+            var slideDir = handEnd;
+            var canon = Quaternion.LookRotation(deckUp, slideDir);
+            var cardLong = ArDeckWellCards.Width * scale;
+            var press = topCenter + deckUp * (0.012f * scale) + slideDir * (0.08f * cardLong);
+            // Over the top face and toward the opponent. No −slideDir term: that pulled the start back toward the elbow.
+            var approach = press + deckUp * (0.36f * scale) + facing * (0.22f * scale) + bodyRight * (0.16f * scale);
+            var slideM = DrawSlideDistance(scale);
+            var slideEnd = press + slideDir * slideM + deckUp * (0.004f * scale);
+            return new DrawWellSample
+            {
+                DeckUp = deckUp,
+                SlideDir = slideDir,
+                Press = press,
+                Approach = approach,
+                SlideEnd = slideEnd,
+                PressCanon = canon,
+                SlideMeters = slideM,
+            };
         }
 
         /// <summary>
@@ -913,39 +1008,13 @@ namespace WRLDZ.Presentation.ArInteraction
         void DeckTopPress(Vector3 topCenter, Quaternion zoneRot, float scale, Vector3 facing,
             out Vector3 pinch, out Quaternion canon, out Vector3 slideDir, out Vector3 deckUp)
         {
-            deckUp = zoneRot * Vector3.up;
-            if (deckUp.sqrMagnitude < 1e-8f) deckUp = Vector3.up;
-            if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
-            deckUp.Normalize();
-
-            // Holder long axis = zone local +X (ArDeckWellCards Width along housing / forearm).
-            var alongHolder = Vector3.ProjectOnPlane(zoneRot * Vector3.right, deckUp);
-            if (alongHolder.sqrMagnitude < 1e-8f)
-                alongHolder = Vector3.ProjectOnPlane(Vector3.Cross(Vector3.up, facing), deckUp);
-            if (alongHolder.sqrMagnitude < 1e-8f) alongHolder = Vector3.right;
-            alongHolder.Normalize();
-
-            // Hand/wrist end = toward the left-hand fan when known; else toward duelist's right.
-            var handEnd = alongHolder;
-            var bodyRight = Vector3.Cross(Vector3.up, facing);
-            if (bodyRight.sqrMagnitude > 1e-8f) bodyRight.Normalize();
-            if (_duelist != null && _duelist.TryGetFanRest(out var fanPos))
-            {
-                var toFan = Vector3.ProjectOnPlane(fanPos - topCenter, deckUp);
-                if (toFan.sqrMagnitude > 1e-8f)
-                    handEnd = Vector3.Dot(alongHolder, toFan) >= 0f ? alongHolder : -alongHolder;
-                else if (bodyRight.sqrMagnitude > 1e-8f)
-                    handEnd = Vector3.Dot(alongHolder, bodyRight) >= 0f ? alongHolder : -alongHolder;
-            }
-            else if (bodyRight.sqrMagnitude > 1e-8f)
-                handEnd = Vector3.Dot(alongHolder, bodyRight) >= 0f ? alongHolder : -alongHolder;
-            slideDir = handEnd;
-
-            // Palm down onto the top face (+Z back of hand = deckUp); fingers lead along the slide
-            canon = Quaternion.LookRotation(deckUp, slideDir);
-            // Pads FLAT near the centre of the top card, slightly toward the hand-end (anime protrusion)
-            var cardLong = ArDeckWellCards.Width * Mathf.Max(0.05f, scale);
-            pinch = topCenter + deckUp * (0.012f * scale) + slideDir * (0.08f * cardLong);
+            var fanPos = Vector3.zero;
+            var haveFan = _duelist != null && _duelist.TryGetFanRest(out fanPos);
+            var well = MeasureDrawWell(topCenter, zoneRot, facing, fanPos, haveFan, scale);
+            pinch = well.Press;
+            canon = well.PressCanon;
+            slideDir = well.SlideDir;
+            deckUp = well.DeckUp;
         }
 
         static float Present(Job job)

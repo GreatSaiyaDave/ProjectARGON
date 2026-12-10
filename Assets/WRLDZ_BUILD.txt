@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1219
+DRAW-HAND-DISK-1220
 
-Opponent disk 1219: Battle City kit world-follows the left forearm. It is not parented to the bone (x100 rig scale and a mirrored arm hid the plate after 1214/1217).
-Keeps 1218 place/draw polish and the 1213 cradle (hub 5 cm up the wrist).
-If this file still says 1218 or older, Hub opened an old folder — re-run get_latest.
+Opponent draw 1220: the right hand comes down from in front and over the deck well, the fingers slide the top card one card-length out of the magazine, then that same held card is carried into the left hand.
+The disk arm presents with the draw. The Battle City kit stays on the 1219 world-follow cradle (not parented to the bone).
+If this file still says 1219 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.
