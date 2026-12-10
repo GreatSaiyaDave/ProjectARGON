@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1218
+DRAW-HAND-DISK-1219
 
-Whole-set anime polish: place raise-hold→fast slap; quiet disk on draw; wider stance; beat pacers; gaze on deck.
-Keeps 1217 disk visibility (kit world scale Strap); 1216 knees/stance; 1214 forearm parent.
-If this file still says 1217 or older, Hub opened an old folder — re-run get_latest.
+Opponent disk 1219: Battle City kit world-follows the left forearm. It is not parented to the bone (x100 rig scale and a mirrored arm hid the plate after 1214/1217).
+Keeps 1218 place/draw polish and the 1213 cradle (hub 5 cm up the wrist).
+If this file still says 1218 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.

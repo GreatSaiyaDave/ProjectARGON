@@ -8,9 +8,9 @@ namespace WRLDZ.Core
     /// </summary>
     public static class WrldzBuild
     {
-        public const string Stamp = "DRAW-HAND-DISK-1218";
+        public const string Stamp = "DRAW-HAND-DISK-1219";
         public const string Line =
-            "[WRLDZ] BUILD " + Stamp + " · opponent body NpcCardHand draw path · if missing, Hub opened an old folder";
+            "[WRLDZ] BUILD " + Stamp + " · opponent disk world-follow cradle · if missing, Hub opened an old folder";
 
         public static void Log() => Debug.Log(Line);
     }

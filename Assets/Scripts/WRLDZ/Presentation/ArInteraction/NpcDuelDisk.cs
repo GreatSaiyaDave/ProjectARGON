@@ -10,10 +10,13 @@ namespace WRLDZ.Presentation.ArInteraction
     /// counter and latch; both blade halves retracted into the hub in standby and shot out into play position on
     /// activation; field slot at the small blade's tip), worn as a real, solid object instead of a ghost:
     /// <list type="bullet">
-    /// <item><b>Strapped to the forearm.</b> Every frame the opponent rig is placed so the kit's arm-mount cradle sits on the
-    /// duelist's left forearm bone (axis elbow → hand, plate up out of the back of the forearm, wearer side toward the
-    /// body), with the hub over the wrist. Measured in the rig's own root frame: the forearm runs along −X toward the hand,
-    /// +Y is the plate normal, +Z the wearer's side; the cradle axis is ~5.0 cm up the forearm from the wrist.</item>
+    /// <item><b>World-follow cradle.</b> Every frame the kit is placed so the arm-mount cradle sits on the left forearm
+    /// (axis elbow → hand, plate up out of the back of the forearm, wearer side toward the body), hub over the wrist.
+    /// It is <b>not parented to the bone</b>. These humanoid bones live in the rig's ×100 space
+    /// (<see cref="WRLDZ.Presentation.NeckPendant"/>); parenting inherited that matrix and a mirrored arm, and the
+    /// 1217 per-axis lossyScale compensation sheared or collapsed the mesh so the plate did not draw.
+    /// Measured in the rig's own root frame: the forearm runs along −X toward the hand, +Y is the plate normal, +Z the
+    /// wearer's side; the cradle axis is 5.0 cm up the forearm from the wrist.</item>
     /// <item><b>Solid skin.</b> The ghost-glass skin, underglow and aura are replaced by opaque cel-shaded parts in the
     /// anime's Battle City colours (white plate, dark hub top, red latch button and counter plate, dark strap).</item>
     /// <item><b>Life size.</b> The rig is scaled to exactly the stage's units per metre; the kit itself is full size.</item>
@@ -22,6 +25,8 @@ namespace WRLDZ.Presentation.ArInteraction
     /// </list>
     /// Zones, cards, deck and graveyard piles, LP counter and labels are the rig's own — nothing is pinned or hidden.
     /// </summary>
+    // After the opponent IK (650), the pendant (885, it can nudge the disk arm) and the last cloth pass (920).
+    [DefaultExecutionOrder(930)]
     public sealed class NpcDuelDisk : MonoBehaviour
     {
         // rig-root frame (measured with SnapVisibleDeployed on the kit): the arm-mount cradle centre, and its axis (+X)
@@ -53,6 +58,12 @@ namespace WRLDZ.Presentation.ArInteraction
         readonly List<Material> _mats = new();
         Renderer _ghostMesh;
         SpiritDuelerAura _aura;
+        Transform _strapArm, _strapHand;
+        Quaternion _strapCanon;
+        bool _haveStrap;
+
+        /// <summary>Metre-space parent for the kit: the duelist root, never the forearm bone.</summary>
+        Transform Cradle => transform.parent != null ? transform.parent : transform;
 
         /// <summary>Where the duelist presses to deploy: the kit's latch button (else the deck).</summary>
         public Transform ButtonAnchor => _button != null ? _button : _rig != null ? _rig.MainDeckZone : transform;
@@ -87,7 +98,10 @@ namespace WRLDZ.Presentation.ArInteraction
             var d = go.AddComponent<NpcDuelDisk>();
             d._rig = rig; d._units = unitsPerMetre; d._frame = Mathf.Clamp(frame, 0.25f, 1f);
             rig.ExternalPose = true;
-            rig.transform.localScale = Vector3.one * (unitsPerMetre * d._frame);   // the kit is full size: life size at the stage's units
+            // Cradle lives on the duelist (metres). Never under the forearm bone (×100 rig units).
+            if (rig.transform.parent != parent)
+                rig.transform.SetParent(parent, worldPositionStays: true);
+            ApplyUniformWorldScale(rig.transform, unitsPerMetre * d._frame);
             KeepKitFullSize(rig);
             // Refresh pad lock scales for the worn kit (zones were sized when the rig was built).
             foreach (var z in rig.Zones)
@@ -158,28 +172,43 @@ namespace WRLDZ.Presentation.ArInteraction
         /// <summary>
         /// Strap the rig to the forearm: cradle axis on the bone (elbow → hand), plate up out of the back of the forearm, hub
         /// over the wrist. Called by <see cref="ArOpponentDuelist"/> after it has solved the arms this frame.
-        /// Parents the kit under the forearm bone so it cannot lag/float/detach when the arm moves (1214).
+        /// The kit stays on <see cref="Cradle"/> and is written again in <see cref="LateUpdate"/> after later arm nudges.
         /// </summary>
         public void Tick(Transform lowerArm, Transform hand, Quaternion handCanon, float dt)
         {
             if (_rig == null || lowerArm == null || hand == null) return;
-            KeepKitFullSize(_rig);
-            // Kit world metres (stage units × wearer frame) — never bone lossyScale (1217: bone ~100 flung the disk off-screen).
-            var worldScale = Mathf.Max(1e-5f, _units * _frame);
-            if (!Strap(_rig.transform, lowerArm, hand, handCanon, worldScale)) return;
+            _strapArm = lowerArm;
+            _strapHand = hand;
+            _strapCanon = handCanon;
+            _haveStrap = true;
+            PlaceNow();
+        }
 
-            // a solid disk has no ghost, no aura; the phase buttons are the player's
+        void LateUpdate()
+        {
+            if (!_haveStrap) return;
+            PlaceNow();
+        }
+
+        void PlaceNow()
+        {
+            if (_rig == null || _strapArm == null || _strapHand == null) return;
+            KeepKitFullSize(_rig);
+            var worldScale = Mathf.Max(1e-5f, _units * _frame);
+            if (!Strap(_rig.transform, _strapArm, _strapHand, _strapCanon, worldScale, Cradle)) return;
             if (_ghostMesh != null && _ghostMesh.enabled) _ghostMesh.enabled = false;
             if (_aura != null && _aura.gameObject.activeSelf) _aura.gameObject.SetActive(false);
             if (_rig.PhaseButtons != null && _rig.PhaseButtons.IsShowing) _rig.PhaseButtons.SetDeployed(false);
             EnsureSolidPartsVisible();
         }
 
-        /// <summary>Solid DiskPart meshes must stay on and active after reparent under the forearm (1217).</summary>
+        /// <summary>Solid DiskPart meshes stay on, on the duelist's layer, even if a bone parent had culled them.</summary>
         void EnsureSolidPartsVisible()
         {
             if (_rig == null) return;
             if (!_rig.gameObject.activeSelf) _rig.gameObject.SetActive(true);
+            var layer = gameObject.layer;
+            if (_rig.gameObject.layer != layer) _rig.gameObject.layer = layer;
             foreach (var mr in _rig.GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (mr == null) continue;
@@ -188,6 +217,8 @@ namespace WRLDZ.Presentation.ArInteraction
                 if (!n.StartsWith("DiskPart:")) continue;
                 if (!mr.gameObject.activeSelf) mr.gameObject.SetActive(true);
                 if (!mr.enabled) mr.enabled = true;
+                if (mr.forceRenderingOff) mr.forceRenderingOff = false;
+                if (mr.gameObject.layer != layer) mr.gameObject.layer = layer;
             }
         }
 
@@ -213,43 +244,76 @@ namespace WRLDZ.Presentation.ArInteraction
         /// 5.0 cm up from the wrist, plate out of the back of the forearm. The AI duelists and the customizer's preview body
         /// (<see cref="WRLDZ.Presentation.AvatarSpiritDisk"/>) wear it the same way.
         /// <para>
-        /// 1214: the rig is <b>parented under the forearm bone</b> after the cradle pose is written. A world-only
-        /// SetPositionAndRotation left the kit floating whenever the arm moved later in the frame (or between
-        /// systems) — parenting keeps cradle-correct contact with no lag, float, or detach.
+        /// 1213 world pose (hub 5 cm up the wrist). 1214 parented the kit under the forearm bone so a later
+        /// arm nudge could not leave it floating; that bone is ×100 rig units and often mirrored, so the mesh
+        /// inherited a huge or inside-out matrix. 1217 divided localScale by the bone's lossyScale per axis —
+        /// Unity's lossyScale on a rotated bone is non-uniform, and the plate sheared flat. Still invisible in
+        /// Play Mode.
         /// </para>
         /// <para>
-        /// 1217: cradle metres and localScale use the kit's <b>world</b> scale, never the forearm bone's lossyScale.
-        /// Humanoid lower-arm bones often have lossy ~10–100 (armature import); using that for cradle metres flung
-        /// the disk metres off the wrist, and SetParent(worldPositionStays) left localScale near-zero → invisible.
+        /// 1219: never parent to the bone. The kit stays on <paramref name="cradle"/> (the duelist / map / spirit
+        /// holder — metre space, uniform scale) and this writes the world cradle every call. Opponent disks call
+        /// it again from <see cref="LateUpdate"/> (order 930) after the pendant and cloth, so the plate stays on
+        /// the final forearm without inheriting the bone matrix.
         /// </para>
         /// </summary>
-        /// <param name="worldScale">Desired kit lossy scale (metres in stage units). ≤0 = keep current lossy before reparent.</param>
-        public static bool Strap(Transform rig, Transform lowerArm, Transform hand, Quaternion handCanon, float worldScale = -1f)
+        /// <param name="worldScale">Desired kit lossy scale (metres in stage units). ≤0 = keep the current uniform lossy, or 1 when ripping the kit off a bone.</param>
+        /// <param name="cradle">Parent that is not the forearm bone. Null keeps the current parent, or the bone's root if the kit is still under the arm.</param>
+        public static bool Strap(Transform rig, Transform lowerArm, Transform hand, Quaternion handCanon, float worldScale = -1f, Transform cradle = null)
         {
             if (rig == null || lowerArm == null || hand == null) return false;
             if (!ForearmFrame(lowerArm, hand, handCanon, out var canon, out var fwd)) return false;
             var rot = canon * RigToCanon;
-            // Kit metres for cradle offsets — capture before reparent (AvatarSpiritDisk: ~1 under the body).
-            var s = worldScale > 1e-5f ? worldScale : Mathf.Abs(rig.lossyScale.x);
+            var onBone = IsUnder(rig, lowerArm);
+            var s = worldScale > 1e-5f ? worldScale : (onBone ? 1f : UniformLossy(rig));
             if (s < 1e-5f) s = 1f;
+            DetachFromBone(rig, lowerArm, cradle);
+            ApplyUniformWorldScale(rig, s);
+            // Same world cradle as 1213: 5.0 cm up the forearm from the wrist, hub over the hand.
             var cradleWorld = hand.position - fwd * (0.050f * s);
             var pos = cradleWorld - rot * (CradleCentre * s);
-            // Parent under the forearm; do NOT trust worldPositionStays scale math on humanoid bones (1217).
-            if (rig.parent != lowerArm)
-                rig.SetParent(lowerArm, worldPositionStays: false);
-            // Local scale so lossy matches kit metres under whatever the bone's lossy is.
-            var pl = lowerArm.lossyScale;
-            var lx = s / Mathf.Max(1e-6f, Mathf.Abs(pl.x));
-            var ly = s / Mathf.Max(1e-6f, Mathf.Abs(pl.y));
-            var lz = s / Mathf.Max(1e-6f, Mathf.Abs(pl.z));
-            // Clamp absurd compensation (skewed bone matrices) so the kit never collapses or explodes.
-            lx = Mathf.Clamp(lx, 1e-4f, 1e4f);
-            ly = Mathf.Clamp(ly, 1e-4f, 1e4f);
-            lz = Mathf.Clamp(lz, 1e-4f, 1e4f);
-            rig.localScale = new Vector3(lx, ly, lz);
-            // World pose every frame while parented — bone motion keeps the kit glued without lag.
             rig.SetPositionAndRotation(pos, rot);
             return true;
+        }
+
+        static bool IsUnder(Transform t, Transform ancestor)
+        {
+            if (t == null || ancestor == null) return false;
+            for (var p = t; p != null; p = p.parent)
+                if (p == ancestor) return true;
+            return false;
+        }
+
+        /// <summary>Median absolute lossy axis. One exploded component from a rotated bone must not size the kit.</summary>
+        static float UniformLossy(Transform t)
+        {
+            if (t == null) return 1f;
+            var s = t.lossyScale;
+            var a = Mathf.Abs(s.x);
+            var b = Mathf.Abs(s.y);
+            var c = Mathf.Abs(s.z);
+            if (a > b) { var tmp = a; a = b; b = tmp; }
+            if (b > c) { var tmp = b; b = c; c = tmp; }
+            if (a > b) { var tmp = a; a = b; b = tmp; }
+            return b;
+        }
+
+        static void ApplyUniformWorldScale(Transform rig, float worldScale)
+        {
+            var parentScale = rig.parent != null ? UniformLossy(rig.parent) : 1f;
+            if (parentScale < 1e-5f) parentScale = 1f;
+            var local = Mathf.Clamp(worldScale / parentScale, 1e-3f, 100f);
+            rig.localScale = new Vector3(local, local, local);
+        }
+
+        static void DetachFromBone(Transform rig, Transform lowerArm, Transform cradle)
+        {
+            if (!IsUnder(rig, lowerArm)) return;
+            var home = cradle;
+            if (home == null || home == rig || IsUnder(home, lowerArm))
+                home = lowerArm.root;
+            if (home == null || home == rig || home == lowerArm) return;
+            rig.SetParent(home, worldPositionStays: true);
         }
 
         void OnDestroy()
