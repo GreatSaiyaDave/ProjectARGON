@@ -77,8 +77,8 @@ namespace WRLDZ.Presentation.ArInteraction
         public bool IsDrawing => _running;
 
         /// <summary>
-        /// Two or more cards arriving in one sync are one gathered take, not a single draw
-        /// repeated. <see cref="ArHandVolume"/> asks this before <see cref="NpcCardHand.TryDrawGather"/>.
+        /// Two or more cards arriving in one sync are successive top-slides, one reach each.
+        /// <see cref="ArHandVolume"/> asks this before <see cref="NpcCardHand.TryDrawGather"/>.
         /// </summary>
         public static bool UseGather(int arriving) => arriving >= 2;
 

@@ -1,7 +1,7 @@
-DRAW-HAND-DISK-1224
+DRAW-HAND-DISK-1225
 
-The Spirit Dueler draws with the right hand: shoulder, then elbow, then wrist, fingers on top of the deck, slide toward the hand.
-Two or more cards leave the well as one gathered take. The fan sits in the left hand, clear of the disk.
+Drawing two or more cards is one reach and one top-of-deck slide per card. The right hand comes back for the next card. It does not grab a stack.
+A single draw is unchanged: shoulder, then elbow, then wrist, fingers on top of the deck, slide toward the hand.
 The disk stays in metre space on the left forearm. It is not parented to the bone.
-If this file still says 1223 or older, Hub opened an old folder — re-run get_latest.
+If this file still says 1224 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.

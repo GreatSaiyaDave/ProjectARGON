@@ -379,11 +379,11 @@ namespace WRLDZ.Presentation.ArInteraction
             var startS = _drawStartScale;
 
             // Battle City: top of the well is zone +Y. Slide along the holder (zone +X) toward the hand.
-            // One card length, not a 0.22 m swipe. A gather stacks the packet on that same slide.
+            // Each card in a multi-draw waits out the previous pull, then does this same slide.
             const float holdDur = 0.32f;
             const float slideDur = 0.45f;
             var slideM = NpcCardHand.DrawSlideDistance(1f);
-            var stack = (_gatherCount > 1 ? _gatherIndex : 0) * 0.0036f;
+            const float stack = 0f;
 
             Vector3 DeckUp(Quaternion r)
             {

@@ -8,9 +8,9 @@ namespace WRLDZ.Core
     /// </summary>
     public static class WrldzBuild
     {
-        public const string Stamp = "DRAW-HAND-DISK-1224";
+        public const string Stamp = "DRAW-HAND-DISK-1225";
         public const string Line =
-            "[WRLDZ] BUILD " + Stamp + " · shoulder-elbow-wrist draw, gathered multi-draw, fan seated in the left hand · if missing, Hub opened an old folder";
+            "[WRLDZ] BUILD " + Stamp + " · multi-draw is one top-slide per card · if missing, Hub opened an old folder";
 
         public static void Log() => Debug.Log(Line);
     }

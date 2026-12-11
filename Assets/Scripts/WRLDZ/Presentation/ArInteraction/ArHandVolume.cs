@@ -665,7 +665,7 @@ namespace WRLDZ.Presentation.ArInteraction
         {
             if (fc == null) return;
             var gather = CardDrawController.UseGather(batch);
-            var delay = gather ? slot * 0.04f : slot * ArDiskMotion.DrawStagger;
+            var delay = gather ? slot * NpcCardHand.ChainStepSeconds : slot * ArDiskMotion.DrawStagger;
             if (SourceDeck != null &&
                 SourceDeck.TryGetDrawOriginWorldPose(out _, out _, out var worldSize))
             {
