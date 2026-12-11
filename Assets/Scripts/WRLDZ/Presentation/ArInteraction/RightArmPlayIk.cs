@@ -1,55 +1,39 @@
 using UnityEngine;
-using UnityEngine.Animations.Rigging;
 
 namespace WRLDZ.Presentation.ArInteraction
 {
     /// <summary>
-    /// Right-arm Two Bone IK for taking a card from the left hand and playing it.
-    /// Root = right upper arm, mid = right forearm, tip = right hand.
-    /// Shares the draw rig on the Animator. <see cref="LeftArmDrawIk"/> evaluates the graph.
-    /// <see cref="Weight"/> 0 leaves the pose alone. 1 plants the hand on <see cref="Target"/>.
+    /// Right-arm aim for a draw or a play. The duel solves the arm in
+    /// <see cref="ArOpponentDuelist"/>; this type only places the elbow hint so the
+    /// shoulder leads, the elbow opens, and the wrist lands last. It does not run
+    /// a second IK graph.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class RightArmPlayIk : MonoBehaviour
     {
         [SerializeField] Animator animator;
-        [Tooltip("Upper arm. Two Bone IK root.")]
         [SerializeField] Transform root;
-        [Tooltip("Forearm. Two Bone IK mid.")]
         [SerializeField] Transform mid;
-        [Tooltip("Hand. Two Bone IK tip.")]
         [SerializeField] Transform tip;
-        [Tooltip("Where the right hand reaches. The play set moves this from the left hand out to the play point.")]
         [SerializeField] Transform target;
-        [Tooltip("Elbow hint. Kept out to the character's right so the arm swings clear of the ribs.")]
         [SerializeField] Transform hint;
-        [SerializeField] TwoBoneIKConstraint constraint;
         [SerializeField, Range(0f, 1f)] float weight;
 
         Quaternion _tipFrameInv = Quaternion.identity;
         bool _haveFrame;
-        Quaternion _tipWant;
-        bool _haveWant;
 
         public Transform Target => target;
         public Transform Root => root;
         public Transform Mid => mid;
         public Transform Tip => tip;
-        public bool IsReady => constraint != null && root != null && mid != null && tip != null && target != null;
+        public bool IsReady => root != null && mid != null && tip != null && target != null;
 
         public float Weight
         {
             get => weight;
-            set
-            {
-                weight = Mathf.Clamp01(value);
-                if (constraint != null) constraint.weight = weight;
-            }
+            set => weight = Mathf.Clamp01(value);
         }
 
-        /// <summary>
-        /// Builds the right-arm constraint on <paramref name="anim"/> and adds it to the existing draw rig.
-        /// </summary>
         public static RightArmPlayIk Setup(Animator anim)
         {
             if (anim == null || !anim.isHuman) return null;
@@ -57,9 +41,6 @@ namespace WRLDZ.Presentation.ArInteraction
             var fore = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
             var hand = anim.GetBoneTransform(HumanBodyBones.RightHand);
             if (upper == null || fore == null || hand == null) return null;
-
-            var left = anim.GetComponent<LeftArmDrawIk>() ?? LeftArmDrawIk.Setup(anim);
-            if (left == null) return null;
 
             var ik = anim.GetComponent<RightArmPlayIk>();
             if (ik == null) ik = anim.gameObject.AddComponent<RightArmPlayIk>();
@@ -89,14 +70,13 @@ namespace WRLDZ.Presentation.ArInteraction
             ik.hint = elbow;
             ik.RememberHandFrame();
             ik.PlaceHint();
-            ik.Bind(left);
             return ik.IsReady ? ik : null;
         }
 
         public void RememberHandFrame()
         {
             if (animator == null || !animator.isHuman || tip == null) return;
-            var local = HandFrameLocal(
+            var local = HandFrame(
                 tip,
                 animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal),
                 animator.GetBoneTransform(HumanBodyBones.RightIndexProximal),
@@ -110,8 +90,6 @@ namespace WRLDZ.Presentation.ArInteraction
 
         public void SetTipAim(Quaternion boneWorldRotation)
         {
-            _tipWant = boneWorldRotation;
-            _haveWant = true;
             if (target != null) target.rotation = boneWorldRotation;
         }
 
@@ -122,62 +100,39 @@ namespace WRLDZ.Presentation.ArInteraction
             hint.position = mid.position + body.TransformDirection(new Vector3(0.26f, 0.04f, 0.10f));
         }
 
-        /// <summary>Copy the weight and the aim onto the constraint before the shared rig evaluates.</summary>
         public void PushToConstraint()
         {
-            if (constraint != null) constraint.weight = weight;
-            if (_haveWant && target != null) target.rotation = _tipWant;
+            if (target != null && tip != null) target.rotation = tip.rotation;
         }
 
-        void OnDisable()
+        /// <summary>
+        /// Elbow hint for a draw. Early in the reach the elbow stays tucked so the shoulder
+        /// swings first. Then it opens out to the right. On the well it stays forward and
+        /// above the wrist, so the hand comes down onto the top of the deck from the shoulder,
+        /// not up from behind the magazine.
+        /// </summary>
+        public static Vector3 DrawElbowHint(float reachU, bool onWell, Vector3 wrist, Vector3 facing, Vector3 right, float scale)
         {
-            weight = 0f;
-            if (constraint != null) constraint.weight = 0f;
+            var sc = Mathf.Max(0.05f, scale);
+            if (right.sqrMagnitude < 1e-6f) right = Vector3.right;
+            else right.Normalize();
+            var f = facing.sqrMagnitude > 1e-6f ? facing.normalized : Vector3.forward;
+            if (!onWell)
+                return wrist + right * (0.24f * sc) + f * (0.10f * sc) + Vector3.up * (0.04f * sc);
+            if (reachU < 0.38f)
+                return wrist + right * (0.05f * sc) + Vector3.up * (0.02f * sc);
+            if (reachU < 0.72f)
+                return wrist + right * (0.22f * sc) + f * (0.08f * sc) + Vector3.up * (0.05f * sc);
+            return NpcCardHand.DrawElbowHint(wrist, f, right, sc);
         }
 
-        void Bind(LeftArmDrawIk left)
-        {
-            if (animator == null || root == null || mid == null || tip == null || target == null) return;
-            var rigTransform = animator.transform.Find("DrawArmRig");
-            if (rigTransform == null) return;
-
-            var constraintTransform = rigTransform.Find("RightArmTwoBoneIK");
-            if (constraintTransform == null)
-            {
-                var go = new GameObject("RightArmTwoBoneIK");
-                go.transform.SetParent(rigTransform, false);
-                constraintTransform = go.transform;
-            }
-            constraint = constraintTransform.GetComponent<TwoBoneIKConstraint>();
-            if (constraint == null) constraint = constraintTransform.gameObject.AddComponent<TwoBoneIKConstraint>();
-
-            constraint.data.root = root;
-            constraint.data.mid = mid;
-            constraint.data.tip = tip;
-            constraint.data.target = target;
-            constraint.data.hint = hint;
-            constraint.data.targetPositionWeight = 1f;
-            constraint.data.targetRotationWeight = 1f;
-            constraint.data.hintWeight = 1f;
-            constraint.data.maintainTargetPositionOffset = false;
-            constraint.data.maintainTargetRotationOffset = false;
-            constraint.weight = weight;
-
-            if (!constraint.IsValid())
-            {
-                Debug.LogWarning("[WRLDZ] Right arm Two Bone IK needs the hand under the forearm and the forearm under the upper arm.");
-                return;
-            }
-            left.RefreshGraph();
-        }
-
-        static Quaternion HandFrameLocal(Transform hand, Transform middle, Transform index, Transform little)
+        static Quaternion HandFrame(Transform hand, Transform middle, Transform index, Transform little)
         {
             if (hand == null || middle == null || index == null || little == null) return Quaternion.identity;
-            var fingers = hand.InverseTransformDirection(middle.position - hand.position).normalized;
-            var thumbSide = hand.InverseTransformDirection(index.position - little.position).normalized;
-            var back = Vector3.Cross(fingers, thumbSide);
-            if (fingers.sqrMagnitude < 1e-6f || back.sqrMagnitude < 1e-6f) return Quaternion.identity;
+            var fingers = (middle.position - hand.position).normalized;
+            var thumbSide = (index.position - little.position).normalized;
+            var back = Vector3.Cross(thumbSide, fingers);
+            if (back.sqrMagnitude < 1e-8f) return hand.rotation;
             return Quaternion.LookRotation(back.normalized, fingers);
         }
     }

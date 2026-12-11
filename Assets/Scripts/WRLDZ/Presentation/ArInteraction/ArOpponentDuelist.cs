@@ -61,6 +61,7 @@ namespace WRLDZ.Presentation.ArInteraction
         Quaternion _lFrameInv = Quaternion.identity, _rFrameInv = Quaternion.identity;
         readonly List<(Transform bone, Vector3 axisLocal, float fan, float pinch, float present, float relaxed)> _rFingers = new();
         readonly List<(Transform bone, Vector3 axisLocal)> _lFingers = new();
+        readonly List<(Transform bone, Vector3 axisLocal)> _lThumb = new();
         Vector3 _headFwdLocal = Vector3.forward, _headUpLocal = Vector3.up;
 
         // ---- animation
@@ -345,6 +346,9 @@ namespace WRLDZ.Presentation.ArInteraction
             foreach (var b0 in new[] { HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftLittleProximal })
                 Finger(lf, b0, _lHand, true, 0f, 0f, 0f, 34f);
             foreach (var f in lf) _lFingers.Add((f.Item1, f.Item2 * 1f));
+            var lthumb = new List<(Transform, Vector3, float, float, float, float)>();
+            Finger(lthumb, HumanBodyBones.LeftThumbProximal, _lHand, true, 0f, 0f, 0f, 34f);
+            foreach (var f in lthumb) _lThumb.Add((f.Item1, f.Item2));
 
             if (_head != null)
             {
@@ -1268,12 +1272,17 @@ namespace WRLDZ.Presentation.ArInteraction
                 leftHint = arm.pos + elbowDir * (0.30f * s * hs) - Vector3.up * (0.12f * s * hs) - facing * (0.06f * s * hs);
                 leftPos = arm.pos;
             }
-            // The disk arm presents the well as the right hand arrives, then settles as the card
-            // joins the left palm. The kit stays on the forearm (1219 world-follow); this only moves the arm.
-            var lift = Mathf.Max(_reachW * ReachEnvelope(), _drawDiskW * 0.92f);
+            // Place reaches still lift the arm as one piece. A draw sequences shoulder, elbow, then wrist
+            // so the disk, which rides this forearm, does not jump.
+            var reachLift = _reachW * ReachEnvelope();
+            float shP = 0f, elP = 0f, wrP = 0f;
+            if (drawing && _cardHand != null) _cardHand.DrawLimbPhase(out shP, out elP, out wrP);
+            var lift = drawing ? reachLift : Mathf.Max(reachLift, _drawDiskW * 0.92f);
             var liftDir = Vector3.up * 0.06f + facing * 0.045f;
             leftPos += liftDir * (s * hs * lift) + _reachPull * _reachW;
-            var leftRot = Quaternion.AngleAxis(-14f * lift, right) * Quaternion.AngleAxis(-8f * _drawDiskW, facing) * leftTargetRot;
+            var leftRot = Quaternion.AngleAxis(-14f * lift, right) * leftTargetRot;
+            if (drawing)
+                LeftArmDrawIk.Present(shP, elP, wrP, s * hs, ref leftPos, ref leftHint, ref leftRot, right, facing);
             // the clip moves the torso (a lean into a cast, a stagger, a twist); the disk arm moves with it or the open blade
             // cuts through the hips. Track the chest against its idle pose and carry the disk target along by the difference.
             var bodyTurn = Quaternion.identity;
@@ -1399,7 +1408,9 @@ namespace WRLDZ.Presentation.ArInteraction
             }
             if (_wLeft > 0.999f && lift < 0.001f && dw <= 0f && _deployRun == null) { _diskLocal = Quaternion.Inverse(leftTargetRot) * arm.rot; _haveDiskLocal = true; }
             if ((DebugSkip & 8) == 0)
-                CurlFingers(_lFingers, holdFan ? 0.9f : (_deployRun == null || dw <= 0.45f ? 1f : _deployRun.Style.OpenHand ? -0.35f : 1.4f));
+                CurlFingers(_lFingers, holdFan ? 1.45f : (_deployRun == null || dw <= 0.45f ? 1f : _deployRun.Style.OpenHand ? -0.35f : 1.4f));
+            if ((DebugSkip & 8) == 0 && _lThumb.Count > 0)
+                CurlFingers(_lThumb, holdFan ? 1.7f : 0.45f);
             // strap the worn disk to this frame's forearm now, before the other hand aims at its zones (strapped at the end,
             // the hand chased last frame's disk and went through the plate whenever the disk arm moved)
             if (_npcDisk != null && Disk != null)
@@ -1414,8 +1425,9 @@ namespace WRLDZ.Presentation.ArInteraction
             {
                 var scAim = Mathf.Max(1e-4f, s * hs);
                 var palmRot = _lHand.rotation * Quaternion.Inverse(_lFrameInv);
-                _fanRestPos = _lHand.position + palmRot * (new Vector3(0.010f, 0.085f, -0.048f) * scAim);
-                _fanRestRot = Quaternion.LookRotation(facing, Vector3.up);
+                // Metre-space seat. Do not parent this point to the hand bone: its lossy scale is ~100.
+                _fanRestPos = _lHand.position + palmRot * (LeftArmDrawIk.FanSeatLocal * scAim);
+                _fanRestRot = Quaternion.LookRotation(facing, Vector3.up) * LeftArmDrawIk.FanTilt;
                 _haveFanRest = true;
             }
 
@@ -1486,47 +1498,43 @@ namespace WRLDZ.Presentation.ArInteraction
             if (!(_cardHand != null && _cardHand.Drawing))
                 KeepRightHandOutOfDisk(s * hs);
 
-            // the fan rides the left hand bone (parented) so it moves with the disk arm as one kit; seated toward the
-            // fingertips / palm so cards clear the hub magazine and never clip the deck well (1213 realism)
-            if (holdFan && _lHand != null)
+            // Fan in metre space on the duelist, seated in the left fingers. Parenting it to the
+            // hand bone multiplied the offset by the bone's ~100 lossy scale and the cards floated.
+            if (holdFan && _lHand != null && _fanAnchor != null)
             {
                 var sc2 = Mathf.Max(1e-4f, s * hs);
-                if (_fanAnchor.parent != _lHand) _fanAnchor.SetParent(_lHand, false);
+                if (_fanAnchor.parent != transform) _fanAnchor.SetParent(transform, false);
+                _fanAnchor.localScale = Vector3.one;
                 var handCanon = _lHand.rotation * Quaternion.Inverse(_lFrameInv);
-                // 1218: fan at belly/hip in the left hand (C.md 2.1 #1) — toward tips, clear of hub, not raised to chin
-                // unless a thinking beat owns the arm. hand-local: +Y fingers, +Z back → palm −Z.
-                var localGrip = new Vector3(0.010f * sc2, 0.085f * sc2, -0.048f * sc2);
-                _fanAnchor.localPosition = localGrip;
-                _fanAnchor.localRotation = Quaternion.Inverse(_lHand.rotation) * Quaternion.LookRotation(facing, Vector3.up);
-                // Push clear of the live deck well if still overlapping (world-space, after parenting)
+                var fanP = _lHand.position + handCanon * (LeftArmDrawIk.FanSeatLocal * sc2);
+                var fanRot = Quaternion.LookRotation(facing, Vector3.up) * LeftArmDrawIk.FanTilt;
                 if (Disk != null && Disk.TryGetDrawOriginWorldPose(out var deckTop, out var deckR, out var deckSz))
                 {
-                    var fanP = _lHand.TransformPoint(localGrip);
                     var deckUp = deckR * Vector3.up;
                     if (Vector3.Dot(deckUp, Vector3.up) < 0f) deckUp = -deckUp;
+                    if (deckUp.sqrMagnitude < 1e-8f) deckUp = Vector3.up;
                     deckUp.Normalize();
                     var toFan = fanP - deckTop;
                     var alongUp = Vector3.Dot(toFan, deckUp);
                     var flat = toFan - deckUp * alongUp;
-                    var clearR = Mathf.Max(0.07f, deckSz.x * 0.55f) * sc2;
+                    var clearR = Mathf.Max(0.07f, deckSz.x * 0.55f);
                     if (flat.sqrMagnitude < clearR * clearR || alongUp < 0.02f * sc2)
                     {
                         var away = flat.sqrMagnitude > 1e-8f ? flat.normalized : handCanon * Vector3.up;
-                        // Prefer toward fingertips / body-right hip (Battle City fan seat), never into the well
                         if (Vector3.Dot(away, handCanon * Vector3.up) < 0f) away = -away;
-                        var pushed = deckTop + away * clearR + deckUp * (0.035f * sc2);
-                        localGrip = _lHand.InverseTransformPoint(pushed);
-                        _fanAnchor.localPosition = localGrip;
+                        fanP = deckTop + away * clearR + deckUp * (0.035f * sc2);
                     }
                 }
-                _fanRestPos = _fanAnchor.position;
-                _fanRestRot = _fanAnchor.rotation;
+                _fanAnchor.SetPositionAndRotation(fanP, fanRot);
+                _fanRestPos = fanP;
+                _fanRestRot = fanRot;
                 _haveFanRest = true;
                 if (fh != null) fh.SetTrackedWrist(_fanRestPos, handCanon);
             }
             else if (_fanAnchor != null && _fanAnchor.parent != transform)
             {
                 _fanAnchor.SetParent(transform, true);
+                _fanAnchor.localScale = Vector3.one;
             }
 
             // ---- head: deck while drawing (Joey/C.md), card while placing (gaze drops to disk before slap), else you

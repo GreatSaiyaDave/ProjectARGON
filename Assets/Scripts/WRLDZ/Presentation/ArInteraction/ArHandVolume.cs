@@ -298,6 +298,7 @@ namespace WRLDZ.Presentation.ArInteraction
             var live = new HashSet<int>();
             var arriveSlot = 0;
             var arrivedThisSync = 0;
+            var pendingBody = new List<ArFloatingCard>();
             var order = new List<int>(_syncHand.Count);
             foreach (var c in _syncHand)
                 order.Add(c.InstanceId);
@@ -336,10 +337,8 @@ namespace WRLDZ.Presentation.ArInteraction
                     fc.RefreshArtFace(showFace: _facesNow);
                     if (Application.isPlaying && gameObject.activeInHierarchy)
                     {
-                        if (NpcCardHand.RouteToBody(IsOpponent, BodyCarrier) && BodyCarrier.TryDraw(fc))
-                        {
-                            /* NpcCardHand logs path+positions */
-                        }
+                        if (NpcCardHand.RouteToBody(IsOpponent, BodyCarrier))
+                            pendingBody.Add(fc);
                         else if (HandLive)
                         {
                             Debug.Log(
@@ -353,7 +352,7 @@ namespace WRLDZ.Presentation.ArInteraction
                             Debug.Log(
                                 $"[WRLDZ AR] {WrldzBuild.Stamp} path=ArFloatingCard.BeginArriveFromDeck " +
                                 $"opp={IsOpponent} HandLive={HandLive} body={(BodyCarrier != null)}");
-                            BeginArriveFromDeck(fc, arriveSlot++);
+                            BeginArriveFromDeck(fc, arriveSlot++, 1);
                         }
                         arrivedThisSync++;
                     }
@@ -366,6 +365,21 @@ namespace WRLDZ.Presentation.ArInteraction
                 // Don't fight free-roam drag; layout only updates rest pose (soft spring)
                 if (fc.IsLockedToZone || fc.IsDragging || fc.IsDrawArriving) continue;
                 LayoutCard(fc, handSlot, SlotCount);
+            }
+
+            if (pendingBody.Count > 0 && BodyCarrier != null)
+            {
+                var gathered = CardDrawController.UseGather(pendingBody.Count) && BodyCarrier.TryDrawGather(pendingBody);
+                if (!gathered)
+                {
+                    var drawSlot = 0;
+                    foreach (var drawn in pendingBody)
+                    {
+                        if (BodyCarrier.TryDraw(drawn)) continue;
+                        BeginArriveFromDeck(drawn, drawSlot, pendingBody.Count);
+                        drawSlot++;
+                    }
+                }
             }
 
             if (riffle && arrivedThisSync == 0)
@@ -647,16 +661,17 @@ namespace WRLDZ.Presentation.ArInteraction
             if (any) GestureLanded?.Invoke();
         }
 
-        void BeginArriveFromDeck(ArFloatingCard fc, int slot)
+        void BeginArriveFromDeck(ArFloatingCard fc, int slot, int batch)
         {
             if (fc == null) return;
-            var delay = slot * ArDiskMotion.DrawStagger;
+            var gather = CardDrawController.UseGather(batch);
+            var delay = gather ? slot * 0.04f : slot * ArDiskMotion.DrawStagger;
             if (SourceDeck != null &&
                 SourceDeck.TryGetDrawOriginWorldPose(out _, out _, out var worldSize))
             {
                 // Unit floating card is ~0.82 wide; match the magazine card, then grow in flight.
                 var startS = Vector3.one * Mathf.Clamp(worldSize.x / 0.82f, 0.028f, 0.18f);
-                fc.PlayDrawFromDeck(SourceDeck, startS, delay);
+                fc.PlayDrawFromDeck(SourceDeck, startS, delay, gather ? batch : 1, slot);
                 if (!IsOpponent)
                     StartCoroutine(PlayDrawSfx(delay));
                 if (delay <= 0.001f)

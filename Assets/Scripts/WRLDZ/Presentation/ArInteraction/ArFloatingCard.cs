@@ -49,6 +49,8 @@ namespace WRLDZ.Presentation.ArInteraction
         public void MarkDrawArriving() => IsDrawArriving = true;
         ArDuelDiskRig _drawDeck;
         Vector3 _drawStartScale = Vector3.one * 0.04f;
+        int _gatherCount = 1;
+        int _gatherIndex;
         float _bobPhase;
         /// <summary>Soft offset from rest after free-roam — decays gently.</summary>
         Vector3 _freeOffsetLocal;
@@ -327,10 +329,13 @@ namespace WRLDZ.Presentation.ArInteraction
         /// The path re-samples the deck and hand every frame so a moving disk still
         /// reads as one card leaving the well.
         /// </summary>
-        public void PlayDrawFromDeck(ArDuelDiskRig deck, Vector3 startLocalScale, float delay = 0f)
+        public void PlayDrawFromDeck(ArDuelDiskRig deck, Vector3 startLocalScale, float delay = 0f,
+            int gatherCount = 1, int gatherIndex = 0)
         {
             IsDrawArriving = true;
             _drawDeck = deck;
+            _gatherCount = Mathf.Max(1, gatherCount);
+            _gatherIndex = Mathf.Clamp(gatherIndex, 0, _gatherCount - 1);
             _drawStartScale = startLocalScale.sqrMagnitude > 1e-6f ? startLocalScale : Vector3.one * 0.04f;
             if (delay > 0.001f)
             {
@@ -373,10 +378,12 @@ namespace WRLDZ.Presentation.ArInteraction
             var parent = transform.parent;
             var startS = _drawStartScale;
 
-            // Battle City (A_pads_draw): hold on TOP, SLIDE along holder forearm (zone +X) toward hand/fan.
+            // Battle City: top of the well is zone +Y. Slide along the holder (zone +X) toward the hand.
+            // One card length, not a 0.22 m swipe. A gather stacks the packet on that same slide.
             const float holdDur = 0.32f;
             const float slideDur = 0.45f;
-            const float slideM = 0.22f;
+            var slideM = NpcCardHand.DrawSlideDistance(1f);
+            var stack = (_gatherCount > 1 ? _gatherIndex : 0) * 0.0036f;
 
             Vector3 DeckUp(Quaternion r)
             {
@@ -418,7 +425,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 u += Time.unscaledDeltaTime / holdDur;
                 TrySampleDeck(out var p, out var r, out _);
                 var up = DeckUp(r);
-                transform.position = p + up * 0.006f;
+                transform.position = p + up * (0.006f + stack);
                 transform.rotation = r;
                 transform.localScale = startS;
                 yield return null;
@@ -434,7 +441,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 TrySampleDeck(out var p, out var r, out _);
                 var up = DeckUp(r);
                 var slide = SlideDir(p, r, up);
-                var from = p + up * 0.008f;
+                var from = p + up * (0.008f + stack);
                 var to = from + slide * slideM + up * 0.012f;
                 lastSlide = to;
                 transform.position = Vector3.Lerp(from, to, e);
@@ -458,7 +465,7 @@ namespace WRLDZ.Presentation.ArInteraction
                 TrySampleDeck(out var p, out var r, out _);
                 var up = DeckUp(r);
                 var slide = SlideDir(p, r, up);
-                var from = p + up * 0.020f + slide * slideM;
+                var from = p + up * (0.020f + stack) + slide * slideM;
                 Vector3 to;
                 Quaternion endR;
                 if (parent != null)

@@ -1,6 +1,7 @@
-DRAW-HAND-DISK-1223
+DRAW-HAND-DISK-1224
 
-The Spirit Dueler stays strapped to the left forearm while that arm draws and returns. It is placed in metre space, not parented to the bone.
-After the card is in the left hand, the right arm takes it and plays it forward.
-If this file still says 1222 or older, Hub opened an old folder — re-run get_latest.
+The Spirit Dueler draws with the right hand: shoulder, then elbow, then wrist, fingers on top of the deck, slide toward the hand.
+Two or more cards leave the well as one gathered take. The fan sits in the left hand, clear of the disk.
+The disk stays in metre space on the left forearm. It is not parented to the bone.
+If this file still says 1223 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.

@@ -48,6 +48,36 @@ namespace WRLDZ.Presentation.ArInteraction
             new Beat(Id.Return, 0.34f),
         };
 
+        /// <summary>
+        /// Right-wrist path for a draw, called by <see cref="NpcCardHand"/>.
+        /// 0–0.38 the hand stays by the shoulder (the shoulder swings).
+        /// 0.38–0.72 the elbow opens and the forearm comes over the well.
+        /// 0.72–1 the wrist drops onto the top of the deck.
+        /// <paramref name="pronate"/> is 0 at the shoulder and 1 when the pads are flat.
+        /// </summary>
+        public static Vector3 DrawReach(float u, Vector3 atShoulder, Vector3 overWell, Vector3 onDeck, out float pronate)
+        {
+            u = Mathf.Clamp01(u);
+            if (u < 0.38f)
+            {
+                var e = Mathf.SmoothStep(0f, 1f, u / 0.38f);
+                pronate = e * 0.15f;
+                return Vector3.Lerp(atShoulder, overWell, e * 0.22f);
+            }
+
+            if (u < 0.72f)
+            {
+                var e = Mathf.SmoothStep(0f, 1f, (u - 0.38f) / 0.34f);
+                pronate = 0.15f + e * 0.25f;
+                var from = Vector3.Lerp(atShoulder, overWell, 0.22f);
+                return Vector3.Lerp(from, overWell, e);
+            }
+
+            var w = Mathf.SmoothStep(0f, 1f, (u - 0.72f) / 0.28f);
+            pronate = 0.40f + w * 0.60f;
+            return Vector3.Lerp(overWell, onDeck, w);
+        }
+
         static readonly HumanBodyBones[] CurlBones =
         {
             HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate,
