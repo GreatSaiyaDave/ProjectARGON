@@ -1,6 +1,6 @@
-DRAW-HAND-DISK-1221
+DRAW-HAND-DISK-1222
 
-Left arm draws a card off the Spirit Dueler disk: the hand reaches the deck socket, the card curves into the left hand, then the arm returns to idle.
+Left arm draws a card off the Spirit Dueler disk with Animation Rigging's Two Bone IK (root upper arm, mid forearm, tip hand). The hand reaches the deck socket, the card curves into the left hand, then the arm returns to idle.
 NpcDuelDisk and NpcCardHand are unchanged. The disk stays on the forearm.
-If this file still says 1220 or older, Hub opened an old folder — re-run get_latest.
+If this file still says 1221 or older, Hub opened an old folder — re-run get_latest.
 See GET_THE_GAME.txt at the repo root.

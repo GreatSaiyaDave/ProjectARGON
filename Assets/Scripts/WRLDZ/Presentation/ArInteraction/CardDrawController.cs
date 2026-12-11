@@ -13,8 +13,8 @@ namespace WRLDZ.Presentation.ArInteraction
     /// <item><b>DeckZoneSocket</b> — empty at the top card of the disk. The draw starts here.</item>
     /// <item><b>HandSocket</b> — empty near the left hand, kept in metre space (not parented to the
     /// forearm bone; those bones are scaled and shear a parented card).</item>
-    /// <item><b>IK target</b> — <see cref="LeftArmDrawIk"/> aim point. The reach parks it just above the deck socket,
-    /// then the weight blends off so the arm returns to the Animator.</item>
+    /// <item><b>IK target</b> — the Two Bone IK Constraint target. The reach parks it just above the deck socket,
+    /// then the constraint weight blends off so the arm returns to the Animator.</item>
     /// <item><b>Animator</b> — the duelist. The clip keeps playing; the IK weight is the only override.</item>
     /// </list>
     /// Put this on the duelist and call <see cref="DrawCard"/>. Does not replace <see cref="NpcCardHand"/>
