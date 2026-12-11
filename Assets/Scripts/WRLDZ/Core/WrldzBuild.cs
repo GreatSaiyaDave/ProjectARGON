@@ -8,9 +8,9 @@ namespace WRLDZ.Core
     /// </summary>
     public static class WrldzBuild
     {
-        public const string Stamp = "DRAW-HAND-DISK-1222";
+        public const string Stamp = "DRAW-HAND-DISK-1223";
         public const string Line =
-            "[WRLDZ] BUILD " + Stamp + " · left arm Two Bone IK draws a card from the disk · if missing, Hub opened an old folder";
+            "[WRLDZ] BUILD " + Stamp + " · disk rides the left forearm; right arm takes the card and plays it · if missing, Hub opened an old folder";
 
         public static void Log() => Debug.Log(Line);
     }

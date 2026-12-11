@@ -10,7 +10,8 @@ namespace WRLDZ.Presentation.ArInteraction
     /// <see cref="TwoBoneIKConstraint"/>: root = upper arm, mid = forearm, tip = hand.
     /// <see cref="Target"/> is the constraint target (just above the deck socket).
     /// <see cref="Weight"/> is the constraint weight: 0 leaves the Animator pose alone, 1 plants the hand on the target.
-    /// The rig graph is evaluated here, after the body solver, and only the drawing arm is kept.
+    /// The rig graph is evaluated here, after the body solver. A right-arm play constraint on the same
+    /// rig is solved in that same pass. The worn disk is then seated on the forearm in metre space.
     /// </summary>
     [DefaultExecutionOrder(660)]
     [DisallowMultipleComponent]
@@ -40,6 +41,8 @@ namespace WRLDZ.Presentation.ArInteraction
         Transform[] _restore;
         Vector3[] _restorePos;
         Quaternion[] _restoreRot;
+        RightArmPlayIk _right;
+        NpcDuelDisk _disk;
 
         public Transform Target => target;
         public Transform Tip => tip;
@@ -135,18 +138,33 @@ namespace WRLDZ.Presentation.ArInteraction
             hint.position = mid.position + body.TransformDirection(new Vector3(-0.28f, 0.08f, -0.05f));
         }
 
+        /// <summary>Rebuild the manual rig graph after another constraint is added under <c>DrawArmRig</c>.</summary>
+        public void RefreshGraph()
+        {
+            if (rigBuilder == null) return;
+            if (rigBuilder.enabled) rigBuilder.enabled = false;
+            _manual = true;
+            _restore = null;
+            if (Application.isPlaying) Rebuild();
+        }
+
         void LateUpdate()
         {
-            if (weight <= 0.001f || constraint == null || rigBuilder == null || !_manual)
-                return;
-            if (root == null || mid == null || tip == null)
-                return;
-            constraint.weight = weight;
-            if (_haveWant && target != null)
+            if (_right == null)
+                _right = GetComponent<RightArmPlayIk>() ?? (animator != null ? animator.GetComponent<RightArmPlayIk>() : null);
+            var useLeft = weight > 0.001f && constraint != null && root != null && mid != null && tip != null;
+            var useRight = _right != null && _right.Weight > 0.001f && _right.IsReady;
+            if (!useLeft && !useRight) return;
+            if (!_manual || rigBuilder == null) return;
+
+            if (constraint != null) constraint.weight = useLeft ? weight : 0f;
+            if (_right != null) _right.PushToConstraint();
+            if (useLeft && _haveWant && target != null)
                 target.rotation = _tipWant;
             if (!rigBuilder.graph.IsValid() && !Rebuild())
                 return;
             if (_restore == null) CacheRestore();
+
             for (var i = 0; i < _restore.Length; i++)
             {
                 if (_restore[i] == null) continue;
@@ -154,20 +172,57 @@ namespace WRLDZ.Presentation.ArInteraction
                 _restoreRot[i] = _restore[i].localRotation;
             }
             rigBuilder.Evaluate(Time.unscaledDeltaTime);
-            // The constraint writes the whole avatar stream. Keep that solved arm in world space,
-            // and put every other bone back so the body stays on the pose it already had.
-            var rootW = root.rotation;
-            var midW = mid.rotation;
-            var tipW = tip.rotation;
+
+            // The graph writes the whole avatar. Keep the solved arms in world space and put every
+            // other bone back, then seat the disk on the forearm that just moved.
+            var lR = Quaternion.identity;
+            var lM = Quaternion.identity;
+            var lT = Quaternion.identity;
+            var rR = Quaternion.identity;
+            var rM = Quaternion.identity;
+            var rT = Quaternion.identity;
+            if (useLeft)
+            {
+                lR = root.rotation;
+                lM = mid.rotation;
+                lT = tip.rotation;
+            }
+            if (useRight)
+            {
+                rR = _right.Root.rotation;
+                rM = _right.Mid.rotation;
+                rT = _right.Tip.rotation;
+            }
             for (var i = 0; i < _restore.Length; i++)
             {
                 if (_restore[i] == null) continue;
                 _restore[i].localPosition = _restorePos[i];
                 _restore[i].localRotation = _restoreRot[i];
             }
-            root.rotation = rootW;
-            mid.rotation = midW;
-            tip.rotation = tipW;
+            if (useLeft)
+            {
+                root.rotation = lR;
+                mid.rotation = lM;
+                tip.rotation = lT;
+            }
+            if (useRight)
+            {
+                _right.Root.rotation = rR;
+                _right.Mid.rotation = rM;
+                _right.Tip.rotation = rT;
+            }
+            ReseatDisk();
+        }
+
+        void ReseatDisk()
+        {
+            if (_disk == null)
+            {
+                _disk = GetComponent<NpcDuelDisk>() ?? GetComponentInChildren<NpcDuelDisk>(true);
+                if (_disk == null && animator != null)
+                    _disk = animator.GetComponent<NpcDuelDisk>() ?? animator.GetComponentInChildren<NpcDuelDisk>(true);
+            }
+            if (_disk != null) _disk.Reseat();
         }
 
         void OnDisable()
@@ -249,11 +304,7 @@ namespace WRLDZ.Presentation.ArInteraction
             var all = animator.GetComponentsInChildren<Transform>(true);
             var keep = new List<Transform>(all.Length);
             for (var i = 0; i < all.Length; i++)
-            {
-                var t = all[i];
-                if (t == root || t == mid || t == tip) continue;
-                keep.Add(t);
-            }
+                keep.Add(all[i]);
             _restore = keep.ToArray();
             _restorePos = new Vector3[_restore.Length];
             _restoreRot = new Quaternion[_restore.Length];

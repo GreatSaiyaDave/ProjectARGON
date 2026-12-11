@@ -59,7 +59,7 @@ namespace WRLDZ.Presentation.ArInteraction
         Renderer _ghostMesh;
         SpiritDuelerAura _aura;
         Transform _strapArm, _strapHand;
-        Quaternion _strapCanon;
+        Quaternion _canonFromBone = Quaternion.identity;
         bool _haveStrap;
 
         /// <summary>Metre-space parent for the kit: the duelist root, never the forearm bone.</summary>
@@ -173,14 +173,23 @@ namespace WRLDZ.Presentation.ArInteraction
         /// Strap the rig to the forearm: cradle axis on the bone (elbow → hand), plate up out of the back of the forearm, hub
         /// over the wrist. Called by <see cref="ArOpponentDuelist"/> after it has solved the arms this frame.
         /// The kit stays on <see cref="Cradle"/> and is written again in <see cref="LateUpdate"/> after later arm nudges.
+        /// The plate canon is stored as an offset from the hand bone, so a later reach (<see cref="LeftArmDrawIk"/>)
+        /// keeps the kit on the forearm without parenting to that bone.
         /// </summary>
         public void Tick(Transform lowerArm, Transform hand, Quaternion handCanon, float dt)
         {
             if (_rig == null || lowerArm == null || hand == null) return;
             _strapArm = lowerArm;
             _strapHand = hand;
-            _strapCanon = handCanon;
+            _canonFromBone = Quaternion.Inverse(hand.rotation) * handCanon;
             _haveStrap = true;
+            PlaceNow();
+        }
+
+        /// <summary>Write the cradle onto the forearm as it is right now. Does not parent the kit to the bone.</summary>
+        public void Reseat()
+        {
+            if (!_haveStrap) return;
             PlaceNow();
         }
 
@@ -195,7 +204,9 @@ namespace WRLDZ.Presentation.ArInteraction
             if (_rig == null || _strapArm == null || _strapHand == null) return;
             KeepKitFullSize(_rig);
             var worldScale = Mathf.Max(1e-5f, _units * _frame);
-            if (!Strap(_rig.transform, _strapArm, _strapHand, _strapCanon, worldScale, Cradle)) return;
+            // Live hand, not the canon from the start of the frame: the draw IK solves after Tick.
+            var liveCanon = _strapHand.rotation * _canonFromBone;
+            if (!Strap(_rig.transform, _strapArm, _strapHand, liveCanon, worldScale, Cradle)) return;
             if (_ghostMesh != null && _ghostMesh.enabled) _ghostMesh.enabled = false;
             if (_aura != null && _aura.gameObject.activeSelf) _aura.gameObject.SetActive(false);
             if (_rig.PhaseButtons != null && _rig.PhaseButtons.IsShowing) _rig.PhaseButtons.SetDeployed(false);

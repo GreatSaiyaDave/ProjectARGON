@@ -7,8 +7,9 @@ using DG.Tweening;
 namespace WRLDZ.Presentation.ArInteraction
 {
     /// <summary>
-    /// Draws one card off the Spirit Dueler disk on the left forearm.
-    /// The body stays on its Animator idle (or the duel pose). Only the left arm moves.
+    /// Draws one card off the Spirit Dueler disk on the left forearm, then the right arm takes that
+    /// card from the left hand and plays it. The body stays on its Animator idle (or the duel pose).
+    /// The disk is reseated on the forearm after each arm solve. It is not parented to the bone.
     /// <list type="bullet">
     /// <item><b>DeckZoneSocket</b> — empty at the top card of the disk. The draw starts here.</item>
     /// <item><b>HandSocket</b> — empty near the left hand, kept in metre space (not parented to the
@@ -83,7 +84,7 @@ namespace WRLDZ.Presentation.ArInteraction
 
         void Start() => EnsureReady();
 
-        /// <summary>Reach to the disk, fly one card into the left hand, then return the arm to the Animator pose.</summary>
+        /// <summary>Reach to the disk, fly one card into the left hand, then play it with the right arm.</summary>
         [ContextMenu("Draw Card")]
         public void DrawCard()
         {
@@ -104,6 +105,8 @@ namespace WRLDZ.Presentation.ArInteraction
             _holdReach = false;
             _closeUntil = 0f;
             if (armIk != null) armIk.Weight = 0f;
+            var right = animator != null ? animator.GetComponent<RightArmPlayIk>() : GetComponent<RightArmPlayIk>();
+            if (right != null) right.Weight = 0f;
         }
 
         void LateUpdate()
@@ -135,12 +138,18 @@ namespace WRLDZ.Presentation.ArInteraction
                 _holdReach = false;
                 var back = BlendWeight(armIk.Weight, 0f, returnSeconds);
                 while (back.MoveNext()) yield return back.Current;
+
+                var play = GetComponent<CardPlaySet>();
+                if (play == null) play = gameObject.AddComponent<CardPlaySet>();
+                yield return StartCoroutine(play.Play(card));
             }
             finally
             {
                 _holdReach = false;
                 _running = false;
                 if (armIk != null) armIk.Weight = 0f;
+                var right = animator != null ? animator.GetComponent<RightArmPlayIk>() : null;
+                if (right != null) right.Weight = 0f;
             }
         }
 
